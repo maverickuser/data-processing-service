@@ -1,0 +1,128 @@
+package com.bondplatform.dataprocessing.screener.domain;
+
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A long-term rating notch read from a rating's text (LLD section 20.6), declared from best to
+ * worst. Each notch has its label as written in ratings and responses, its grade, and its rank.
+ */
+public enum Notch {
+  /** {@code AAA}, rank 1. */
+  AAA("AAA", RatingGrade.AAA, 1),
+  /** {@code AA+}, rank 2. */
+  AA_PLUS("AA+", RatingGrade.AA, 2),
+  /** {@code AA}, rank 3. */
+  AA("AA", RatingGrade.AA, 3),
+  /** {@code AA-}, rank 4. */
+  AA_MINUS("AA-", RatingGrade.AA, 4),
+  /** {@code A+}, rank 5. */
+  A_PLUS("A+", RatingGrade.A, 5),
+  /** {@code A}, rank 6. */
+  A("A", RatingGrade.A, 6),
+  /** {@code A-}, rank 7. */
+  A_MINUS("A-", RatingGrade.A, 7),
+  /** {@code BBB+}, rank 8. */
+  BBB_PLUS("BBB+", RatingGrade.BBB, 8),
+  /** {@code BBB}, rank 9. */
+  BBB("BBB", RatingGrade.BBB, 9),
+  /** {@code BBB-}, rank 10. */
+  BBB_MINUS("BBB-", RatingGrade.BBB, 10),
+  /** {@code BB+}, rank 11. */
+  BB_PLUS("BB+", RatingGrade.BELOW_BBB, 11),
+  /** {@code BB}, rank 12. */
+  BB("BB", RatingGrade.BELOW_BBB, 12),
+  /** {@code BB-}, rank 13. */
+  BB_MINUS("BB-", RatingGrade.BELOW_BBB, 13),
+  /** {@code B+}, rank 14. */
+  B_PLUS("B+", RatingGrade.BELOW_BBB, 14),
+  /** {@code B}, rank 15. */
+  B("B", RatingGrade.BELOW_BBB, 15),
+  /** {@code B-}, rank 16. */
+  B_MINUS("B-", RatingGrade.BELOW_BBB, 16),
+  /** {@code C}, rank 17. */
+  C("C", RatingGrade.BELOW_BBB, 17),
+  /** {@code D}, rank 18. */
+  D("D", RatingGrade.DEFAULT, 18);
+
+  /** An innermost {@code (…)} or {@code […]} segment; removing these repeatedly clears nesting. */
+  private static final Pattern BRACKETED_SEGMENT =
+      Pattern.compile("\\([^()\\[\\]]*\\)|\\[[^()\\[\\]]*\\]");
+
+  /**
+   * A run of characters that bound a token: anything but a letter, digit, {@code +} or {@code -}.
+   */
+  private static final Pattern TOKEN_BOUNDARY = Pattern.compile("[^\\p{L}\\p{Nd}+-]+");
+
+  private static final Map<String, Notch> BY_LABEL =
+      Arrays.stream(values())
+          .collect(Collectors.toUnmodifiableMap(Notch::label, Function.identity()));
+
+  private final String label;
+  private final RatingGrade grade;
+  private final int rank;
+
+  Notch(String label, RatingGrade grade, int rank) {
+    this.label = label;
+    this.grade = grade;
+    this.rank = rank;
+  }
+
+  /**
+   * Reads the notch of a rating's text.
+   *
+   * <p>The text is uppercased. Text containing {@code WITHDRAWN} or {@code SUSPENDED} has no notch.
+   * Otherwise every {@code (…)} and {@code […]} segment is removed, and the notch is the first
+   * whole token equal to a notch label, a token being bounded by the start, the end, or a character
+   * other than a letter, digit, {@code +} or {@code -}. Short-term scales such as {@code A1+} have
+   * none.
+   *
+   * @param text the rating as stored, possibly {@code null} or blank
+   * @return the notch, or empty when the text has none
+   */
+  public static Optional<Notch> read(@Nullable String text) {
+    if (text == null) {
+      return Optional.empty();
+    }
+    String uppercased = text.toUpperCase(Locale.ROOT);
+    if (uppercased.contains("WITHDRAWN") || uppercased.contains("SUSPENDED")) {
+      return Optional.empty();
+    }
+    return TOKEN_BOUNDARY
+        .splitAsStream(withoutBracketedSegments(uppercased))
+        .map(BY_LABEL::get)
+        .filter(notch -> notch != null)
+        .findFirst();
+  }
+
+  private static String withoutBracketedSegments(String text) {
+    String previous;
+    String current = text;
+    do {
+      previous = current;
+      current = BRACKETED_SEGMENT.matcher(previous).replaceAll("");
+    } while (!current.equals(previous));
+    return current;
+  }
+
+  /** Returns the notch as written in ratings and responses, such as {@code AA+}. */
+  public String label() {
+    return label;
+  }
+
+  /** Returns the grade this notch belongs to; never {@link RatingGrade#UNRATED}. */
+  public RatingGrade grade() {
+    return grade;
+  }
+
+  /** Returns the rank, from 1 for {@code AAA} to 18 for {@code D}; a lower rank is better. */
+  public int rank() {
+    return rank;
+  }
+}
