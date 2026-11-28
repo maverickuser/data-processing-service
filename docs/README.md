@@ -11,7 +11,7 @@
 | [specs/structured-file-processing-spec.md](specs/structured-file-processing-spec.md) | Original functional specification | Historical; the LLD supersedes it where they differ |
 | [plans/completed/data-processing-service-implementation-plan.md](plans/completed/data-processing-service-implementation-plan.md) | Original build plan: 48 PRs in nine stacks, all merged | Historical |
 | [plans/active/](plans/active/README.md) | Plans for changes that span several PRs | Authoritative for the order and scope of that change while it is in progress |
-| [plans/active/bond-screener-webapp.md](plans/active/bond-screener-webapp.md) and [its requirement](plans/active/bond-screener-webapp/requirement.md) | Active plan and approved requirement of the bond screener | Plan: authoritative for order and scope; requirement: authoritative for scope |
+| [plans/active/bond-screener-webapp.md](plans/active/bond-screener-webapp.md) and [its requirement](plans/active/bond-screener-webapp/requirement.md) | Active plan and approved requirement of the bond screener | Plan: authoritative for order (tasks, gates, merge order); requirement: authoritative for scope |
 | [plans/tech-debt.md](plans/tech-debt.md) | Known gaps no current PR fixes | Factual record |
 | [plans/implementation-context-spec.md](plans/implementation-context-spec.md) | Toolchain pins and deployment inputs | Authoritative for versions and pending inputs |
 | [plans/implementation-status.md](plans/implementation-status.md) | What is actually built and verified | Factual record |

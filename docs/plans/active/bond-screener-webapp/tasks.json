@@ -4,17 +4,17 @@
   "plan_revision": 2,
   "repos": {
     "data-processing-service": {
-      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "path": "data-processing-service",
       "default_branch": "main",
       "pr_line_budget": 400,
-      "worktree": "/Users/saurabhmittal/Workspace/BondPlatform/.feature-flow/worktrees/data-processing-service/docs--bond-screener-webapp",
+      "worktree": ".feature-flow/worktrees/data-processing-service/docs--bond-screener-webapp",
       "merge_triggers": "push to main runs ci.yml and deploy.yml (no paths filter); smoke.yml follows Deploy via workflow_run. Every merge commit carries [skip ci], so no merge deploys; the user runs one bundled deploy after D17."
     },
     "bond-screener-web": {
-      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "path": "bond-screener-web",
       "default_branch": "main",
       "pr_line_budget": 400,
-      "worktree": "/Users/saurabhmittal/Workspace/BondPlatform/.feature-flow/worktrees/bond-screener-web/docs--bond-screener-webapp",
+      "worktree": ".feature-flow/worktrees/bond-screener-web/docs--bond-screener-webapp",
       "merge_triggers": "no workflows until W2; then ci.yml (checks only); from W19 deploy.yml, whose gate deploys nothing until the user sets AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID."
     }
   },
@@ -187,8 +187,8 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/95",
       "reviewed_sha": null,
       "merge_effect": "Merged with [skip ci]: nothing deploys."
     },
@@ -876,8 +876,8 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/1",
       "reviewed_sha": null,
       "merge_effect": "No workflows on main yet: nothing runs."
     },
@@ -912,7 +912,7 @@
         "security",
         "config"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "pr": null,
       "reviewed_sha": null,
       "merge_effect": "ci.yml runs on push to main (checks only). Nothing deploys."

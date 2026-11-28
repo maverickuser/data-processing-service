@@ -1,6 +1,6 @@
 # Bond Screener webapp
 
-Goal: public, read-only bond screener at `https://bonds.kagent.app`, reading new live screener endpoints of this service. Decision record: [0011](../../decisions/0011-live-screener-read-api.md). Lead repository: data-processing-service.
+Goal: public, read-only bond screener at `https://bonds.kagent.app`, reading new screener endpoints of this service. Decision record: [0011](../../decisions/0011-live-screener-read-api.md). Lead repository: data-processing-service.
 
 - Requirement (authoritative for scope): [requirement.md](bond-screener-webapp/requirement.md)
 - High-level design (authoritative across repositories): [bond-screener-webapp-hld.md](../../specs/bond-screener-webapp-hld.md), on GitHub at <https://github.com/maverickuser/data-processing-service/blob/main/docs/specs/bond-screener-webapp-hld.md>
@@ -13,7 +13,7 @@ Goal: public, read-only bond screener at `https://bonds.kagent.app`, reading new
 |---|---|---|
 | G1 | Requirement | approved 2026-11-28 |
 | G2 | HLD, LLD sections, decision records, test IDs, plan | approved 2026-11-28 |
-| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | pending |
+| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | approved 2026-11-28 |
 
 ## Scope in this repository
 
@@ -65,7 +65,7 @@ The DAG was set after G2 and waits for G3. Its source of truth is [tasks.json](b
 
 | Task | Repository | Stack | Type | Title | Prod lines | Depends on | Test IDs | NFR | Branch | PR | State |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| D1 | data-processing-service | SD1 | design | Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan | 0 | - | - | - | `docs/bond-screener-webapp` | - | planned |
+| D1 | data-processing-service | SD1 | design | Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan | 0 | - | - | - | `docs/bond-screener-webapp` | [#95](https://github.com/maverickuser/data-processing-service/pull/95) | pr_open |
 | D3 | data-processing-service | SD2 | code | Migrations V12-V14 (CREATE INDEX CONCURRENTLY IF NOT EXISTS), no transactional advisory lock, invalid-index check, migration repair mode | 170 | D1 | I-DB-05, I-DB-06, I-DB-07 | reliability, compatibility, runbook, config | `feat/bond-screener-webapp-index-migrations` | - | planned |
 | D4 | data-processing-service | SD3 | infra | Origin secret: generations, SSM SecureString parameter and sensitive output in infra/persistent; SCREENER_ORIGIN_SECRETS passed to the read function | 60 | D1 | I-ADM-07a | security, config, runbook | `feat/bond-screener-webapp-origin-secret` | - | planned |
 | D5 | data-processing-service | SD4 | code | Screener package and rating values: Notch, RatingGrade, RatingAgencyGroup, ScreenerRating; AGENTS.md map gains screener/ | 180 | D1 | U-SCR-12 | - | `feat/bond-screener-webapp-rating-values` | - | planned |
@@ -85,8 +85,8 @@ The DAG was set after G2 and waits for G3. Its source of truth is [tasks.json](b
 | D16 | data-processing-service | SD8 | test | Load gate I-SCR-15b: in-memory p50/p95/p99 for bonds and facets - gate before the routes PR | 0 | D15 | I-SCR-15b | performance | `feat/bond-screener-webapp-load-gate-serving` | - | planned |
 | D17 | data-processing-service | SD8 | code | Screener routes with 10/20 throttles, warm-up rule, five alarms, triggers created only after promotion, read OpenAPI 1.1.0, smoke S-06/S-07 | 255 | D16 | I-ADM-07c, I-READ-06, S-06, S-07 | alarms, runbook, compatibility, config, security | `feat/bond-screener-webapp-routes` | - | planned |
 | D18 | data-processing-service | SD8 | docs | Close the lead plan: move docs/plans/active/bond-screener-webapp* to docs/plans/completed/, update the status file | 0 | D17, W19 | - | - | `docs/bond-screener-webapp-close` | - | planned |
-| W1 | bond-screener-web | SW1 | design | Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan | 0 | - | - | - | `docs/bond-screener-web-design` | - | planned |
-| W2 | bond-screener-web | SW1 | code | Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell | 385 | W1 | U-WEB-16 | security, config | `feat/bond-screener-webapp-bootstrap` | - | planned |
+| W1 | bond-screener-web | SW1 | design | Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan | 0 | - | - | - | `docs/bond-screener-web-design` | [webapp #1](https://github.com/maverickuser/bond-screener-web/pull/1) | pr_open |
+| W2 | bond-screener-web | SW1 | code | Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell | 385 | W1 | U-WEB-16 | security, config | `feat/bond-screener-webapp-bootstrap` | - | in_progress |
 | W3 | bond-screener-web | SW1 | code | Documentation check: scripts/check_docs.py with tests, make check-docs, CI stage | 170 | W2 | U-WEB-19 | - | `feat/bond-screener-webapp-docs-check` | - | planned |
 | W4 | bond-screener-web | SW1 | code | Domain core: ScreenerFilters, canonicalQuery, ScreenerSort/toggleOrder, VolumePeriod, format, view types for rows, groups and facets | 330 | W3 | U-WEB-17, U-WEB-12 | compatibility | `feat/bond-screener-webapp-domain-core` | - | planned |
 | W5 | bond-screener-web | SW1 | code | Domain: presets, active tags and Clear all, column definitions and sets | 200 | W4 | U-WEB-07, U-WEB-08, U-WEB-13 | - | `feat/bond-screener-webapp-domain-presets-tags` | - | planned |
@@ -141,7 +141,7 @@ Critical path, 16 waves: D1 → D5 → D6 → D7 → D8 → D8a → D11 → D12b
 ```mermaid
 flowchart TD
   subgraph SD1["SD1 · data-processing-service"]
-    D1["D1: Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan<br/>design · planned"]
+    D1["D1: Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan<br/>design · pr_open"]
   end
   subgraph SD2["SD2 · data-processing-service"]
     D3["D3: Migrations V12-V14 (CREATE INDEX CONCURRENTLY IF NOT EXISTS), no transactional advisory lock, invalid-index check, migration repair mode<br/>code · planned"]
@@ -177,8 +177,8 @@ flowchart TD
     D18["D18: Close the lead plan: move docs/plans/active/bond-screener-webapp* to docs/plans/completed/, update the status file<br/>docs · planned"]
   end
   subgraph SW1["SW1 · bond-screener-web"]
-    W1["W1: Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan<br/>design · planned"]
-    W2["W2: Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell<br/>code · planned"]
+    W1["W1: Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan<br/>design · pr_open"]
+    W2["W2: Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell<br/>code · in_progress"]
     W3["W3: Documentation check: scripts/check_docs.py with tests, make check-docs, CI stage<br/>code · planned"]
     W4["W4: Domain core: ScreenerFilters, canonicalQuery, ScreenerSort/toggleOrder, VolumePeriod, format, view types for rows, groups and facets<br/>code · planned"]
     W5["W5: Domain: presets, active tags and Clear all, column definitions and sets<br/>code · planned"]
@@ -263,6 +263,7 @@ flowchart TD
   classDef approved fill:#e7f5ff,stroke:#1971c2
   classDef pr_open fill:#fff9db,stroke:#e67700
   classDef blocked fill:#ffe3e3,stroke:#c92a2a
+  class D1,W1 pr_open
 ```
 
 ## Merge procedure
@@ -343,3 +344,4 @@ No task in the DAG tags, releases or deploys.
 - 2026-11-28: revision 3.1: copy lifetime one hour (warm-up reloads at 55 minutes; latency targets apply to copy-served requests, which settles the open question); a bond is a recorded default when any agency's current rating is D (`defaultOnRecord`, `hideDefaults`, group `defaultOnRecordCount`).
 - 2026-11-28: G2 approved. Task DAG written (37 tasks, 10 stacks: [tasks.json](bond-screener-webapp/tasks.json)); waiting for G3.
 - 2026-11-28: plan revision 2 after the G3 critique and the owner's decisions: price check dropped (per-bond assumption), index repair mode, W12 split, one bundled DPS deploy with screener triggers after promotion, I-SCR-15 split into 15a/15b with a `test-load` target, I-ADM-07 split into 07a–07c, new U-SCR-16, U-WEB-18 to U-WEB-20, I-DB-07. 41 tasks, 14 stacks.
+- 2026-11-28: G3 approved; design PRs opened (DPS #95, webapp #1).

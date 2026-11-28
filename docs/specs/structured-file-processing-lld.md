@@ -528,7 +528,7 @@ Proposed stable error codes include `REQUIRED_HEADER_MISSING`, `DUPLICATE_HEADER
 | Trade mapper | Produce internal trades from accepted typed canonical rows |
 | Trade publisher | Atomically upsert the accepted set and finalize publication |
 | Review/status service | Read statuses, counts, and errors for the read APIs (section 20) |
-| Screener service | Filter, sort, page, group, and count the screener rows live for the bond screener (sections 20.6–20.11) |
+| Screener service | Filter, sort, page, group, and count the screener rows for the bond screener, in memory, from a per-environment copy (sections 20.6–20.11) |
 
 Do not retain an entire file as a large object graph merely because the input limit is 10 MB; canonical objects can be much larger than source bytes. Stream parsing and persist bounded batches. Duplicate selection keeps, per normalized ISIN, only the last valid record seen while streaming; it does not depend on persisted rows. The atomic trade transaction can execute bounded write batches while remaining a single transaction.
 
@@ -1119,7 +1119,7 @@ Agreed v1 read surface (2026-10-02). All endpoints are public, unauthenticated, 
 | `GET /v1/screener/bonds` | Screener rows for the bond screener webapp: filtered, sorted, 50 per page with cursor pagination, or one row per issuer (sections 20.6, 20.7) |
 | `GET /v1/screener/facets` | Screener counts for the same filters: per-chip counts with all other filters applied, coupon and maturity histograms, totals (sections 20.6, 20.8) |
 
-The two screener endpoints were added by decision 0011 (2026-11-28) for the [bond screener webapp](bond-screener-webapp-hld.md). Until the [active plan](../plans/active/bond-screener-webapp.md) delivers them, the deployed API serves the other six; [implementation-status.md](../plans/implementation-status.md) records which are built.
+The two screener endpoints were added by decision 0011 (2026-11-28) for the [bond screener webapp](bond-screener-webapp-hld.md). Until the [active plan](../plans/active/bond-screener-webapp.md) delivers them, the deployed API serves the other six; [implementation-status.md](../plans/implementation-status.md) records which are built. The screener endpoints answer only requests that carry the CloudFront origin secret, which the webapp's distribution adds; any other request gets `403` before any other work (section 20.10).
 
 Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
 
@@ -1288,7 +1288,7 @@ One statement computes all six over `securities`, so they describe one moment. I
 Agreed (2026-11-28, decision 0011, revised at G2 review the same day). Every screener row is derived from the existing tables of section 22.1. Nothing is stored or refreshed by a job: each read-function execution environment holds an in-memory copy of all rows, reloaded from the database when it is older than 60 minutes (section 20.9). The copy fixes two dates at the moment it is loaded:
 
 - **Anchor date** (`latestTradeDate` in responses): the latest `trade_date` of any daily market summary with `exchange_name = 'BSE'`. With no BSE summary at all, the anchor is `null`, the universe is empty, and both endpoints answer `200` with no rows and zero counts.
-- **As-of date** (`asOfDate`): today's date in `Asia/Kolkata`, read from the injected clock when the copy is loaded. All "today" rules use it, so every response from one copy agrees.
+- **As-of date** (`asOfDate`): today's date in `Asia/Kolkata`, read from the injected clock when the copy is loaded. All "today" rules use it, so every response from one copy agrees; it may lag the calendar date by up to the copy's 60-minute lifetime.
 
 **Freshness (agreed reading of "use what is present", G2 review).** A response reflects the data committed when its copy was loaded, at most 60 minutes earlier, and may then be served by CloudFront's shared cache for up to 60 seconds more: up to about 61 minutes in all. The owner chose one hour because prices change once a day (the BSE bhavcopy, Monday to Friday around 20:00 IST) and NSDL details arrive gradually. No job and no table is involved. The as-of date is the copy's, so for up to an hour after midnight IST a copy can still apply the previous day's "today" (matured, maturity ranges, interest windows) until it is reloaded.
 
@@ -1677,8 +1677,8 @@ Agreed (2026-11-28, decision 0011, revised at G2 review: an in-memory copy repla
 
 Targets:
 
-- Per route, server-side, at warm start: p95 ≤ 300 ms and p99 ≤ 800 ms. The measured data volume is ~10⁴ securities and up to ~250 trade days × securities in summaries. The instance is `db.t4g.micro` (section 21.2), and each load statement must finish within the reader role's 10-second `statement_timeout` (section 23.5).
-- Requests served from the copy are measured against these targets. A request that reloads the copy is measured separately (section 20.10; see the open note at the end of this section).
+- Per route, server-side, at warm start: p95 ≤ 300 ms and p99 ≤ 800 ms. The assumed (requirement assumption 5) data volume is ~10⁴ securities and up to ~250 trade days × securities in summaries. The instance is `db.t4g.micro` (section 21.2), and each load statement must finish within the reader role's 10-second `statement_timeout` (section 23.5).
+- Requests served from the copy are measured against these targets. A request that reloads the copy is measured separately (section 20.10; see 'Latency targets' below).
 
 **The copy.** `ScreenerCopy` is an immutable snapshot built by `ScreenerRowBuilder`. It holds:
 
@@ -1783,7 +1783,7 @@ database CPU-seconds per hour = loads per hour × 2 × measured CPU-seconds per 
 baseline budget per hour      = 0.2 × 3,600 = 720 CPU-seconds
 ```
 
-`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, it is taken to the gate that approves the routes PR.
+`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, implementation stops after the loader PR (D8a, before D11) and a new decision is taken with the owner (decision 0011).
 
 Request volume does not reach the database: rows are computed in memory, so the screener's database load depends on environments, not requests.
 

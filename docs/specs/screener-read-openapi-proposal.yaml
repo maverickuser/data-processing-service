@@ -5,8 +5,8 @@
 # content into both files, sets info.version to 1.1.0, extends info.description to name the bond
 # screener, and deletes this file. Until then the deployed /docs keeps describing the deployed API.
 #
-# References to Problem, Percent, BadRequest and ServerError point at components that already exist
-# in the read OpenAPI. Everything under components below is new.
+# References to Problem, Percent and PageToken point at components that already exist in the read
+# OpenAPI. Everything under components below is new.
 info:
   version: 1.1.0
 paths:
@@ -51,10 +51,7 @@ paths:
         - name: volumePeriod
           in: query
           description: Window of BSE daily summaries, ending at latestTradeDate, summed for tradedVolume.
-          schema:
-            type: string
-            enum: [1D, 1W, 1M, 2M, 3M, 4M, 5M, 6M, 7M, 8M, 9M, 10M, 11M, 12M]
-            default: 1M
+          schema: { $ref: '#/components/schemas/ScreenerVolumePeriod', default: 1M }
         - name: groupBy
           in: query
           description: One row per issuer instead of one per bond.
@@ -74,7 +71,7 @@ paths:
               schema: { $ref: '#/components/schemas/ScreenerBondPage' }
         '400': { $ref: '#/components/responses/ScreenerBadRequest' }
         '403': { $ref: '#/components/responses/ScreenerForbidden' }
-        '500': { $ref: '#/components/responses/ServerError' }
+        '500': { $ref: '#/components/responses/ScreenerServerError' }
         '503': { $ref: '#/components/responses/ScreenerUnavailable' }
   /v1/screener/facets:
     get:
@@ -114,7 +111,7 @@ paths:
               schema: { $ref: '#/components/schemas/ScreenerFacets' }
         '400': { $ref: '#/components/responses/ScreenerBadRequest' }
         '403': { $ref: '#/components/responses/ScreenerForbidden' }
-        '500': { $ref: '#/components/responses/ServerError' }
+        '500': { $ref: '#/components/responses/ScreenerServerError' }
         '503': { $ref: '#/components/responses/ScreenerUnavailable' }
 components:
   headers:
@@ -237,7 +234,17 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    ScreenerServerError:
+      description: Unexpected failure.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
   schemas:
+    ScreenerVolumePeriod:
+      type: string
+      enum: [1D, 1W, 1M, 2M, 3M, 4M, 5M, 6M, 7M, 8M, 9M, 10M, 11M, 12M]
     ScreenerRatingGrade:
       type: string
       enum: [AAA, AA, A, BBB, BELOW_BBB, DEFAULT, UNRATED]
@@ -353,8 +360,8 @@ components:
       required: [latestTradeDate, asOfDate, volumePeriod, items, groups, nextToken]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held; null when none. }
-        asOfDate: { type: string, format: date, description: Today in Asia/Kolkata when the request was answered. }
-        volumePeriod: { type: string }
+        asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
+        volumePeriod: { $ref: '#/components/schemas/ScreenerVolumePeriod' }
         items:
           type: array
           maxItems: 50
@@ -379,7 +386,7 @@ components:
       required: [latestTradeDate, asOfDate, totals, groups, issuers, couponHistogram, maturityHistogram]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date }
-        asOfDate: { type: string, format: date }
+        asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
         totals:
           type: object
           required: [matching, ratedAOrBetter, issuers]

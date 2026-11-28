@@ -9,6 +9,6 @@ A change that takes more than one PR, or more than one session, gets a plan here
 
 Active plans:
 
-- [bond-screener-webapp](bond-screener-webapp.md): live screener endpoints for the bond screener webapp (decision 0011); its approved requirement is in [bond-screener-webapp/](bond-screener-webapp/requirement.md).
+- [bond-screener-webapp](bond-screener-webapp.md): screener endpoints for the bond screener webapp (decision 0011); its approved requirement is in [bond-screener-webapp/](bond-screener-webapp/requirement.md).
 
 The original build plan is [completed](../completed/data-processing-service-implementation-plan.md).
