@@ -228,6 +228,13 @@ run "only_the_read_function_has_the_screener_origin_secrets" {
     error_message = "The read function gets every accepted value from the persistent root, comma-separated."
   }
 
+  # The stand-in remote state is unmarked, as the real one is: terraform_remote_state drops the
+  # output's sensitive mark, so this root must apply it again or plans print the values.
+  assert {
+    condition     = issensitive(one(aws_lambda_function.function["read-api"].environment).variables["SCREENER_ORIGIN_SECRETS"])
+    error_message = "SCREENER_ORIGIN_SECRETS must be sensitive, so no plan or apply log prints it."
+  }
+
   assert {
     condition = alltrue([for name, f in aws_lambda_function.function : (
       contains(keys(one(f.environment).variables), "SCREENER_ORIGIN_SECRETS") == (name == "read-api")

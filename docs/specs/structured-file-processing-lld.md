@@ -1831,6 +1831,7 @@ An `infra/application` teardown and re-apply changes nothing, because the values
 - A direct caller of `processing.kagent.app/v1/screener/*` still invokes the read function and is refused with `403`, without database or copy work. Its requests still count against the screener route throttles.
 - There is no per-IP limit in v1. AWS WAF is deferred (decision 0011), and it could only protect the CloudFront path, because it cannot be attached to an HTTP API.
 - A scraper that varies its query strings bypasses the shared cache. Its requests are served from memory and cost the database nothing more, but the route throttles are its only limit.
+- Because the values are in the read function's environment, any principal with `lambda:GetFunctionConfiguration` on it can read them, including in the Lambda console.
 
 **Throttles** (G2 review).
 
