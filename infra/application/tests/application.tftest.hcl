@@ -91,6 +91,7 @@ override_data {
       database_security_group_id = "sg-0dddddddddddddddd"
       canonical_bucket           = "data-processing-service-canonical"
       canonical_bucket_arn       = "arn:aws:s3:::data-processing-service-canonical"
+      screener_origin_secrets    = ["test-generation-1-not-a-secret", "test-generation-2-not-a-secret"]
     }
   }
 }
@@ -214,6 +215,31 @@ run "each_function_serves_only_its_routes_and_logs_in_as_its_own_role" {
       one(f.environment).variables["PUBLIC_BASE_URL"] == "https://processing.kagent.app"
     )])
     error_message = "Every function gets the settings its application context needs to start."
+  }
+}
+
+# I-ADM-07a (decision 0011, LLD section 20.10). The role and network assertions above and below
+# are unchanged: the read function reads the values from its environment, never from SSM.
+run "only_the_read_function_has_the_screener_origin_secrets" {
+  command = plan
+
+  assert {
+    condition     = one(aws_lambda_function.function["read-api"].environment).variables["SCREENER_ORIGIN_SECRETS"] == "test-generation-1-not-a-secret,test-generation-2-not-a-secret"
+    error_message = "The read function gets every accepted value from the persistent root, comma-separated."
+  }
+
+  # The stand-in remote state is unmarked, as the real one is: terraform_remote_state drops the
+  # output's sensitive mark, so this root must apply it again or plans print the values.
+  assert {
+    condition     = issensitive(one(aws_lambda_function.function["read-api"].environment).variables["SCREENER_ORIGIN_SECRETS"])
+    error_message = "SCREENER_ORIGIN_SECRETS must be sensitive, so no plan or apply log prints it."
+  }
+
+  assert {
+    condition = alltrue([for name, f in aws_lambda_function.function : (
+      contains(keys(one(f.environment).variables), "SCREENER_ORIGIN_SECRETS") == (name == "read-api")
+    )])
+    error_message = "No function but the read function holds the origin secrets."
   }
 }
 

@@ -6,11 +6,18 @@ locals {
 
   functions = {
     read-api = {
-      handler     = "ApiGatewayHandler"
-      timeout     = 29
-      reserved    = var.reserved_concurrency.read_api
-      db_role     = "processing_reader"
-      environment = { API_READ_ROUTES = "true" }
+      handler  = "ApiGatewayHandler"
+      timeout  = 29
+      reserved = var.reserved_concurrency.read_api
+      db_role  = "processing_reader"
+      # Every accepted screener origin secret (LLD section 20.10), read from the environment, so
+      # the role and network need nothing new. terraform_remote_state drops the persistent
+      # output's sensitive mark and the Lambda schema does not mark variables, so it is
+      # re-applied here; otherwise plans and applies would print the values.
+      environment = {
+        API_READ_ROUTES         = "true"
+        SCREENER_ORIGIN_SECRETS = sensitive(join(",", local.persistent.screener_origin_secrets))
+      }
     }
     submission-api = {
       handler     = "ApiGatewayHandler"

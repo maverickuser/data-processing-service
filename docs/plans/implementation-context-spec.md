@@ -50,6 +50,7 @@ Versions marked assumed must be checked against the current stable releases and 
 | Database access | Spring `JdbcClient`, Flyway | known (Flyway agreed in LLD 21) |
 | Terraform | 1.16.4, `required_version = "~> 1.16.4"` | assumed: same pin as data-fetch-service |
 | AWS provider | `hashicorp/aws` 6.61.0 with committed lock file | assumed: same pin as data-fetch-service |
+| Random provider | `hashicorp/random` 3.9.1 in `infra/persistent` only, with committed lock file (`linux_amd64`, `darwin_arm64`) | known (2026-11-28): latest release when the origin secret was added (D4) |
 
 ## Contracts and fixtures
 

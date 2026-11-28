@@ -33,3 +33,9 @@ output "canonical_bucket" {
 output "canonical_bucket_arn" {
   value = aws_s3_bucket.canonical.arn
 }
+
+output "screener_origin_secrets" {
+  description = "Every accepted screener origin secret, oldest first; the read function's SCREENER_ORIGIN_SECRETS."
+  value       = local.screener_origin_secrets
+  sensitive   = true
+}

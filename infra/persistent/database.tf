@@ -1,7 +1,8 @@
 # PostgreSQL 16 for accepted securities data and processing state (LLD sections 17 and 23). It
 # outlives every application deployment: deletion protection, prevent_destroy, and a final
 # snapshot. The functions log in with IAM tokens as their own roles; the master password is
-# generated and kept by RDS in Secrets Manager, so this root creates and rotates no secret.
+# generated and kept by RDS in Secrets Manager, so this root creates and rotates no
+# database secret (the screener origin secret is in screener_origin_secret.tf).
 
 locals {
   database_identifier = "data-processing-service"

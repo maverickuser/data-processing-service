@@ -37,7 +37,7 @@ docs/                           specs, plans, engineering standards, decision re
 scripts/                        contract, docs, coverage, and package checks; release and smoke scripts, with tests
 infra/bootstrap                 Lambda package bucket (the deploy workflow creates the state bucket)
 infra/modules/network           read-only view of the shared network state for this service
-infra/persistent                RDS PostgreSQL, canonical-file S3 bucket (never destroyed by the application workflow)
+infra/persistent                RDS PostgreSQL, canonical-file S3 bucket, screener origin secret (never destroyed by the application workflow)
 infra/application               Lambda functions, API Gateway, SQS queues, schedules, alarms, DNS, IAM (disposable)
 src/main/java/com/bondplatform/dataprocessing/
   admission/                    POST /v1/event-ingestions, idempotency, admission receipt
