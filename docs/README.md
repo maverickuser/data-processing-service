@@ -5,10 +5,13 @@
 | [specs/structured-file-processing-lld.md](specs/structured-file-processing-lld.md) | Low-level design | Authoritative for behaviour. Its sections agree; a contradiction between them is a defect to fix |
 | [../contracts/](../contracts) | Four YAML processing contracts | Authoritative for field paths, rules, and mappings; override the YAML snippets in LLD section 6 |
 | [specs/data-processing-service-openapi.yaml](specs/data-processing-service-openapi.yaml) (and `.json`) | Submission API, shared with data-fetch-service | Authoritative for `POST /v1/event-ingestions` |
-| [specs/data-processing-service-read-openapi.yaml](specs/data-processing-service-read-openapi.yaml) (and `.json`) | Public read API | Authoritative for the five `GET` endpoints |
+| [specs/data-processing-service-read-openapi.yaml](specs/data-processing-service-read-openapi.yaml) (and `.json`) | Public read API | Authoritative for the six `GET` endpoints the deployed service serves |
+| [specs/screener-read-openapi-proposal.yaml](specs/screener-read-openapi-proposal.yaml) | Proposed read OpenAPI 1.1.0 additions: the two screener operations and their schemas (decision 0011) | Proposal; becomes part of the read OpenAPI in the PR that adds the screener routes, and is then deleted |
+| [specs/bond-screener-webapp-hld.md](specs/bond-screener-webapp-hld.md) | High-level design of the bond screener across this repository and bond-screener-web | Authoritative for the cross-repository design of that feature; the LLD is authoritative for this service's behaviour |
 | [specs/structured-file-processing-spec.md](specs/structured-file-processing-spec.md) | Original functional specification | Historical; the LLD supersedes it where they differ |
 | [plans/completed/data-processing-service-implementation-plan.md](plans/completed/data-processing-service-implementation-plan.md) | Original build plan: 48 PRs in nine stacks, all merged | Historical |
 | [plans/active/](plans/active/README.md) | Plans for changes that span several PRs | Authoritative for the order and scope of that change while it is in progress |
+| [plans/active/bond-screener-webapp.md](plans/active/bond-screener-webapp.md) and [its requirement](plans/active/bond-screener-webapp/requirement.md) | Active plan and approved requirement of the bond screener | Plan: authoritative for order (tasks, gates, merge order); requirement: authoritative for scope |
 | [plans/tech-debt.md](plans/tech-debt.md) | Known gaps no current PR fixes | Factual record |
 | [plans/implementation-context-spec.md](plans/implementation-context-spec.md) | Toolchain pins and deployment inputs | Authoritative for versions and pending inputs |
 | [plans/implementation-status.md](plans/implementation-status.md) | What is actually built and verified | Factual record |

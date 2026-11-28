@@ -1,0 +1,450 @@
+# PROPOSAL, NOT SERVED (decision 0011, LLD sections 20.7 and 20.8).
+#
+# These are the additions that take data-processing-service-read-openapi.yaml (and its JSON twin)
+# from 1.0.0 to 1.1.0. Nothing existing changes. The PR that adds the screener routes merges this
+# content into both files, sets info.version to 1.1.0, extends info.description to name the bond
+# screener, and deletes this file. Until then the deployed /docs keeps describing the deployed API.
+#
+# References to Problem, Percent and PageToken point at components that already exist in the read
+# OpenAPI. Everything under components below is new.
+info:
+  version: 1.1.0
+paths:
+  /v1/screener/bonds:
+    get:
+      operationId: listScreenerBonds
+      summary: Screener rows, 50 per page, or one row per issuer
+      description: >-
+        Served to browsers through the bond screener's CloudFront distribution (bonds.kagent.app),
+        which adds the origin header the service requires; a request without it is 403.
+        Computed in memory from a copy of the stored securities data that is at most 60 minutes old
+        (and may be cached by CloudFront for 60 seconds more). The universe is
+        every security with a BSE daily market summary in the 12 months before the latest BSE trade
+        date. Matured bonds are left out unless includeMatured is true. Repeated values of one filter
+        match any of them; different filters must all match. Unknown values sort last in both
+        orders. Responses may be reused for 60 seconds.
+      parameters:
+        - $ref: '#/components/parameters/ScreenerQ'
+        - $ref: '#/components/parameters/ScreenerIssuer'
+        - $ref: '#/components/parameters/ScreenerRatingGrade'
+        - $ref: '#/components/parameters/ScreenerRatingAgency'
+        - $ref: '#/components/parameters/ScreenerCouponMin'
+        - $ref: '#/components/parameters/ScreenerCouponMax'
+        - $ref: '#/components/parameters/ScreenerMaturityMinYears'
+        - $ref: '#/components/parameters/ScreenerMaturityMaxYears'
+        - $ref: '#/components/parameters/ScreenerIncludeMatured'
+        - $ref: '#/components/parameters/ScreenerIssuerType'
+        - $ref: '#/components/parameters/ScreenerSecurity'
+        - $ref: '#/components/parameters/ScreenerSeniority'
+        - $ref: '#/components/parameters/ScreenerInterestFrequency'
+        - $ref: '#/components/parameters/ScreenerStructure'
+        - $ref: '#/components/parameters/ScreenerHideDefaults'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [rating, coupon, maturity, price, issuer, volume], default: rating }
+        - name: order
+          in: query
+          description: >-
+            Default per sort: rating asc (best first), coupon desc, maturity asc (soonest), price asc,
+            issuer asc, volume desc.
+          schema: { type: string, enum: [asc, desc] }
+        - name: volumePeriod
+          in: query
+          description: Window of BSE daily summaries, ending at latestTradeDate, summed for tradedVolume.
+          schema: { $ref: '#/components/schemas/ScreenerVolumePeriod', default: 1M }
+        - name: groupBy
+          in: query
+          description: One row per issuer instead of one per bond.
+          schema: { type: string, enum: [issuer] }
+        - name: group
+          in: query
+          description: A groupKey from a group row; lists that group's bonds. Not allowed with groupBy.
+          schema: { type: string, maxLength: 1024 }
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: One page of rows, or of issuer groups with groupBy=issuer
+          headers:
+            Cache-Control: { $ref: '#/components/headers/ScreenerCacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScreenerBondPage' }
+        '400': { $ref: '#/components/responses/ScreenerBadRequest' }
+        '403': { $ref: '#/components/responses/ScreenerForbidden' }
+        '500': { $ref: '#/components/responses/ScreenerServerError' }
+        '503': { $ref: '#/components/responses/ScreenerUnavailable' }
+  /v1/screener/facets:
+    get:
+      operationId: getScreenerFacets
+      summary: Counts, histograms and totals for the screener filters
+      description: >-
+        Computed from the same in-memory copy as listScreenerBonds. Each group's counts apply every
+        filter except that group's own; totals apply every filter. ratingAgency counts the bonds each
+        agency group rates, so its counts can add up to more than totals.matching.
+      parameters:
+        - $ref: '#/components/parameters/ScreenerQ'
+        - $ref: '#/components/parameters/ScreenerIssuer'
+        - $ref: '#/components/parameters/ScreenerRatingGrade'
+        - $ref: '#/components/parameters/ScreenerRatingAgency'
+        - $ref: '#/components/parameters/ScreenerCouponMin'
+        - $ref: '#/components/parameters/ScreenerCouponMax'
+        - $ref: '#/components/parameters/ScreenerMaturityMinYears'
+        - $ref: '#/components/parameters/ScreenerMaturityMaxYears'
+        - $ref: '#/components/parameters/ScreenerIncludeMatured'
+        - $ref: '#/components/parameters/ScreenerIssuerType'
+        - $ref: '#/components/parameters/ScreenerSecurity'
+        - $ref: '#/components/parameters/ScreenerSeniority'
+        - $ref: '#/components/parameters/ScreenerInterestFrequency'
+        - $ref: '#/components/parameters/ScreenerStructure'
+        - $ref: '#/components/parameters/ScreenerHideDefaults'
+        - name: issuerSearch
+          in: query
+          description: Limits the issuers list to names containing this text, ignoring case.
+          schema: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: Current counts for these filters
+          headers:
+            Cache-Control: { $ref: '#/components/headers/ScreenerCacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScreenerFacets' }
+        '400': { $ref: '#/components/responses/ScreenerBadRequest' }
+        '403': { $ref: '#/components/responses/ScreenerForbidden' }
+        '500': { $ref: '#/components/responses/ScreenerServerError' }
+        '503': { $ref: '#/components/responses/ScreenerUnavailable' }
+components:
+  headers:
+    ScreenerCacheControl:
+      description: public, max-age=60 on 200 responses.
+      schema: { type: string, const: 'public, max-age=60' }
+    ScreenerNoStore:
+      description: no-store on every problem response.
+      schema: { type: string, const: no-store }
+  parameters:
+    ScreenerQ:
+      name: q
+      in: query
+      description: Words that must all occur, ignoring case, in the issuer name, ISIN or BSE scrip code.
+      schema: { type: string, maxLength: 64 }
+    ScreenerIssuer:
+      name: issuer
+      in: query
+      description: Exact issuer names; any of them matches.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 } }
+    ScreenerRatingGrade:
+      name: ratingGrade
+      in: query
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerRatingGrade' } }
+    ScreenerRatingAgency:
+      name: ratingAgency
+      in: query
+      description: Rated by any of these agency groups (any notched current rating), not only the lead rating's.
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerRatingAgency' } }
+    ScreenerCouponMin:
+      name: couponMin
+      in: query
+      description: Percent, 0 to 16 in steps of 0.25.
+      schema: { type: string, pattern: '^(16(\.00?)?|(1[0-5]|[0-9])(\.(00?|25|50?|75))?)$' }
+    ScreenerCouponMax:
+      name: couponMax
+      in: query
+      description: Percent, 0 to 16 in steps of 0.25; 16 means no upper bound.
+      schema: { type: string, pattern: '^(16(\.00?)?|(1[0-5]|[0-9])(\.(00?|25|50?|75))?)$' }
+    ScreenerMaturityMinYears:
+      name: maturityMinYears
+      in: query
+      description: Years from today (IST), 0 to 10 in steps of 0.25.
+      schema: { type: string, pattern: '^(10(\.00?)?|[0-9](\.(00?|25|50?|75))?)$' }
+    ScreenerMaturityMaxYears:
+      name: maturityMaxYears
+      in: query
+      description: Years from today (IST), 0 to 10 in steps of 0.25; 10 means no upper bound.
+      schema: { type: string, pattern: '^(10(\.00?)?|[0-9](\.(00?|25|50?|75))?)$' }
+    ScreenerIncludeMatured:
+      name: includeMatured
+      in: query
+      schema: { type: boolean, default: false }
+    ScreenerIssuerType:
+      name: issuerType
+      in: query
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerIssuerType' } }
+    ScreenerSecurity:
+      name: security
+      in: query
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerBacking' } }
+    ScreenerSeniority:
+      name: seniority
+      in: query
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerRepaymentPriority' } }
+    ScreenerInterestFrequency:
+      name: interestFrequency
+      in: query
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerInterestFrequency' } }
+    ScreenerStructure:
+      name: structure
+      in: query
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerStructure' } }
+    ScreenerHideDefaults:
+      name: hideDefaults
+      in: query
+      description: Leaves out recorded defaults, bonds for which any agency's current rating is D, even when the lead rating is not.
+      schema: { type: boolean, default: false }
+  responses:
+    ScreenerBadRequest:
+      description: >-
+        Unknown parameter, value outside its allow-list, number out of range or off its step,
+        too many or too long values, group with groupBy, or a page token issued for other parameters.
+        The detail names at most the parameter, never its value.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ScreenerForbidden:
+      description: >-
+        The request did not come through the bond screener's CloudFront distribution: the origin
+        header is missing or wrong. Checked before anything else; the detail is fixed.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ScreenerUnavailable:
+      description: The in-memory copy was stale and reloading it failed or timed out; retry after Retry-After seconds.
+      headers:
+        Retry-After: { schema: { type: integer } }
+        Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ScreenerServerError:
+      description: Unexpected failure.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    ScreenerVolumePeriod:
+      type: string
+      enum: [1D, 1W, 1M, 2M, 3M, 4M, 5M, 6M, 7M, 8M, 9M, 10M, 11M, 12M]
+    ScreenerRatingGrade:
+      type: string
+      enum: [AAA, AA, A, BBB, BELOW_BBB, DEFAULT, UNRATED]
+    ScreenerRatingAgency:
+      type: string
+      enum: [CRISIL, ICRA, INDIA_RATINGS, CARE, OTHER]
+    ScreenerIssuerType:
+      type: string
+      enum: [GOVERNMENT_PSU, NON_PSU, NOT_KNOWN]
+    ScreenerBacking:
+      type: string
+      enum: [SECURED, UNSECURED, NOT_KNOWN]
+    ScreenerRepaymentPriority:
+      type: string
+      enum: [SENIOR, SUBORDINATED, NOT_KNOWN]
+    ScreenerInterestFrequency:
+      type: string
+      enum: [MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY, AT_MATURITY, OTHER]
+    ScreenerStructure:
+      type: string
+      enum: [REGULAR, ZERO_COUPON, PART_REPAYMENT, NOT_KNOWN]
+    ScreenerNotch:
+      type: string
+      enum: [AAA, AA+, AA, AA-, A+, A, A-, BBB+, BBB, BBB-, BB+, BB, BB-, B+, B, B-, C, D]
+    ScreenerRating:
+      type: object
+      description: >-
+        One agency's current rating. As the bond's rating it is the lead rating, chosen by agency
+        preference (CRISIL, ICRA, CARE, INDIA_RATINGS, OTHER) among notched current ratings.
+      required: [grade, notch, text, agency, agencyName, ratingDate, outlook]
+      properties:
+        grade: { $ref: '#/components/schemas/ScreenerRatingGrade' }
+        notch: { oneOf: [{ $ref: '#/components/schemas/ScreenerNotch' }, { type: 'null' }] }
+        text: { type: [string, 'null'], description: The rating as stored. }
+        agency: { $ref: '#/components/schemas/ScreenerRatingAgency' }
+        agencyName: { type: [string, 'null'] }
+        ratingDate: { type: [string, 'null'], format: date }
+        outlook: { type: [string, 'null'] }
+    ScreenerLastTrade:
+      type: object
+      description: The latest BSE daily market summary, values as stored.
+      required: [tradeDate, closePrice, faceValue, tradedVolume]
+      properties:
+        tradeDate: { type: string, format: date }
+        closePrice: { type: [number, 'null'], description: Price of one bond in rupees. }
+        faceValue: { type: [number, 'null'] }
+        tradedVolume: { type: [integer, 'null'], description: Units traded on that day. }
+    ScreenerBond:
+      type: object
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord]
+      properties:
+        isin: { type: string }
+        issuerName: { type: [string, 'null'] }
+        bseScripCode: { type: [string, 'null'] }
+        rating:
+          description: The lead rating; null when no agency has a notched current rating (grade UNRATED).
+          oneOf: [{ $ref: '#/components/schemas/ScreenerRating' }, { type: 'null' }]
+        ratings:
+          type: array
+          description: Every agency's current rating, by agency preference then name; entries without a notch have grade UNRATED.
+          items: { $ref: '#/components/schemas/ScreenerRating' }
+        couponRate: { oneOf: [{ $ref: '#/components/schemas/Percent' }, { type: 'null' }] }
+        incomePerLakhFaceValuePerYear: { type: [number, 'null'], description: 'Coupon on ₹1,00,000 of face value a year, exact; null without a coupon and for PART_REPAYMENT.' }
+        interestFrequency: { $ref: '#/components/schemas/ScreenerInterestFrequency' }
+        structure: { $ref: '#/components/schemas/ScreenerStructure' }
+        redemptionDate: { type: [string, 'null'], format: date }
+        matured: { type: boolean }
+        lastTrade: { $ref: '#/components/schemas/ScreenerLastTrade' }
+        tradedVolume: { type: integer, minimum: 0, description: Units over the response's volumePeriod. }
+        backing: { $ref: '#/components/schemas/ScreenerBacking' }
+        repaymentPriority: { $ref: '#/components/schemas/ScreenerRepaymentPriority' }
+        issuerType: { $ref: '#/components/schemas/ScreenerIssuerType' }
+        defaultOnRecord: { type: boolean, description: "True when any agency's current rating has notch D, whatever the lead rating is." }
+    ScreenerGradeNotch:
+      type: object
+      required: [grade, notch]
+      properties:
+        grade: { $ref: '#/components/schemas/ScreenerRatingGrade' }
+        notch: { $ref: '#/components/schemas/ScreenerNotch' }
+    ScreenerIssuerGroup:
+      type: object
+      required: [groupKey, issuerName, bondCount, bestRating, worstRating, couponRange, maturityRange, tradedVolume, issuerType, defaultOnRecordCount, bond]
+      properties:
+        groupKey: { type: string, maxLength: 1024, description: Pass back as group to list the group's bonds. }
+        issuerName: { type: [string, 'null'], description: Null for bonds without an issuer name. }
+        bondCount: { type: integer, minimum: 1 }
+        bestRating: { oneOf: [{ $ref: '#/components/schemas/ScreenerGradeNotch' }, { type: 'null' }] }
+        worstRating: { oneOf: [{ $ref: '#/components/schemas/ScreenerGradeNotch' }, { type: 'null' }] }
+        couponRange:
+          oneOf:
+            - type: object
+              required: [min, max]
+              properties:
+                min: { $ref: '#/components/schemas/Percent' }
+                max: { $ref: '#/components/schemas/Percent' }
+            - type: 'null'
+        maturityRange:
+          oneOf:
+            - type: object
+              required: [earliest, latest]
+              properties:
+                earliest: { type: string, format: date }
+                latest: { type: string, format: date }
+            - type: 'null'
+        tradedVolume: { type: integer, minimum: 0 }
+        issuerType: { $ref: '#/components/schemas/ScreenerIssuerType' }
+        defaultOnRecordCount: { type: integer, minimum: 0, description: The group's bonds that are a recorded default. }
+        bond:
+          description: The only bond when bondCount is 1, otherwise null.
+          oneOf: [{ $ref: '#/components/schemas/ScreenerBond' }, { type: 'null' }]
+    ScreenerBondPage:
+      type: object
+      required: [latestTradeDate, asOfDate, volumePeriod, items, groups, nextToken]
+      properties:
+        latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held; null when none. }
+        asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
+        volumePeriod: { $ref: '#/components/schemas/ScreenerVolumePeriod' }
+        items:
+          type: array
+          maxItems: 50
+          description: Empty with groupBy=issuer.
+          items: { $ref: '#/components/schemas/ScreenerBond' }
+        groups:
+          description: Null unless groupBy=issuer.
+          oneOf:
+            - type: array
+              maxItems: 50
+              items: { $ref: '#/components/schemas/ScreenerIssuerGroup' }
+            - type: 'null'
+        nextToken: { type: [string, 'null'] }
+    ScreenerCount:
+      type: object
+      required: [value, count]
+      properties:
+        value: { type: string }
+        count: { type: integer, minimum: 0 }
+    ScreenerFacets:
+      type: object
+      required: [latestTradeDate, asOfDate, totals, groups, issuers, couponHistogram, maturityHistogram]
+      properties:
+        latestTradeDate: { type: [string, 'null'], format: date }
+        asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
+        totals:
+          type: object
+          required: [matching, ratedAOrBetter, issuers]
+          properties:
+            matching: { type: integer, minimum: 0 }
+            ratedAOrBetter: { type: integer, minimum: 0, description: Matching bonds rated AAA, AA or A. }
+            issuers: { type: integer, minimum: 0, description: Distinct issuer names among matching bonds. }
+        groups:
+          type: object
+          required: [ratingGrade, ratingAgency, issuerType, security, seniority, interestFrequency, structure]
+          properties:
+            ratingGrade: { type: array, minItems: 7, maxItems: 7, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            ratingAgency: { type: array, minItems: 5, maxItems: 5, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            issuerType: { type: array, minItems: 3, maxItems: 3, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            security: { type: array, minItems: 3, maxItems: 3, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            seniority: { type: array, minItems: 3, maxItems: 3, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            interestFrequency: { type: array, minItems: 6, maxItems: 6, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            structure: { type: array, minItems: 4, maxItems: 4, items: { $ref: '#/components/schemas/ScreenerCount' } }
+        issuers:
+          type: array
+          maxItems: 60
+          description: Top 40 issuers by count, plus every selected issuer.
+          items:
+            type: object
+            required: [name, count]
+            properties:
+              name: { type: string }
+              count: { type: integer, minimum: 0 }
+        couponHistogram:
+          type: object
+          required: [bins, unknownCount]
+          properties:
+            bins:
+              type: array
+              minItems: 32
+              maxItems: 32
+              items:
+                type: object
+                required: [from, to, count]
+                properties:
+                  from: { type: number }
+                  to: { type: [number, 'null'], description: Exclusive; null for the open last bin. }
+                  count: { type: integer, minimum: 0 }
+            unknownCount: { type: integer, minimum: 0 }
+        maturityHistogram:
+          type: object
+          required: [bins, unknownCount, maturedCount]
+          properties:
+            bins:
+              type: array
+              minItems: 20
+              maxItems: 20
+              items:
+                type: object
+                required: [fromMonths, toMonths, count]
+                properties:
+                  fromMonths: { type: integer, minimum: 0 }
+                  toMonths: { type: [integer, 'null'], description: Exclusive; null for the open last bin. }
+                  count: { type: integer, minimum: 0 }
+            unknownCount: { type: integer, minimum: 0 }
+            maturedCount: { type: integer, minimum: 0 }

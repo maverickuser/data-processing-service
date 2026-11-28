@@ -1,0 +1,1543 @@
+{
+  "feature": "bond-screener-webapp",
+  "lead_repo": "data-processing-service",
+  "plan_revision": 2,
+  "repos": {
+    "data-processing-service": {
+      "path": "data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400,
+      "worktree": ".feature-flow/worktrees/data-processing-service/docs--bond-screener-webapp",
+      "merge_triggers": "push to main runs ci.yml and deploy.yml (no paths filter); smoke.yml follows Deploy via workflow_run. Every merge commit carries [skip ci], so no merge deploys; the user runs one bundled deploy after D17."
+    },
+    "bond-screener-web": {
+      "path": "bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400,
+      "worktree": ".feature-flow/worktrees/bond-screener-web/docs--bond-screener-webapp",
+      "merge_triggers": "no workflows until W2; then ci.yml (checks only); from W19 deploy.yml, whose gate deploys nothing until the user sets AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID."
+    }
+  },
+  "approvals": {
+    "G1": "2026-11-28",
+    "G2": "2026-11-28",
+    "G3": "2026-11-28"
+  },
+  "merge_procedure": [
+    "Before each merge: rebase the PR onto the current origin/main (git rebase --onto for a stacked child), push, and wait for green CI on that exact head; a rewritten head needs the reviewer's range-diff check. Because [skip ci] skips main's own CI, the squash must equal a tree CI tested.",
+    "DPS: squash merge one PR at a time with [skip ci] in the merge commit subject only, never in a PR commit.",
+    "Status-file and PR-table conflicts on rebase: keep both rows.",
+    "After D1 and W1 merge, each task's tasks.json and PR-table updates are committed in that task's own PR, or in the next PR of its stack when the update happens after its merge."
+  ],
+  "outside_dag": [
+    "Webapp, after W2 merges: the user makes `ci passed` a required check on bond-screener-web main.",
+    "Before the DPS deploy: the user grants the DPS deploy role the SSM permissions in D4's user_action (and implementation-context-spec.md).",
+    "One bundled DPS deploy, by the user, after D17 merges (the webapp need not be finished): deploy.yml by workflow_dispatch on main. It applies persistent, applies application with the screener triggers off, migrates (V12-V14), promotes the aliases, then creates the screener routes and the warm-up target.",
+    "Post-deploy checklist (DPS): (1) the deploy run is green, including the migration ('applied migrations=3', no invalid index) and alias promotion; (2) smoke S-01, S-02, S-06 and S-07 pass; (3) the six existing read routes answer as before; (4) within 10 minutes a 'Screener warm-up' log line and a ScreenerCopyLoad metric with Trigger=warmUp appear; (5) no read-function errors, and the five screener alarms are OK or INSUFFICIENT_DATA; (6) the SSM parameter exists; (7) record the observed load time and CPUCreditBalance in the plan.",
+    "Bundle rollback, in order: (1) revert D17 by a PR merged without [skip ci] (or followed by a user deploy): the routes, warm-up and alarms go and the existing routes are untouched; (2) if the read function itself misbehaves, also revert D11's handler line (ApiGatewayHandler returns); the screener code stays unreachable; (3) D13a's startup check fails only if SCREENER_ORIGIN_SECRETS is missing, so fix the variable rather than reverting D4; (4) never drop the V12-V14 indexes or the parameter, which are additive. Webapp: redeploy an earlier ref, or leave it inactive.",
+    "Webapp activation, after W19 merges and after the DPS deploy: the user creates the OIDC deploy role (webapp LLD 8.1) and sets AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID; the next push or a manual run deploys and runs S-WEB-01.",
+    "Pending values, never guessed: the RDS credit mode for database-cpu-credits; alert_email stays unset in both repositories (accepted risk)."
+  ],
+  "stacks": [
+    {
+      "id": "SD1",
+      "repo": "data-processing-service",
+      "order": [
+        "D1"
+      ]
+    },
+    {
+      "id": "SD2",
+      "repo": "data-processing-service",
+      "order": [
+        "D3"
+      ]
+    },
+    {
+      "id": "SD3",
+      "repo": "data-processing-service",
+      "order": [
+        "D4"
+      ]
+    },
+    {
+      "id": "SD4",
+      "repo": "data-processing-service",
+      "order": [
+        "D5",
+        "D6",
+        "D7"
+      ]
+    },
+    {
+      "id": "SD5",
+      "repo": "data-processing-service",
+      "order": [
+        "D8",
+        "D8a",
+        "D11"
+      ]
+    },
+    {
+      "id": "SD6",
+      "repo": "data-processing-service",
+      "order": [
+        "D9",
+        "D10",
+        "D12a",
+        "D13b"
+      ]
+    },
+    {
+      "id": "SD7",
+      "repo": "data-processing-service",
+      "order": [
+        "D13a"
+      ]
+    },
+    {
+      "id": "SD8",
+      "repo": "data-processing-service",
+      "order": [
+        "D12b",
+        "D14",
+        "D15",
+        "D16",
+        "D17",
+        "D18"
+      ]
+    },
+    {
+      "id": "SW1",
+      "repo": "bond-screener-web",
+      "order": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ]
+    },
+    {
+      "id": "SW2",
+      "repo": "bond-screener-web",
+      "order": [
+        "W6",
+        "W7",
+        "W8",
+        "W9",
+        "W10a",
+        "W10b"
+      ]
+    },
+    {
+      "id": "SW3",
+      "repo": "bond-screener-web",
+      "order": [
+        "W11",
+        "W12a",
+        "W13"
+      ]
+    },
+    {
+      "id": "SW4",
+      "repo": "bond-screener-web",
+      "order": [
+        "W14",
+        "W15"
+      ]
+    },
+    {
+      "id": "SW5",
+      "repo": "bond-screener-web",
+      "order": [
+        "W16",
+        "W17",
+        "W18"
+      ]
+    },
+    {
+      "id": "SW6",
+      "repo": "bond-screener-web",
+      "order": [
+        "W12b",
+        "W19"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "D1",
+      "title": "Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "SD1",
+      "branch": "docs/bond-screener-webapp",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-webapp-hld.md",
+        "docs/specs/structured-file-processing-lld.md \u00a720.6-20.11, \u00a722.1, \u00a723",
+        "docs/decisions/0011-live-screener-read-api.md",
+        "docs/specs/screener-read-openapi-proposal.yaml",
+        "docs/engineering/testing-strategy.md"
+      ],
+      "acceptance": [
+        "The approved G1/G2 design with the G3-review changes (price assumption, index repair mode, single bundled deploy, triggers after promotion, split test IDs); no behaviour change"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/95",
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys."
+    },
+    {
+      "id": "D3",
+      "title": "Migrations V12-V14 (CREATE INDEX CONCURRENTLY IF NOT EXISTS), no transactional advisory lock, invalid-index check, migration repair mode",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD2",
+      "branch": "feat/bond-screener-webapp-index-migrations",
+      "depends_on": [
+        "D1"
+      ],
+      "estimated_prod_lines": 170,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a722.1 (How V12 to V14 are applied)",
+        "docs/specs/structured-file-processing-lld.md \u00a723.6",
+        "docs/decisions/0011-live-screener-read-api.md (Indexes)"
+      ],
+      "acceptance": [
+        "V12, V13 and V14, one script each, `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, each with a .sql.conf setting executeInTransaction=false; SecuritiesSchemaIT checks the indexes against LLD 22.1",
+        "spring.flyway.postgresql.transactional-lock: false in the migration context; I-DB-05 runs the scripts under a hard timeout with a concurrent writer, so a blocked build fails the test instead of hanging it",
+        "After migrate, the migration function fails, naming the index, when any index of securities_data or data_processing is INVALID, so the deploy stops before the aliases move",
+        "Repair mode: MigrationHandler accepts {\"repair\": true}, drops only INVALID V12-V14 indexes with DROP INDEX CONCURRENTLY IF EXISTS, runs Flyway repair, and the following migrate rebuilds; {} still only migrates",
+        "Repair runs only through deploy.yml: a workflow_dispatch input repair_screener_indexes makes scripts/migrate_and_promote.sh invoke the repair payload before the normal migrate (scripts/test_release_scripts.py extended); never from a workstation",
+        "LLD 22.1 runbook step completed from I-DB-07's observation of the Flyway history",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-DB-05",
+        "I-DB-06",
+        "I-DB-07"
+      ],
+      "nfr": [
+        "reliability",
+        "compatibility",
+        "runbook",
+        "config"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: three concurrent index builds before the aliases move."
+    },
+    {
+      "id": "D4",
+      "title": "Origin secret: generations, SSM SecureString parameter and sensitive output in infra/persistent; SCREENER_ORIGIN_SECRETS passed to the read function",
+      "repo": "data-processing-service",
+      "type": "infra",
+      "stack": "SD3",
+      "branch": "feat/bond-screener-webapp-origin-secret",
+      "depends_on": [
+        "D1"
+      ],
+      "estimated_prod_lines": 60,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Origin secret, Rotation runbook)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11 (Configuration)",
+        "docs/plans/implementation-context-spec.md (deploy role permissions)"
+      ],
+      "acceptance": [
+        "infra/persistent: pinned random provider; random_password (48 characters, letters and digits) per entry of screener_origin_secret_generations (default [\"1\"], validated to at most two); the newest in SSM SecureString /data-processing-service/screener-origin-secret; all values a sensitive output",
+        "infra/application passes the values to the read function as SCREENER_ORIGIN_SECRETS (comma-separated) from the persistent root's output; nothing reads it until D13a",
+        "No secret value in the repository, plan output or logs; the read function's IAM role and network unchanged",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-ADM-07a"
+      ],
+      "nfr": [
+        "security",
+        "config",
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "user_action": "Merge is safe; main can't be deployed until the deploy role has the SSM permissions. Before the bundled deploy the user grants the role (AWS_ROLE_TO_ASSUME) ssm:PutParameter, ssm:GetParameter, ssm:GetParameters, ssm:DeleteParameter, ssm:AddTagsToResource, ssm:ListTagsForResource and ssm:RemoveTagsFromResource on arn:aws:ssm:ap-south-1:<account id>:parameter/data-processing-service/screener-origin-secret, plus ssm:DescribeParameters on Resource \"*\" (it cannot be scoped to a parameter). Same text in implementation-context-spec.md.",
+      "notes": "Carries SCREENER_ORIGIN_SECRETS (moved from the routes PR) because D13a's startup check refuses to start the read function without it while read routes are on.",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the persistent apply creates the passwords and the parameter; the application apply adds an environment variable."
+    },
+    {
+      "id": "D5",
+      "title": "Screener package and rating values: Notch, RatingGrade, RatingAgencyGroup, ScreenerRating; AGENTS.md map gains screener/",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD4",
+      "branch": "feat/bond-screener-webapp-rating-values",
+      "depends_on": [
+        "D1"
+      ],
+      "estimated_prod_lines": 180,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Notch and grade, Agency group)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "Notch.read: uppercase; WITHDRAWN or SUSPENDED have no notch; (..) and [..] removed; first whole token among AAA..D, longer alternatives first; A1+ has none",
+        "Grade mapping and rank 1 (AAA) to 18 (D); agency group from the trimmed, uppercased name prefix, with the preference order",
+        "New package screener (domain/application/adapter) passes ArchUnit U-ARCH-01..04; AGENTS.md repository map lists screener/ in this PR",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-12"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D6",
+      "title": "Lead rating, rated-by set, default on record and the ScreenerRowBuilder skeleton (ScreenerBond, raw load rows, volume periods)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD4",
+      "branch": "feat/bond-screener-webapp-lead-rating",
+      "depends_on": [
+        "D5"
+      ],
+      "estimated_prod_lines": 300,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Latest trade, Price convention, Traded volume, Agency ratings, Lead rating, Rated by, Default on record)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Item fields)"
+      ],
+      "acceptance": [
+        "AC-5: lead rating by agency preference CRISIL > ICRA > CARE > INDIA_RATINGS > OTHER; unnotched ratings skipped; within a group the latest rating_date (dated beats undated), then first_recorded_at, then agency name in C collation, missing last",
+        "AC-5: rated-by set = groups with a notched current rating; UNRATED rows have rating null and an empty set; defaultOnRecord when any agency's current rating has notch D (CRISIL AAA with ICRA D gives grade AAA and defaultOnRecord true)",
+        "AC-13: ratings ordered by preference then name; latest-trade fields carried as stored, nulls kept; close_price is the price of one bond as stored (LLD 20.6 assumption, no conversion); VolumePeriod 1D, 1W, 1M..12M with BigInteger sums",
+        "Exact numbers only (BigDecimal/BigInteger, no rounding)",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-13"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D7",
+      "title": "Derivations: interest frequency, structure, income per \u20b91 lakh face value, issuer type, backing, repayment priority",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD4",
+      "branch": "feat/bond-screener-webapp-derivations",
+      "depends_on": [
+        "D6"
+      ],
+      "estimated_prod_lines": 260,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Interest frequency, Structure, Coupon and income, Issuer type, Backing, Repayment priority)"
+      ],
+      "acceptance": [
+        "AC-5: interest frequency AT_MATURITY (exactly one distinct date, equal to redemption), else up to 5 dates from the latest on or before as-of (matured: last 5), fewer than 2 -> OTHER, more than half of the gaps in one class of 25-35/85-97/175-190/355-375 days",
+        "AC-5: structure ZERO_COUPON > PART_REPAYMENT > NOT_KNOWN > REGULAR; issuer type, backing and repayment priority mappings",
+        "AC-12, AC-13: income = coupon x 1,000 exactly; null without a coupon and for PART_REPAYMENT",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-14"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D8",
+      "title": "Copy loader: ScreenerSource port, JdbcScreenerSource and ScreenerSql (three read-only statements), ScreenerCopy container and as-of date",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD5",
+      "branch": "feat/bond-screener-webapp-copy-loader",
+      "depends_on": [
+        "D7",
+        "D3"
+      ],
+      "estimated_prod_lines": 340,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.9 (The copy, Loading)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Anchor date, As-of date, Universe, Matured)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "AC-2: universe = a BSE summary in (anchor - 12 months, anchor]; anchor from the (trade_date, exchange_name, isin) index; no BSE summary gives a null anchor and an empty copy",
+        "Three statements in one read-only REPEATABLE READ transaction as processing_reader, bound parameters only, work_mem 32 MB set locally, each within the 10 s statement_timeout; NUMERIC to BigDecimal and volumes to BigInteger without rounding; FunctionRolesIT runs them as processing_reader",
+        "AC-12: 14 volume sums over (anchor - P, anchor], nulls adding nothing; interest dates (distinct count capped at 2, window of 5, last 5) and the partial-redemption flag read on the V13/V14 indexes",
+        "As-of date = the Asia/Kolkata date of the injected clock at load; maturity bounds add 12*y calendar months",
+        "Failure mode: a statement failure surfaces as a DataAccessException subtype. No load at startup (SnapStart rule, LLD 23.1); reached by no route",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-10",
+        "U-SCR-06",
+        "I-SCR-06",
+        "I-SCR-08",
+        "I-SCR-13"
+      ],
+      "nfr": [
+        "reliability",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D8a",
+      "title": "Load gate I-SCR-15a: copy load time, database CPU, retained heap, credit model; test-load target and CI job",
+      "repo": "data-processing-service",
+      "type": "test",
+      "stack": "SD5",
+      "branch": "feat/bond-screener-webapp-load-gate-refresh",
+      "depends_on": [
+        "D8"
+      ],
+      "estimated_prod_lines": 40,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.9 (Proof, Credit model, Memory)",
+        "docs/specs/bond-screener-webapp-hld.md \u00a76.3"
+      ],
+      "acceptance": [
+        "JUnit tag `load`, excluded from make test-integration; new Makefile target test-load with its AGENTS.md command-table row; a separate CI job runs it on PRs touching screener/** or db/migration/**, outside `ci passed`: required (checked by the reviewer) on this PR, informational afterwards",
+        "Seed = the design worst case: 10,000 securities, 250 BSE trade days each (2.5 M summaries), 1-3 current ratings, 10-40 interest cash flows; PostgreSQL 16 limited to 2 CPU / 1 GiB, shared_buffers 256 MB; never against production",
+        "Ten loads: wall time, DB CPU-seconds per load (container cgroup), retained heap of the copy; fails above 10 s, on a Seq Scan of summaries or cash flows, or an on-disk sort; prints the credit model and the CI runner's size (vCPUs, memory, architecture)",
+        "GATE before D11: a failure, a credit share above half the 720 CPU-s/hour baseline, or a heap above 200 MB stops implementation for the user; the numbers and runner size go into the PR and the active plan",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-SCR-15a"
+      ],
+      "nfr": [
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Test sources, Makefile and CI job only."
+    },
+    {
+      "id": "D11",
+      "title": "ScreenerCopyHolder (60/55-minute lifetime), ScreenerWarmUp, and ReadApiHandler as the read function's entry point",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD5",
+      "branch": "feat/bond-screener-webapp-copy-holder-handler",
+      "depends_on": [
+        "D8a"
+      ],
+      "estimated_prod_lines": 225,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.9 (Refresh inside an invocation, SnapStart)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Warm-up)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "Holder: no copy, or one older than 60 min (request) or 55 min (warm-up) by the injected clock, loads inside the invocation and then replaces it; reports whether it loaded; no background thread",
+        "AC-16 (server side), failure mode: a failed or timed-out load drops the stale copy, surfaces as 503 with Retry-After, and the next call loads again",
+        "ReadApiHandler: exactly {\"screenerWarmUp\": true} goes to ScreenerWarmUp and returns {\"refreshed\": true|false}; every other event, extra members included, goes to the same API Gateway proxy as before",
+        "infra/application: the read function's handler becomes ReadApiHandler (the submission function keeps ApiGatewayHandler); check_lambda_package loads it; existing routes unchanged",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-15",
+        "I-ADM-07b"
+      ],
+      "nfr": [
+        "reliability",
+        "config"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the promoted read version runs ReadApiHandler and serves the existing routes unchanged."
+    },
+    {
+      "id": "D9",
+      "title": "In-memory filters and sort: ScreenerFilters, CouponRange, MaturityRange, filter evaluation, ScreenerSort comparators",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD6",
+      "branch": "feat/bond-screener-webapp-filters-sort",
+      "depends_on": [
+        "D7"
+      ],
+      "estimated_prod_lines": 320,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Filter parameters, Order)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "AC-5, AC-6: every filter group (OR within, AND across); ratingAgency as rated by any; hideDefaults on defaultOnRecord; coupon range active unless 0-16, open top at 16; maturity range active unless 0-10, open top at 10, never matured; q words over issuer, ISIN and scrip code, ignoring case, literal",
+        "AC-1, AC-10: 12 sort x order comparators, unknown values last in both orders, rating ties by coupon desc then ISIN, issuer in code-point order",
+        "activeGroupCount counts the 13 filter rows set to other than their default",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-02",
+        "U-SCR-03"
+      ],
+      "nfr": [
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D10",
+      "title": "Paging and groups over the copy: ScreenerPosition keyset, IssuerGroupKey, IssuerGroup aggregates, ScreenerPage",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD6",
+      "branch": "feat/bond-screener-webapp-paging-groups",
+      "depends_on": [
+        "D9"
+      ],
+      "estimated_prod_lines": 360,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Groups, Paging over the copy, Response)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "AC-3: 50 rows or groups per page; keyset position = the last row's sort values and ISIN (or group sort value and issuer name); next page = rows strictly after it",
+        "AC-11: one group per issuer plus the unnamed group (key n, else i. + URL-safe Base64 of the UTF-8 name); count, best/worst lead rating, coupon and maturity ranges, summed volume, common or NOT_KNOWN issuer type, defaultOnRecordCount, bond only when bondCount is 1; unnamed group last",
+        "Failure mode: a malformed group key or position decodes to empty (400 at the edge)",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-05"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D12a",
+      "title": "Facets over the copy: totals, leave-one-out chip groups, issuers, coupon and maturity histograms",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD6",
+      "branch": "feat/bond-screener-webapp-facets",
+      "depends_on": [
+        "D10"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.8"
+      ],
+      "acceptance": [
+        "AC-4, AC-9: totals (matching, ratedAOrBetter, issuers); seven chip groups with every value in order and zeros, each leaving out its own group; ratingAgency counted under each agency",
+        "Issuers: top 40 by count then name, issuerSearch ignoring case, selected issuers added with their counts (0 included), the issuer filter left out",
+        "Coupon histogram 32 bins of 0.5 (open from 15.5) with unknownCount; maturity histogram 20 bins of 6 months (open from 114) with unknownCount and maturedCount; each ignores only its own range",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-16"
+      ],
+      "nfr": [
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D13b",
+      "title": "Strict query parsing: ScreenerQueryParser for both routes",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD6",
+      "branch": "feat/bond-screener-webapp-query-parser",
+      "depends_on": [
+        "D12a"
+      ],
+      "estimated_prod_lines": 210,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Filter parameters, List parameters, Errors)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.8",
+        "docs/specs/structured-file-processing-lld.md \u00a723.2"
+      ],
+      "acceptance": [
+        "Input limits (AC-3, NFR input limits): allow-lists for every enum; 0.25 grid and ranges; couponMin <= couponMax; q and issuerSearch <= 64; <= 20 issuers each <= 256; group and pageToken <= 1,024; group with groupBy; unknown names; list parameters sent to facets: each a 400 problem naming at most the parameter, never its value",
+        "Repeated values de-duplicated; builds ScreenerFilters and the list options; reached by no route",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-01"
+      ],
+      "nfr": [
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D13a",
+      "title": "Origin check: OriginSecrets, ScreenerOriginFilter, ProblemType FORBIDDEN, startup check of SCREENER_ORIGIN_SECRETS",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD7",
+      "branch": "feat/bond-screener-webapp-origin-check",
+      "depends_on": [
+        "D5",
+        "D4"
+      ],
+      "estimated_prod_lines": 160,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Origin check first)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11 (Configuration)"
+      ],
+      "acceptance": [
+        "The filter runs first on /v1/screener/*: a missing, empty, wrong or case-different header gives a 403 problem with Cache-Control no-store and a fixed detail; constant-time compare against each of up to two values; the header is never logged; nothing else runs",
+        "The read function refuses to start without SCREENER_ORIGIN_SECRETS (read routes on), with more than two values, or with a value under 32 characters (D4 supplies the variable)",
+        "A test origin secret is added to every context with read routes on: the testsServeEveryRoute profile, FunctionStartupIT and PostgresIntegrationTest, so existing tests keep starting",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-11"
+      ],
+      "nfr": [
+        "security",
+        "config"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the read function starts with the origin secrets; no screener route exists."
+    },
+    {
+      "id": "D12b",
+      "title": "Use cases ListScreenerBonds and GetScreenerFacets over the holder (page-token scope, copy stamp, nextToken)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD8",
+      "branch": "feat/bond-screener-webapp-use-cases",
+      "depends_on": [
+        "D11",
+        "D12a"
+      ],
+      "estimated_prod_lines": 140,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Paging over the copy, Copy stamp, Foreign tokens)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "AC-3: ListScreenerBonds decodes and checks the PageToken against the canonical scope (every parameter except pageToken), carries the latestTradeDate and as-of stamp, and builds nextToken; walking pages returns every row once for all 12 combinations and group mode; across a refresh unchanged rows neither repeat nor shift",
+        "Failure mode: a foreign or changed token raises InvalidQueryException (400)",
+        "AC-14: latestTradeDate in both responses from the copy's anchor",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-04"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+    },
+    {
+      "id": "D14",
+      "title": "ScreenerController for /v1/screener/bonds and /v1/screener/facets with response mapping and Cache-Control",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD8",
+      "branch": "feat/bond-screener-webapp-controller",
+      "depends_on": [
+        "D12b",
+        "D13a",
+        "D13b"
+      ],
+      "estimated_prod_lines": 240,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Response, Errors)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.8",
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Caching)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+      ],
+      "acceptance": [
+        "AC-1 to AC-6 and AC-9 to AC-13 end to end through the read function's routes on seeded PostgreSQL (I-SCR-01..05, 07, 09..12)",
+        "AC-7, AC-8: no yield, NSE symbol, BSE name or outstanding-principal field; every property present, null without a source; never S3 locations or source URLs",
+        "200 gives Cache-Control public, max-age=60; every problem (403 included) no-store; no CORS header; only with data-processing.api.read-routes on",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-07",
+        "I-SCR-01",
+        "I-SCR-02",
+        "I-SCR-03",
+        "I-SCR-04",
+        "I-SCR-05",
+        "I-SCR-07",
+        "I-SCR-09",
+        "I-SCR-10",
+        "I-SCR-11",
+        "I-SCR-12"
+      ],
+      "nfr": [
+        "performance",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: Spring serves the screener paths, but API Gateway has no route to them."
+    },
+    {
+      "id": "D15",
+      "title": "ScreenerRequestObserver request log, ScreenerRequest/ScreenerLatency/ScreenerCopyLoad metrics, copy-load and warm-up log lines",
+      "repo": "data-processing-service",
+      "type": "observability",
+      "stack": "SD8",
+      "branch": "feat/bond-screener-webapp-request-observability",
+      "depends_on": [
+        "D14"
+      ],
+      "estimated_prod_lines": 185,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Request log, Other log lines, Metrics)",
+        "docs/specs/structured-file-processing-lld.md \u00a723.8"
+      ],
+      "acceptance": [
+        "One INFO 'Screener request served' per request with route, status, outcome, refreshed, durationMs, pageSize, activeFilterGroups, mode, sort; correlationId on every line",
+        "'Screener copy loaded', 'Screener copy load failed' (WARN, exception class only) and 'Screener warm-up' with their fields; never parameter values, query text, issuer names, ISINs, tokens, the origin header, unknown parameter names or IP addresses",
+        "EMF BondPlatform/DataProcessing: ScreenerRequest (Route+Outcome, Route), ScreenerLatency (Route+Refreshed), ScreenerCopyLoad (Trigger); a failing metric write is logged and does not change the response",
+        "I-SCR-14 through ReadApiHandler: no load and no connection at context start; 403 before any statement; 200 with either secret; warm-up refreshed true then false before 55 min; 503 + Retry-After with the database down; log lines and metrics emitted",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-SCR-08",
+        "U-SCR-09",
+        "I-OPS-05",
+        "I-SCR-14"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable through API Gateway."
+    },
+    {
+      "id": "D16",
+      "title": "Load gate I-SCR-15b: in-memory p50/p95/p99 for bonds and facets - gate before the routes PR",
+      "repo": "data-processing-service",
+      "type": "test",
+      "stack": "SD8",
+      "branch": "feat/bond-screener-webapp-load-gate-serving",
+      "depends_on": [
+        "D15"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.9 (Proof)",
+        "docs/specs/bond-screener-webapp-hld.md \u00a76.3"
+      ],
+      "acceptance": [
+        "On the I-SCR-15a seed and tag (make test-load, the separate CI job; required on this PR): 2,000 requests from 10 clients in the LLD mix plus 10% facets-only issuerSearch, through the use cases, the controller's JSON serialization and the request observer",
+        "p50/p95/p99 on separate lines for bonds and facets; fails above p95 300 ms or p99 800 ms; prints the CI runner's size",
+        "GATE before D17: a miss stops implementation for the user; the numbers go into the PR and the active plan",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-SCR-15b"
+      ],
+      "nfr": [
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Test sources only."
+    },
+    {
+      "id": "D17",
+      "title": "Screener routes with 10/20 throttles, warm-up rule, five alarms, triggers created only after promotion, read OpenAPI 1.1.0, smoke S-06/S-07",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "SD8",
+      "branch": "feat/bond-screener-webapp-routes",
+      "depends_on": [
+        "D16"
+      ],
+      "estimated_prod_lines": 255,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Throttles, Warm-up, Alarms)",
+        "docs/specs/structured-file-processing-lld.md \u00a723.1, \u00a723.2, \u00a723.6",
+        "docs/specs/bond-screener-webapp-hld.md \u00a78",
+        "docs/specs/screener-read-openapi-proposal.yaml"
+      ],
+      "acceptance": [
+        "Precondition: I-SCR-15a and I-SCR-15b passed their gates",
+        "infra/application: GET /v1/screener/bonds and /v1/screener/facets on the read function, no authorizer, route_settings 10 rps burst 20, stage stays 20/40, no CORS configuration",
+        "Warm-up: an EventBridge rule rate(5 minutes) on the read function's live alias, input {\"screenerWarmUp\": true}, retries 0, async retries 0, max event age 300 s, aws_lambda_permission scoped to the rule",
+        "C6 fix (LLD 23.6): the screener routes and the warm-up target and permission are gated by enable_screener_triggers (default true). deploy.yml's first apply sets it true only when the screener routes are already in the application state (the same probe as enable_live_triggers), and the final 'Activate' apply sets it true. On the bundled deploy they are created only after the aliases point at the ReadApiHandler version, so the old version never receives a warm-up event or a screener request",
+        "Five alarms on the existing topic (no subscriber, accepted risk): screener-bonds/facets-latency, screener-bonds/facets-5xx, database-cpu-credits, with the LLD 20.10 thresholds and runbook",
+        "Read OpenAPI 1.0.0 to 1.1.0 additive. The YAML is written from the reviewed proposal, and the PR shows a yq diff against it. The JSON is generated from the YAML (make check-contracts parity). The proposal file is deleted and links updated. These documents are outside the code budget",
+        "AGENTS.md purpose and read-API text mention the screener; S-06 and S-07 added to the smoke script (run at release only)",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-ADM-07c",
+        "I-READ-06",
+        "S-06",
+        "S-07"
+      ],
+      "nfr": [
+        "alarms",
+        "runbook",
+        "compatibility",
+        "config",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "test_scope": "S-06 and S-07 run in smoke.yml after the user's bundled deploy, never on a PR",
+      "notes": "255 production lines count Terraform, the deploy.yml probe and the smoke script; the OpenAPI YAML (~350 lines) and the generated JSON are excluded.",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: routes answering 403 without the CloudFront header, the warm-up, five alarms, OpenAPI 1.1.0 at /docs; S-06 and S-07 run."
+    },
+    {
+      "id": "D18",
+      "title": "Close the lead plan: move docs/plans/active/bond-screener-webapp* to docs/plans/completed/, update the status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "SD8",
+      "branch": "docs/bond-screener-webapp-close",
+      "depends_on": [
+        "D17",
+        "W19"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/bond-screener-webapp.md",
+        "docs/plans/implementation-status.md"
+      ],
+      "acceptance": [
+        "Once every task of both repositories is merged: the lead plan with its dossier, tasks.json, reviews and PR table moves to docs/plans/completed/; implementation-status.md records the screener as built and whether the bundled deploy has run; make check-docs passes"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "Merged with [skip ci]: docs only."
+    },
+    {
+      "id": "W1",
+      "title": "Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "SW1",
+      "branch": "docs/bond-screener-web-design",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md",
+        "docs/decisions/0001-static-thin-client-on-s3-cloudfront.md",
+        "docs/decisions/0002-deploy-inactive-until-oidc-role.md",
+        "docs/engineering/testing-strategy.md"
+      ],
+      "acceptance": [
+        "The approved design documents with the G3-review changes"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/1",
+      "reviewed_sha": null,
+      "merge_effect": "No workflows on main yet: nothing runs."
+    },
+    {
+      "id": "W2",
+      "title": "Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW1",
+      "branch": "feat/bond-screener-webapp-bootstrap",
+      "depends_on": [
+        "W1"
+      ],
+      "estimated_prod_lines": 385,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a72, \u00a72.1, \u00a79.1, \u00a79.2",
+        "AGENT_HARNESS_GUIDE.md \u00a716-17"
+      ],
+      "acceptance": [
+        "Node LTS in .nvmrc and engines; npm lockfile; TypeScript strict, React 19, Vite, Vitest+V8, ESLint, Prettier; every version exact; actions pinned by SHA",
+        "ESLint module and global-owner rules of LLD 2.1 with fix-it messages; a self-test lints planted bad files",
+        "Makefile: fmt, lint, test-unit, coverage-check, build and check are real. check-contracts, test-integration and check-infra are failing stubs (exit 1 with 'arrives in W12b' / 'W16' / 'W14'), kept out of `make check` and CI until their PR, so W3's docs check passes. AGENTS.md states this rule",
+        "ci.yml on every PR and push to main: contents read, no credentials or id-token; staged jobs; `ci passed` as the single required check; callable by workflow_call",
+        "AGENTS.md map lists only what exists after this PR (src/app, scripts, .github, docs); CLAUDE.md (@AGENTS.md); docs/plans/implementation-status.md created",
+        "Line count excludes the lockfile and the docs; src/app/main.tsx is excluded from coverage or rendered by a test",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-16"
+      ],
+      "nfr": [
+        "security",
+        "config"
+      ],
+      "status": "in_progress",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "ci.yml runs on push to main (checks only). Nothing deploys."
+    },
+    {
+      "id": "W3",
+      "title": "Documentation check: scripts/check_docs.py with tests, make check-docs, CI stage",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW1",
+      "branch": "feat/bond-screener-webapp-docs-check",
+      "depends_on": [
+        "W2"
+      ],
+      "estimated_prod_lines": 170,
+      "design_refs": [
+        "AGENT_HARNESS_GUIDE.md \u00a77.1",
+        "docs/specs/bond-screener-web-lld.md \u00a79.1"
+      ],
+      "acceptance": [
+        "Relative links, backticked paths and the AGENTS.md map, make targets named in documents, and the decision-record index are checked, each finding with a fix-it message; the stub targets count as defined",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-19"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W4",
+      "title": "Domain core: ScreenerFilters, canonicalQuery, ScreenerSort/toggleOrder, VolumePeriod, format, view types for rows, groups and facets",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW1",
+      "branch": "feat/bond-screener-webapp-domain-core",
+      "depends_on": [
+        "W3"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1"
+      ],
+      "acceptance": [
+        "AC-3, AC-18: canonicalQuery sorts keys and repeated values, de-duplicates, omits defaults; byte-identical for every input order",
+        "Coupon and maturity bounds as decimal strings on the 0.25 grid; enums exactly the API's; whole ranges inactive; AC-10: toggleOrder",
+        "AC-8, AC-13: en-IN grouping with \u20b9, dates, months/years left, Matured, Not on record; fraction digits as sent; no arithmetic on money; a guard test fails if a yield or XIRR label appears anywhere in src/",
+        "Structural domain view types for bond rows, group rows and facets (components never import api); W12b type-checks them against the generated types",
+        "AGENTS.md map gains src/domain",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-17",
+        "U-WEB-12"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W5",
+      "title": "Domain: presets, active tags and Clear all, column definitions and sets",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW1",
+      "branch": "feat/bond-screener-webapp-domain-presets-tags",
+      "depends_on": [
+        "W4"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1 (Preset, activeTags, columns)"
+      ],
+      "acceptance": [
+        "AC-6: Pays monthly and Matures within 1 year on empty filters; selecting the active preset clears it; any other change deactivates it",
+        "AC-9: one removable tag per selected value and active range with its label; removing one removes only that filter; Clear all",
+        "AC-12: Essentials, Income and Risk column sets exactly as the LLD; Bond always shown; card labels for each column",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-07",
+        "U-WEB-08",
+        "U-WEB-13"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W6",
+      "title": "Info buttons, popovers and the explanations content",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-info-popovers",
+      "depends_on": [
+        "W5"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1 (explanations), \u00a74.2 (Keyboard and semantics)"
+      ],
+      "acceptance": [
+        "AC-17: every topic has a title, plain-language text and a worked example, with the LLD's copy edits; nothing mentions yield or XIRR",
+        "Non-modal popover; Esc, an outside click or the button closes it and returns focus",
+        "AGENTS.md map gains src/components",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-15"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W7",
+      "title": "Filter rail: chip groups with facet counts, coupon and maturity ranges with histograms, issuer search and multi-select, needs-data entries",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-filter-rail",
+      "depends_on": [
+        "W6"
+      ],
+      "estimated_prod_lines": 370,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Filter rail, Search box)"
+      ],
+      "acceptance": [
+        "AC-4, AC-5: aria-pressed chips showing the facet count, dimmed at zero unless selected; the agency note 'counted under each'",
+        "Coupon 0-16 and maturity 0-10 in 0.25 steps with histograms and unknown-count hint, top value means no upper bound, Include matured; issuer search with counts, at most 20; issuer type, security, seniority, interest payout, structure; Hide recorded payment defaults",
+        "AC-7: industry, listing status, tax treatment, open for subscription disabled and labelled needs data",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-18"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W8",
+      "title": "Results header, presets bar, active tags, toolbar (sort, group, compact, hide filters) and the columns menu",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-header-toolbar",
+      "depends_on": [
+        "W7"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Header, Toolbar)"
+      ],
+      "acceptance": [
+        "AC-9: match count, % rated A or better (none when nothing matches), issuer count, removable tags, Clear all",
+        "AC-6 preset buttons; AC-10 sort select with six options; AC-11, AC-12 group by issuer, compact rows, columns menu with the three presets and checkboxes, focus trapped while open",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-09"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W9",
+      "title": "Table, sortable headers, group rows, mobile cards and row detail",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-table-detail",
+      "depends_on": [
+        "W8"
+      ],
+      "estimated_prod_lines": 380,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Table, Infinite scroll)"
+      ],
+      "acceptance": [
+        "AC-10, AC-12: sortable headers toggle direction; the Traded volume header holds the period select",
+        "AC-11: group rows with count, best-to-worst rating, ranges, volume and 'N with a default on record'; expand on click or Enter",
+        "AC-13: the detail lists every AC-13 field, every agency's rating, 'Default on record' naming each agency rated D, and Not on record for NSE symbol, BSE name and outstanding principal",
+        "AC-19: cards at <= 700 px with labelled fields; rows focusable with aria-expanded; infinite-scroll sentinel",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-14"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W10a",
+      "title": "States: stale banner, empty state with suggestions, error and retry states",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-states",
+      "depends_on": [
+        "W9"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1 (staleness, emptyStateSuggestions), \u00a74.1, \u00a74.2 (Stale banner, Empty state)"
+      ],
+      "acceptance": [
+        "AC-14: staleness in Asia/Kolkata; banner when the latest trade date is more than 7 days old; null shows none",
+        "AC-15: up to four facet-derived 'Remove X -> N bonds' suggestions, highest first, and Clear all filters",
+        "AC-16: list-area error with Retry (Clear filters for 400); 'Busy, retrying'; inline 'Could not load more'",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-10",
+        "U-WEB-11"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W10b",
+      "title": "Layout and themes: filter drawer, responsive layout, footer, light/dark palettes, reduced motion, self-hosted Inter",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-layout-themes",
+      "depends_on": [
+        "W10a"
+      ],
+      "estimated_prod_lines": 250,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Footer, Responsive, Themes), \u00a76"
+      ],
+      "acceptance": [
+        "AC-19: bottom drawer at <= 900 px (modal, focus trap, Esc, close button, 'Show N bonds')",
+        "AC-20: footer 'Not investment advice.'; light and dark palettes via prefers-color-scheme and data-theme; prefers-reduced-motion; Inter from public/fonts with its licence",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-20"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W11",
+      "title": "State: URL codec (replaceState/pushState), preferences storage, injected random source",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW3",
+      "branch": "feat/bond-screener-webapp-url-preferences",
+      "depends_on": [
+        "W4"
+      ],
+      "estimated_prod_lines": 170,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.3"
+      ],
+      "acceptance": [
+        "AC-18: readFilters/writeFilters round-trip every filter and the sort in canonical order; unknown or invalid parameters dropped; replaceState inside the debounce window, pushState once settled",
+        "AC-18: preferences under bs-prefs with try/catch; a throwing store, corrupt JSON or unknown columns give defaults",
+        "AGENTS.md map gains src/state",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-01",
+        "U-WEB-06"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W12a",
+      "title": "API client: HttpScreenerClient and withRetries against the domain view types",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW3",
+      "branch": "feat/bond-screener-webapp-api-client",
+      "depends_on": [
+        "W11"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.2"
+      ],
+      "acceptance": [
+        "No DPS dependency: typed against the W4 view types; W12b later checks them against the generated types",
+        "AC-3: relative same-origin GETs with credentials omit; canonical query strings; facets never carries list parameters",
+        "429 throttled, 503 unavailable, TypeError network, other 4xx client, other 5xx server, 10 s timeout; a superseded AbortError rethrown; bodies shape-checked",
+        "withRetries: 429/503 up to 3 times with full jitter <= 1, 2, 4 s; network once <= 1 s; nothing else; random and sleep injected",
+        "AGENTS.md map gains src/api",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-02"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W13",
+      "title": "Query lifecycle: 250 ms debounce, abort and discard, parallel bonds+facets, paging, retry states",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW3",
+      "branch": "feat/bond-screener-webapp-query-lifecycle",
+      "depends_on": [
+        "W12a"
+      ],
+      "estimated_prod_lines": 240,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74.1"
+      ],
+      "acceptance": [
+        "AC-3: at most two calls per filter change; sort, period and grouping send only bonds; issuer search only facets; expansion one bonds call with group",
+        "AC-16: superseded responses discarded; the list marked loading and emptied on error; earlier results never shown as current",
+        "Busy, retrying on 429/503 then error; network retried once; 400, 403, 500 and timeouts not retried; one page call at a time; a page failure keeps rows and offers Retry",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-03",
+        "U-WEB-04",
+        "U-WEB-05"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W14",
+      "title": "Terraform part 1: providers, site bucket with OAC and policy, ACM (us-east-1), distribution with the site behaviour and headers policy, Route 53 alias; make check-infra",
+      "repo": "bond-screener-web",
+      "type": "infra",
+      "stack": "SW4",
+      "branch": "feat/bond-screener-webapp-infra-site",
+      "depends_on": [
+        "W2"
+      ],
+      "estimated_prod_lines": 260,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a76, \u00a78",
+        "docs/decisions/0001-static-thin-client-on-s3-cloudfront.md"
+      ],
+      "acceptance": [
+        "Private site bucket (public access blocked, BucketOwnerEnforced, SSE-S3); OAC sigv4 always; policy only GetObject/ListBucket for this distribution's ARN",
+        "ACM for bonds.kagent.app in us-east-1 with DNS validation; A/AAAA alias without overwrite; no hosted-zone resource",
+        "Default behaviour: OAC, site cache policy (min TTL 0, no query strings), site headers policy with the LLD 6 CSP (connect-src 'self'), HSTS, nosniff, no-referrer, DENY; no access logging, no web ACL",
+        "make check-infra replaces its W2 stub, joins `make check` and gets its CI stage; no credentials; AGENTS.md map gains infra/application",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-INF-01",
+        "I-INF-04",
+        "I-INF-02",
+        "I-INF-03"
+      ],
+      "nfr": [
+        "security",
+        "config"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "test_scope": "I-INF-02 and I-INF-03 here cover the site parts only (alias, certificate, TLS, PriceClass, no web ACL, default behaviour and site cache policy; the site headers policy). W15 adds the screener behaviour and screener headers policy assertions",
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W15",
+      "title": "Terraform part 2: /v1/screener/* behaviour to processing.kagent.app with the origin header from DPS's SSM parameter, screener cache and headers policies, error caching, CloudFront 5xx alarm",
+      "repo": "bond-screener-web",
+      "type": "infra",
+      "stack": "SW4",
+      "branch": "feat/bond-screener-webapp-infra-screener",
+      "depends_on": [
+        "W14",
+        "D4"
+      ],
+      "estimated_prod_lines": 170,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a78, \u00a79.4",
+        "DPS LLD \u00a720.10"
+      ],
+      "acceptance": [
+        "Waits for DPS D4 merged (it defines /data-processing-service/screener-origin-secret)",
+        "Ordered behaviour /v1/screener/*: origin processing.kagent.app HTTPS TLSv1.2, read timeout 30 s, X-Screener-Origin-Secret from data.aws_ssm_parameter with decryption, GET/HEAD, screener cache policy 60 s keyed on all query strings, no origin request policy, screener headers policy (HSTS, nosniff only)",
+        "Error caching TTL 0 for 403, 500, 502, 503, 504 without replacement pages",
+        "SNS topic and cloudfront_5xx alarm in us-east-1 (5xxErrorRate Average 60 s, 5 of 5 > 1); email subscription only with alert_email (unset); runbook LLD 9.4; the secret never in the repository or the build",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-INF-02",
+        "I-INF-03",
+        "I-INF-05"
+      ],
+      "nfr": [
+        "security",
+        "alarms",
+        "runbook",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "test_scope": "I-INF-02 and I-INF-03 here: the screener behaviour, origin header, cache policy, error caching and screener headers policy",
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W16",
+      "title": "App wiring: hooks joining state, api and components, main.tsx, mock API server and fixtures, make test-integration, first Playwright cases",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW5",
+      "branch": "feat/bond-screener-webapp-app-wiring",
+      "depends_on": [
+        "W10b",
+        "W13"
+      ],
+      "estimated_prod_lines": 250,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a72 (app), \u00a74.1, \u00a74.2, \u00a79.1"
+      ],
+      "acceptance": [
+        "AC-1, AC-4: the default load shows the fixture's first 50 rows in API order and the facets' counts with exactly one bonds and one facets request",
+        "AC-3: infinite scroll requests the next page with its token and appends; rows always equal the API's",
+        "make test-integration replaces its W2 stub (Playwright on the built site with mocked /v1/screener/* from one origin, on Chromium, WebKit and Firefox), joins `make check` and gets its CI stage; AGENTS.md map gains tests/e2e",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-WEB-01",
+        "I-WEB-02"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W17",
+      "title": "Playwright suite: filters and URL, sort and period, groups, row detail, errors and retries, stale and empty states, popovers, preferences",
+      "repo": "bond-screener-web",
+      "type": "test",
+      "stack": "SW5",
+      "branch": "feat/bond-screener-webapp-e2e-behaviour",
+      "depends_on": [
+        "W16"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74"
+      ],
+      "acceptance": [
+        "AC-5, AC-18 (I-WEB-03); AC-10, AC-12 (I-WEB-04); AC-11 (I-WEB-05); AC-13 (I-WEB-06); AC-16 (I-WEB-07); AC-14, AC-15 (I-WEB-08); AC-17 (I-WEB-09); AC-18 (I-WEB-12), against the mocked API",
+        "UI defects the suite finds may be fixed in this PR within the 400-line budget, each with a regression test",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-WEB-03",
+        "I-WEB-04",
+        "I-WEB-05",
+        "I-WEB-06",
+        "I-WEB-07",
+        "I-WEB-08",
+        "I-WEB-09",
+        "I-WEB-12"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W18",
+      "title": "Playwright: responsive, accessibility, CSP and performance; JS bundle budget in make build",
+      "repo": "bond-screener-web",
+      "type": "test",
+      "stack": "SW5",
+      "branch": "feat/bond-screener-webapp-e2e-quality",
+      "depends_on": [
+        "W17"
+      ],
+      "estimated_prod_lines": 40,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Responsive, Themes), \u00a76, \u00a77"
+      ],
+      "acceptance": [
+        "AC-19: cards at 700 px, drawer at 900 px, no horizontal scroll at 360 px, on Chromium, WebKit (iPhone) and Firefox; AC-20: axe-core clean in both themes, keyboard reachable, footer text",
+        "Served with the production headers: no CSP violation and every request to its own origin",
+        "scripts/check_bundle.mjs fails make build above 200 KB gzipped JS; FCP under the LLD throttling below 2 s (lab only); UI fixes allowed within budget",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-WEB-10",
+        "I-WEB-11",
+        "I-WEB-13",
+        "I-WEB-14"
+      ],
+      "nfr": [
+        "performance",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W12b",
+      "title": "Contract: OpenAPI 1.1.0 copy from DPS main with provenance, generated types, sync script, make check-contracts, fixture validation",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "SW6",
+      "branch": "feat/bond-screener-webapp-contract-copy",
+      "depends_on": [
+        "W16",
+        "D17"
+      ],
+      "estimated_prod_lines": 120,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a75",
+        "DPS docs/specs/data-processing-service-read-openapi.yaml 1.1.0"
+      ],
+      "acceptance": [
+        "Waits for DPS D17 merged: docs/specs/data-processing-service-read-openapi.yaml is a byte-for-byte copy at a recorded origin/main commit (data-processing-service-copies.md); scripts/sync_dps_openapi.sh --check fails on drift",
+        "openapi-typescript types in src/api/generated (AGENTS.md map), regenerated and checked; the W4 view types and the W12a client type-check against them (any drift fixed here)",
+        "Every Playwright fixture (W16 onwards) validates with Ajv against the copy's response schema for its operation and status",
+        "make check-contracts replaces its W2 stub, joins `make check` and gets its CI stage; generated code excluded from the line count and from coverage",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "C-WEB-01",
+        "C-WEB-02"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "merge_effect": "CI only."
+    },
+    {
+      "id": "W19",
+      "title": "Gated deploy.yml (inactive until AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID exist), S-WEB-01 smoke script; close the webapp plan",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW6",
+      "branch": "feat/bond-screener-webapp-deploy-workflow",
+      "depends_on": [
+        "W12b",
+        "W18",
+        "W15"
+      ],
+      "estimated_prod_lines": 170,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a79.3",
+        "docs/decisions/0002-deploy-inactive-until-oidc-role.md"
+      ],
+      "acceptance": [
+        "gate job: both secrets set, or a notice and success with no later job; checks (workflow_call of ci.yml), deploy (environment prod, id-token write: state bucket, terraform apply, immutable assets, fonts, index.html last with no-cache, invalidation) and smoke depend on it; concurrency never cancelled; actions pinned by SHA",
+        "S-WEB-01 smoke script (runs only after an active deploy, never on a PR)",
+        "docs/plans/active/bond-screener-webapp.md moves to docs/plans/completed/; implementation-status.md and AGENTS.md updated",
+        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "I-INF-06",
+        "S-WEB-01"
+      ],
+      "nfr": [
+        "config",
+        "security",
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "test_scope": "S-WEB-01 runs at release only, once the user has activated deploys",
+      "user_action": "After this merges and after the bundled DPS deploy: the user creates the OIDC deploy role (LLD 8.1, ssm:GetParameter, possibly kms:Decrypt) and sets AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID; the next push or a manual run deploys and runs S-WEB-01.",
+      "merge_effect": "deploy.yml runs on push to main; its gate finds the secrets absent and deploys nothing (decision 0002)."
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 # Structured File Processing — Low-Level Design
 
 Status: design closed for implementation planning. All open questions were resolved on 2026-10-02.
-Updated: 2026-10-18.
+Updated: 2026-11-28.
 Source specification: [structured-file-processing-spec.md](structured-file-processing-spec.md).
 
 This document records the CSV and JSON processing rules. Both formats are submitted through an S3 manifest, as confirmed against the fetch-service LLD and implementation plan. Sections 2–11 describe CSV unless explicitly stated otherwise; section 13 defines JSON-specific behavior. Section 15 records internal field names; section 17 records agreed schemas and business-table names. The submission API is defined in the OpenAPI 3.1 contract. Read endpoints are public and unauthenticated; POST requires AWS IAM authorization at API Gateway (section 23). Read APIs are in section 20 and [data-processing-service-read-openapi.yaml](data-processing-service-read-openapi.yaml); operational defaults, retention, and sizing in section 21; table definitions in section 22. Section 23 defines the serverless runtime: Lambda functions, API Gateway, the FIFO queue, and the outbox sends. Every section describes the current design; a contradiction between sections is a defect to fix in the same PR that finds it, not a rule to resolve by section order. The standalone YAML contract files in [`contracts/`](../../contracts) are authoritative over the illustrative snippets in section 6.
@@ -528,6 +528,7 @@ Proposed stable error codes include `REQUIRED_HEADER_MISSING`, `DUPLICATE_HEADER
 | Trade mapper | Produce internal trades from accepted typed canonical rows |
 | Trade publisher | Atomically upsert the accepted set and finalize publication |
 | Review/status service | Read statuses, counts, and errors for the read APIs (section 20) |
+| Screener service | Filter, sort, page, group, and count the screener rows for the bond screener, in memory, from a per-environment copy (sections 20.6–20.11) |
 
 Do not retain an entire file as a large object graph merely because the input limit is 10 MB; canonical objects can be much larger than source bytes. Stream parsing and persist bounded batches. Duplicate selection keeps, per normalized ISIN, only the last valid record seen while streaming; it does not depend on persisted rows. The atomic trade transaction can execute bounded write batches while remaining a single transaction.
 
@@ -1115,6 +1116,10 @@ Agreed v1 read surface (2026-10-02). All endpoints are public, unauthenticated, 
 | `GET /v1/securities/{isin}` | One combined security view: scalar details, current ratings and rating history, listings, cash-flow schedule, and collateral assets |
 | `GET /v1/securities/{isin}/daily-market-summaries` | Daily market summaries for one ISIN, with optional `fromDate` and `toDate` |
 | `GET /v1/metrics` | Security counts as they are now: all ISINs and those missing details, cash flows, current ratings, coupon rate, or collateral status (section 20.5) |
+| `GET /v1/screener/bonds` | Screener rows for the bond screener webapp: filtered, sorted, 50 per page with cursor pagination, or one row per issuer (sections 20.6, 20.7) |
+| `GET /v1/screener/facets` | Screener counts for the same filters: per-chip counts with all other filters applied, coupon and maturity histograms, totals (sections 20.6, 20.8) |
+
+The two screener endpoints were added by decision 0011 (2026-11-28) for the [bond screener webapp](bond-screener-webapp-hld.md). Until the [active plan](../plans/active/bond-screener-webapp.md) delivers them, the deployed API serves the other six; [implementation-status.md](../plans/implementation-status.md) records which are built. The screener endpoints answer only requests that carry the CloudFront origin secret, which the webapp's distribution adds; any other request gets `403` before any other work (section 20.10).
 
 Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
 
@@ -1278,6 +1283,678 @@ Agreed (2026-10-13, decision 0006). `GET /v1/metrics` returns six counts of secu
 
 One statement computes all six over `securities`, so they describe one moment. It finds once per security which collections it has, each by a lookup on an existing collection index that starts with `isin`. Responses carry `Cache-Control: max-age=60, public`, since each one reads every security. The list of detail fields is fixed in the query: a detail column added to section 15.3 must be added there too.
 
+### 20.6 Screener: universe and derived attributes
+
+Agreed (2026-11-28, decision 0011, revised at G2 review the same day). Every screener row is derived from the existing tables of section 22.1. Nothing is stored or refreshed by a job: each read-function execution environment holds an in-memory copy of all rows, reloaded from the database when it is older than 60 minutes (section 20.9). The copy fixes two dates at the moment it is loaded:
+
+- **Anchor date** (`latestTradeDate` in responses): the latest `trade_date` of any daily market summary with `exchange_name = 'BSE'`. With no BSE summary at all, the anchor is `null`, the universe is empty, and both endpoints answer `200` with no rows and zero counts.
+- **As-of date** (`asOfDate`): today's date in `Asia/Kolkata`, read from the injected clock when the copy is loaded. All "today" rules use it, so every response from one copy agrees; it may lag the calendar date by up to the copy's 60-minute lifetime.
+
+**Freshness (agreed reading of "use what is present", G2 review).** A response reflects the data committed when its copy was loaded, at most 60 minutes earlier, and may then be served by CloudFront's shared cache for up to 60 seconds more: up to about 61 minutes in all. The owner chose one hour because prices change once a day (the BSE bhavcopy, Monday to Friday around 20:00 IST) and NSDL details arrive gradually. No job and no table is involved. The as-of date is the copy's, so for up to an hour after midnight IST a copy can still apply the previous day's "today" (matured, maturity ranges, interest windows) until it is reloaded.
+
+**Universe.** A security is a screener row only if it has a BSE daily market summary with a trade date in the window `(anchor − 12 months, anchor]`. Every filter, sort, count and histogram applies to the universe only. ISIN-only securities that traded are included and show "not known" values.
+
+**Matured.** A row is matured when its `redemption_date` is before the as-of date. Matured rows are excluded unless `includeMatured=true`. A row without a redemption date is never matured.
+
+**Latest trade.** The row's latest BSE summary (highest `trade_date`):
+
+| Field shown | Taken from that summary |
+|---|---|
+| Price | `close_price` |
+| Face value, shown next to the price | `face_value` |
+| Last-day volume | `traded_volume` |
+| BSE scrip code | `security_code` |
+| Last price date | `trade_date` |
+
+A null stored value stays null; no earlier summary fills it.
+
+**Price convention (assumption, owner decision at G3 review, 2026-11-28).** `close_price` is the rupee price of one bond, in the same unit as `face_value`. No production scan and no runtime guard check it. Its basis:
+
+- The bhavcopy contract maps `Close Price` and `FACE VALUE` as plain decimals of the same row, with no unit conversion ([`bse-debt-bhavcopy-csv-v2.yaml`](../../contracts/bse-debt-bhavcopy-csv-v2.yaml), lines 26 and 30).
+- In the BSE fixture [`BSE_fgroup01012026.csv`](../../src/test/resources/fixtures/bse/BSE_fgroup01012026.csv), all 6 rows with a close price have it near their face value: about 1,000 for face value 1,000, and about 100 for face value 100.
+
+The face-value-100 rows cannot tell a per-bond price from a per-₹100 one. If production data later shows prices quoted per ₹100 of a larger face value, a normalisation rule and its decision record come first; until then the price is shown and sorted as stored.
+
+**Traded volume.** For each period `P` of `1D` (1 day), `1W` (7 days) and `1M` to `12M` (1 to 12 calendar months), the copy holds the sum of `traded_volume` over the row's BSE summaries with `trade_date` in `(anchor − P, anchor]`. Null volumes add nothing. A row with no summary in the window has `0`. The unit is bond units, as stored, and each sum is a `BigInteger`.
+
+**Agency ratings.** For each agency of a security, its current rating is chosen by the rule of section 13.6 (and the PR 38 refinement in section 20.1). Every agency's current rating is in the row's `ratings` list, with its own notch, grade and agency group.
+
+**Notch and grade.** The notch is read from a rating's text:
+
+1. Uppercase it. If it contains `WITHDRAWN` or `SUSPENDED`, there is no notch.
+2. Remove every `(…)` and `[…]` segment, such as `(CE)`, `(SO)`, `(STABLE)` or `[ICRA]`.
+3. The notch is the first whole token that is one of `AAA`, `AA+`, `AA`, `AA-`, `A+`, `A`, `A-`, `BBB+`, `BBB`, `BBB-`, `BB+`, `BB`, `BB-`, `B+`, `B`, `B-`, `C`, `D`. A token is bounded by start, end, or a character other than a letter, digit, `+` or `-`. Longer alternatives are tried first.
+4. No such token means no notch. Short-term scales such as `A1+` therefore have none.
+
+Grades:
+
+| Notches | Grade |
+|---|---|
+| `AAA` | `AAA` |
+| `AA+`, `AA`, `AA-` | `AA` |
+| `A+`, `A`, `A-` | `A` |
+| `BBB+`, `BBB`, `BBB-` | `BBB` |
+| `BB+` to `C` | `BELOW_BBB` |
+| `D` | `DEFAULT` |
+| no notch | `UNRATED` |
+
+The rank orders the notches as listed in step 3, from `AAA` (1) to `D` (18).
+
+**Agency group.** From an agency name, trimmed and uppercased:
+
+| Name starts with | Group |
+|---|---|
+| `CRISIL` | `CRISIL` |
+| `ICRA` | `ICRA` |
+| `INDIA RATING` | `INDIA_RATINGS` |
+| `CARE` | `CARE` |
+| any other name, or none | `OTHER` |
+
+**Lead rating** (G2 review; replaces G1 assumption 1). Chosen by agency preference: `CRISIL`, then `ICRA`, then `CARE`, then `INDIA_RATINGS`, then `OTHER`.
+
+- The lead rating comes from the most-preferred group that has a current rating with a notch.
+- Ratings without a notch (withdrawn, suspended, short-term, unrecognised) are skipped, so the next group in the order is used.
+- Within a group holding several notched ratings (several agencies in `OTHER`, or several names mapping to one group), the latest `rating_date` wins; a dated rating beats an undated one. Remaining ties go to the latest `first_recorded_at`, then to agency name in ascending `C` collation, with a missing name last.
+- The lead rating gives the row its grade, notch and rank. Grade chips, the rating sort, the default order, and group best and worst ratings use it.
+- With no notched rating the grade is `UNRATED`, the row has no rank, and it sorts after `D`.
+
+| Agencies' current ratings | Lead | Row grade |
+|---|---|---|
+| `AAA`; `CRISIL AAA/Stable`; `[ICRA]AAA(Stable)` (one agency each) | that rating, notch `AAA` | `AAA` |
+| `IND AA+`; `AA+(CE)`; `Provisional CARE AA+ (CE)` | notch `AA+` | `AA` |
+| `CARE A-; Stable` | notch `A-` | `A` |
+| `BWR BBB` (group `OTHER`) | notch `BBB` | `BBB` |
+| `CARE BB+; ISSUER NOT COOPERATING`; `IND C` | notch `BB+`; `C` | `BELOW_BBB` |
+| `CARE D`; `IND D (ISSUER NOT COOPERATING)` | notch `D` | `DEFAULT` |
+| CRISIL `AA+` and ICRA `A` | CRISIL `AA+` (preferred agency) | `AA` |
+| ICRA `D` and CRISIL `AAA` | CRISIL `AAA` | `AAA`, and a recorded default (ICRA's `D`): tagged "Default on record" and hidden by `hideDefaults` |
+| CRISIL `AA (Suspended)` and ICRA `A+` | ICRA `A+` (CRISIL has no notch) | `A` |
+| CARE `A` and India Ratings `AA` | CARE `A` | `A` |
+| BWR `BBB` dated 2025-01-10 and ACUITE `BBB+` dated 2025-06-01 (both `OTHER`) | ACUITE `BBB+` (later date) | `BBB` |
+| Only `WITHDRAWN`, `CRISIL AA (Suspended)`, `CARE A1+`, blank, or no rating | none | `UNRATED` |
+
+**Rated by.** The row's rated-by set is the set of agency groups of its current ratings that have a notch. It drives the `ratingAgency` filter and facet (sections 20.7, 20.8). An `UNRATED` row has an empty set.
+
+**Default on record** (G2 review). A row is a recorded default (`defaultOnRecord`) when **any** of its agencies' current ratings has notch `D`, whatever the lead rating is (G1: a recorded payment default is a current rating of D). `hideDefaults=true` excludes such rows. The webapp shows a "Default on record" tag on them, and the row detail names each agency whose current rating is D (from `ratings`). The lead grade `DEFAULT` (grade chips, sort) still means only that the lead rating is D, so every lead-`DEFAULT` row is a recorded default, but not the other way round.
+
+**Issuer type.** From `issuer_ownership_type`, trimmed (G1 assumption 2). Listed or private status has no source and is not derived.
+
+| Value | Issuer type |
+|---|---|
+| `PSU`, in any letter case | `GOVERNMENT_PSU` |
+| any other value | `NON_PSU` |
+| null | `NOT_KNOWN` |
+
+**Backing.** From `collateral_status`, trimmed, in any letter case.
+
+| Value | Backing |
+|---|---|
+| `Secured` | `SECURED` |
+| `Unsecured` | `UNSECURED` |
+| anything else, or null | `NOT_KNOWN` |
+
+**Repayment priority.** From `seniority_repayment`, trimmed, in any letter case.
+
+| Value | Repayment priority |
+|---|---|
+| starts with `Senior` | `SENIOR` |
+| starts with `Subordinat`, as in `Subordinate Tier 1` or `Subordinated` | `SUBORDINATED` |
+| anything else, or null | `NOT_KNOWN` |
+
+**Interest frequency.** The interest dates are the distinct `due_date`s of the row's `security_cash_flows` entries that meet all of these: from either source category, an `event_type` that is `INTEREST` after trimming and uppercasing, and a `due_date` that is set.
+
+1. `AT_MATURITY` when the whole schedule has exactly one distinct interest date and it equals `redemption_date`.
+2. Otherwise take up to 5 distinct dates nearest the as-of date: the latest date on or before the as-of date (if any) and the dates after it, in ascending order. A matured row takes its last 5 dates instead.
+3. Fewer than 2 dates: `OTHER`.
+4. Otherwise classify each gap in days between consecutive dates. The frequency is the class of strictly more than half of the gaps; otherwise `OTHER`.
+
+| Gap in days | Class |
+|---|---|
+| 25–35 | `MONTHLY` |
+| 85–97 | `QUARTERLY` |
+| 175–190 | `HALF_YEARLY` |
+| 355–375 | `YEARLY` |
+| anything else | unclassified |
+
+The windows absorb due dates moved to the next business day. `OTHER` is shown as "Other / not known"; nothing else is guessed.
+
+**Structure.** The first rule that applies, in this order:
+
+1. `ZERO_COUPON` when the coupon rate is `0`.
+2. `PART_REPAYMENT` when the security has a cash flow whose `event_type`, trimmed and uppercased, is `PARTIAL REDEMPTION`.
+3. `NOT_KNOWN` when there is no coupon rate.
+4. Otherwise `REGULAR`.
+
+**Coupon and income.** The coupon is `coupon_rate_value` (section 15.3, either source). Income per ₹1 lakh face value a year is the coupon multiplied by 1,000, exactly, with no rounding: a percentage of ₹1,00,000 of face value.
+
+- It is null without a coupon.
+- It is null for `PART_REPAYMENT` rows, whose face value falls during their life and whose outstanding principal has no source.
+
+**Years to maturity.** A maturity bound of `y` years (a multiple of 0.25) is the as-of date plus `12·y` calendar months, which is a whole number of months. Years are never computed as a fraction of days.
+
+**Not derived (v1).** The screener responses have no field for any of these; the webapp shows them as "needs data" or "Not on record":
+
+- yield and XIRR;
+- industry, listing-company status, tax treatment and subscription status;
+- NSE symbol and BSE security name;
+- outstanding principal after part-repayment.
+
+**Exact numbers.** All numbers follow the exact-numbers invariant:
+
+- Coupon, prices, face value and income are `BigDecimal` from `NUMERIC`, and volumes are `BigInteger`.
+- Comparisons and histogram bins use `BigDecimal` arithmetic.
+- Nothing is rounded.
+- The derivations are pure domain code (`ScreenerRowBuilder`), unit-tested without a database.
+
+### 20.7 Screener bond list
+
+Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
+
+**Filter parameters** (shared with section 20.8). Each is optional; an absent filter does not restrict. A repeated parameter is an OR within its group; groups combine with AND.
+
+| Parameter | Values | Matches rows where |
+|---|---|---|
+| `q` | Text, at most 64 characters after trimming; blank is absent | Every whitespace-separated word occurs, ignoring case, in the issuer name, the ISIN, or the BSE scrip code (plain substring match, no pattern characters) |
+| `issuer` | Repeated, at most 20 distinct values, each 1–256 characters | `issuer_name` equals one of them exactly |
+| `ratingGrade` | Repeated: `AAA`, `AA`, `A`, `BBB`, `BELOW_BBB`, `DEFAULT`, `UNRATED` | The lead rating's grade is one of them |
+| `ratingAgency` | Repeated: `CRISIL`, `ICRA`, `INDIA_RATINGS`, `CARE`, `OTHER` | The row is rated by any selected agency: its rated-by set (section 20.6) contains at least one of them. So unrated rows never match, and `ratingGrade=AA&ratingAgency=ICRA` means "lead grade AA and rated by ICRA" |
+| `couponMin`, `couponMax` | Decimal 0–16, a multiple of 0.25, at most two decimals; `couponMin ≤ couponMax` | Active unless the range is the whole 0–16. When active: the coupon is known, at least `couponMin`, and at most `couponMax` unless `couponMax` is 16, which has no upper bound |
+| `maturityMinYears`, `maturityMaxYears` | Decimal 0–10, a multiple of 0.25; min ≤ max | Active unless the range is the whole 0–10. When active: the redemption date is known, on or after as-of + min, and on or before as-of + max unless max is 10, which has no upper bound. So an active range never includes matured rows |
+| `includeMatured` | `true` or `false` (default) | `false` excludes matured rows |
+| `issuerType` | Repeated: `GOVERNMENT_PSU`, `NON_PSU`, `NOT_KNOWN` | The issuer type is one of them |
+| `security` | Repeated: `SECURED`, `UNSECURED`, `NOT_KNOWN` | The backing is one of them |
+| `seniority` | Repeated: `SENIOR`, `SUBORDINATED`, `NOT_KNOWN` | The repayment priority is one of them |
+| `interestFrequency` | Repeated: `MONTHLY`, `QUARTERLY`, `HALF_YEARLY`, `YEARLY`, `AT_MATURITY`, `OTHER` | The frequency is one of them |
+| `structure` | Repeated: `REGULAR`, `ZERO_COUPON`, `PART_REPAYMENT`, `NOT_KNOWN` | The structure is one of them |
+| `hideDefaults` | `true` or `false` (default) | `true` excludes rows that are a recorded default: any agency's current rating has notch `D` (section 20.6), even when the lead rating is not `D` |
+
+The webapp's presets are filters:
+
+| Preset | Filter |
+|---|---|
+| "Pays monthly" | `interestFrequency=MONTHLY` |
+| "Matures within 1 year" | `maturityMinYears=0&maturityMaxYears=1` |
+
+The webapp sends parameters in canonical form (names sorted, repeated values sorted and de-duplicated), so equal queries share one CloudFront cache entry. The server accepts any order.
+
+**List parameters** (this endpoint only):
+
+| Parameter | Values | Default |
+|---|---|---|
+| `sort` | `rating`, `coupon`, `maturity`, `price`, `issuer`, `volume` | `rating` |
+| `order` | `asc`, `desc` | `rating` `asc` (rank 1 first, best first), `coupon` `desc`, `maturity` `asc` (soonest), `price` `asc`, `issuer` `asc`, `volume` `desc` |
+| `volumePeriod` | `1D`, `1W`, `1M`, `2M` … `12M` | `1M` |
+| `groupBy` | `issuer` | absent: one row per bond |
+| `group` | A `groupKey` from a group row, at most 1,024 characters | absent. Only without `groupBy`: restricts the list to that group's bonds |
+| `pageToken` | The previous page's `nextToken`, at most 1,024 characters | first page |
+
+**Order.** Rows are ordered by the sort value in the chosen order, with unknown values last in both orders. Ties go, for `rating` only, to coupon descending with unknown coupons last, and then to ISIN ascending.
+
+| Sort | Sort value |
+|---|---|
+| `rating` | the lead rating's rank |
+| `coupon` | the coupon |
+| `maturity` | the redemption date |
+| `price` | the latest close price |
+| `issuer` | the issuer name in `C` collation (code-point order) |
+| `volume` | the traded volume for `volumePeriod` |
+
+With no parameters, the first page is the 50 best-rated rows (AC-1):
+
+- `AAA` first, then `D`, then unrated last;
+- higher coupon first within a notch;
+- ISIN as the final tie-break.
+
+Each sort is one Java `Comparator` over the copy's rows; nulls go last in both orders.
+
+**Groups.** With `groupBy=issuer` the list holds one row per issuer of the matching rows. Rows without an issuer name form one group whose `issuerName` is `null`.
+
+A group's sort value depends on the sort. Unknown values go last; ties go to issuer name ascending, with the unnamed group last.
+
+| Sort | Group sort value |
+|---|---|
+| `rating` | the best lead rank of its rows |
+| `coupon` | the highest coupon |
+| `maturity` | the earliest redemption date |
+| `price` | the lowest price |
+| `issuer` | the issuer name |
+| `volume` | the summed volume |
+
+Expanding a group is a second call with `group=<groupKey>` and the same filters, sort and volume period; it pages like any list. The key is `n` for the unnamed group, and otherwise `i.` followed by the URL-safe Base64 of the issuer name's UTF-8 bytes. A key that does not decode is `400`.
+
+**Paging over the copy** (G2 review).
+
+- **Pages.** 50 rows (or groups) per page.
+- **Token.** The token is a `PageToken` (section 20.4). Its scope is the canonical form of every parameter except `pageToken`. Its position is the last row's sort values and ISIN (or the group's sort value and issuer name).
+- **Next page.** The next page is the rows of the serving copy that sort strictly after that position, by the same comparator.
+- **Why a keyset, not an offset.** Consecutive pages may be served by different execution environments, whose copies were loaded at different moments, or by the same environment after a refresh. A copy version plus an offset is therefore not used: a refresh between pages would shift every offset.
+- **Effect of a refresh between pages.** Rows that did not change neither repeat nor shift. A row whose sort value changed between the two copies can move across the page boundary, and so repeat or be skipped. A row added or removed between copies appears or disappears in the pages still to come.
+- **Copy stamp.** The token also carries the copy's `latestTradeDate` and as-of date. When the serving copy has different ones, paging still continues by position, and the response's `latestTradeDate` shows the newer state.
+- **Foreign tokens.** A token used with other parameters is `400`.
+
+**Response.**
+
+```json
+{
+  "latestTradeDate": "2026-11-27",
+  "asOfDate": "2026-11-28",
+  "volumePeriod": "1M",
+  "items": [
+    {
+      "isin": "INE831R08076",
+      "issuerName": "ADITYA BIRLA HOUSING FINANCE LIMITED",
+      "bseScripCode": "976009",
+      "rating": {
+        "grade": "AA", "notch": "AA+", "text": "IND AA+/Stable",
+        "agency": "INDIA_RATINGS", "agencyName": "INDIA RATING AND RESEARCH PVT. LTD",
+        "ratingDate": "2025-02-15", "outlook": "Stable"
+      },
+      "ratings": [
+        { "grade": "AA", "notch": "AA+", "text": "IND AA+/Stable",
+          "agency": "INDIA_RATINGS", "agencyName": "INDIA RATING AND RESEARCH PVT. LTD",
+          "ratingDate": "2025-02-15", "outlook": "Stable" }
+      ],
+      "couponRate": { "value": 8.94, "unit": "PERCENT" },
+      "incomePerLakhFaceValuePerYear": 8940.00,
+      "interestFrequency": "YEARLY",
+      "structure": "REGULAR",
+      "redemptionDate": "2029-06-08",
+      "matured": false,
+      "lastTrade": { "tradeDate": "2026-11-27", "closePrice": 114200.00, "faceValue": 100000.00, "tradedVolume": 14 },
+      "tradedVolume": 120,
+      "backing": "UNSECURED",
+      "repaymentPriority": "SUBORDINATED",
+      "issuerType": "NON_PSU",
+      "defaultOnRecord": false
+    }
+  ],
+  "groups": null,
+  "nextToken": "djEK…"
+}
+```
+
+Item fields:
+
+- Every property is always present; a value without a source is `null`.
+- `rating` is the lead rating; it is `null` when the row is `UNRATED`.
+- `ratings` holds every agency's current rating, ordered by the agency preference of section 20.6, then agency name, with a missing name last. An entry without a notch has `notch: null` and grade `UNRATED`. Every entry has its agency group.
+- `lastTrade` is never `null` inside the universe; its fields may be.
+- `tradedVolume` is for the response's `volumePeriod`.
+- `defaultOnRecord` is `true` when any entry of `ratings` has notch `D` (section 20.6), whatever `rating` is.
+
+Group mode:
+
+- `items` is `[]`, and `groups` is a list of `{ "groupKey", "issuerName", "bondCount", "bestRating", "worstRating", "couponRange", "maturityRange", "tradedVolume", "issuerType", "defaultOnRecordCount", "bond" }`.
+- `defaultOnRecordCount` is the number of the group's rows that are a recorded default.
+- `bestRating` and `worstRating` are `{ "grade", "notch" }` of the best and worst lead ratings among the group's rows, or `null` when none is rated.
+- `couponRange` is `{ "min", "max" }` of `Percent`, and `maturityRange` is `{ "earliest", "latest" }` of dates. Each is `null` when no row has a value.
+- `tradedVolume` sums the period over the group.
+- `issuerType` is the rows' common issuer type, or `NOT_KNOWN` when they differ.
+- `bond` is the single row when `bondCount` is 1, otherwise `null`, so the webapp shows it as a plain row.
+
+Responses never contain yield, S3 locations, field sources or source URLs (the section 20.1 rules apply).
+
+**Errors**, checked in this order:
+
+1. `403` problem when the origin header of section 20.10 is missing or wrong. This is checked before anything else is read.
+2. `400` problem, which names at most the parameter and never its value, for any of:
+   - an unknown parameter name;
+   - a value outside its allow-list;
+   - a malformed or out-of-range number, or `couponMin > couponMax`;
+   - too many or too long values;
+   - `group` together with `groupBy`, or a bad `group` key;
+   - a token not issued for these parameters.
+3. `503` with `Retry-After` when the copy is stale and its reload fails or times out (section 20.9).
+4. `500` otherwise.
+
+### 20.8 Screener facets
+
+Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter parameters of section 20.7 and `issuerSearch` (text, at most 64 characters). Any other parameter, including the list parameters, is `400`. It is computed from the same in-memory copy as the list, so a facets response and a list response served by one copy always agree.
+
+```json
+{
+  "latestTradeDate": "2026-11-27",
+  "asOfDate": "2026-11-28",
+  "totals": { "matching": 812, "ratedAOrBetter": 640, "issuers": 233 },
+  "groups": {
+    "ratingGrade": [ { "value": "AAA", "count": 120 }, { "value": "AA", "count": 301 } ],
+    "ratingAgency": [ { "value": "CRISIL", "count": 210 } ],
+    "issuerType": [], "security": [], "seniority": [], "interestFrequency": [], "structure": []
+  },
+  "issuers": [ { "name": "ADITYA BIRLA HOUSING FINANCE LIMITED", "count": 12 } ],
+  "couponHistogram": {
+    "bins": [ { "from": 0, "to": 0.5, "count": 3 }, { "from": 15.5, "to": null, "count": 1 } ],
+    "unknownCount": 40
+  },
+  "maturityHistogram": {
+    "bins": [ { "fromMonths": 0, "toMonths": 6, "count": 50 }, { "fromMonths": 114, "toMonths": null, "count": 7 } ],
+    "unknownCount": 10,
+    "maturedCount": 0
+  }
+}
+```
+
+**Totals** apply every filter:
+
+- `matching`: the matching rows.
+- `ratedAOrBetter`: the matching rows whose lead grade is `AAA`, `AA` or `A`.
+- `issuers`: the distinct non-null issuer names among them.
+
+The webapp computes "% rated A or better" from the two counts for display; the API returns counts only.
+
+**Groups.** Each list in `groups` holds every value of its group in the order of section 20.7's table, zeros included. Each count applies every filter except that group's own.
+
+- For the single-valued groups, a chip's count is the number of rows the list would hold if that chip were the group's only selection (AC-4).
+- `ratingAgency` counts, for each agency group, the rows rated by that group (its rated-by set contains the group). A row rated by several agencies is counted under each, so these counts can add up to more than the total. The webapp says so next to the chips.
+
+**`issuers`.**
+
+- It applies every filter except `issuer`.
+- It lists the issuers whose names contain `issuerSearch`, ignoring case; all issuers when `issuerSearch` is absent.
+- It keeps the 40 with the most rows, ordered by count and then by name ascending.
+- Every selected `issuer` value is added if missing, with its count, which may be 0.
+
+**`couponHistogram`** applies every filter except the coupon range.
+
+- 32 bins of 0.5 percentage points from 0. Bin `k` holds coupons in `[k/2, (k+1)/2)`.
+- The last bin is open-ended (`to: null`) from 15.5.
+- `unknownCount` counts rows without a coupon.
+
+**`maturityHistogram`** applies every filter except the maturity range.
+
+- 20 bins of 6 months. Bin `k` holds rows whose whole months from the as-of date to the redemption date are in `[6k, 6k+6)`.
+- The last bin is open-ended from 114 months.
+- `unknownCount` counts rows without a redemption date.
+- `maturedCount` counts matured rows, which are present only with `includeMatured=true`.
+
+`latestTradeDate` drives the webapp's stale banner (more than 7 days before today in IST).
+
+Errors are as in section 20.7.
+
+### 20.9 Screener copy: loading, refresh and performance
+
+Agreed (2026-11-28, decision 0011, revised at G2 review: an in-memory copy replaces a live statement per request).
+
+Targets:
+
+- Per route, server-side, at warm start: p95 ≤ 300 ms and p99 ≤ 800 ms. The assumed (requirement assumption 5) data volume is ~10⁴ securities and up to ~250 trade days × securities in summaries. The instance is `db.t4g.micro` (section 21.2), and each load statement must finish within the reader role's 10-second `statement_timeout` (section 23.5).
+- Requests served from the copy are measured against these targets. A request that reloads the copy is measured separately (section 20.10; see 'Latency targets' below).
+
+**The copy.** `ScreenerCopy` is an immutable snapshot built by `ScreenerRowBuilder`. It holds:
+
+- every universe row, with its derived attributes (section 20.6), its `ratings` list, and its traded-volume sums for all 14 periods;
+- the anchor date and the as-of date;
+- the clock time it was loaded.
+
+`ScreenerCopyHolder` keeps at most one copy per execution environment. List, group, expansion, facets, histograms, issuers and totals are all computed from that one copy, by filtering, sorting and counting in memory.
+
+**Loading.** One read-only `REPEATABLE READ` transaction as `processing_reader` runs a fixed set of three statements, so all three see the same moment. Each statement is bounded by the 10-second `statement_timeout`.
+
+1. **Universe, latest trade and volumes.** One index-only range read on `security_daily_market_summaries_bse_by_isin` over `(anchor − 12 months, anchor]` gives, per ISIN:
+   - the latest summary's price, face value, volume, scrip code and trade date;
+   - the 14 volume sums, as `sum(traded_volume) FILTER (WHERE trade_date > anchor − P)`.
+
+   These are joined to `securities` for the scalar fields. The anchor comes first, from the end of the existing `(trade_date, exchange_name, isin)` index.
+2. **Current ratings.** Every agency's current rating for the universe: `DISTINCT ON (isin, rating_agency_name)` over `CURRENT` ratings, ordered by rating date and then recording time. This is about 10⁴–10⁵ rows read once per load; the transaction sets `work_mem` locally to 32 MB so the sort stays in memory.
+3. **Cash flows.** Per universe ISIN, read on `security_cash_flows_interest_by_due_date`:
+   - the count of distinct interest dates, capped at 2 (for the `AT_MATURITY` rule);
+   - the up to 5 dates from the latest one on or before the as-of date;
+   - the last 5 dates.
+
+   Each ISIN's partial-redemption flag comes from `security_cash_flows_partial_redemptions`.
+
+The rows are mapped to `BigDecimal`, `BigInteger` and `LocalDate` without rounding. `ScreenerRowBuilder` then applies every rule of section 20.6 in Java.
+
+**Refresh inside an invocation.** No background thread or timer exists (AGENTS.md: work happens inside an invocation). Refresh works like this:
+
+- When a screener request or a warm-up event (section 20.10) arrives, the holder checks the copy's age against the injected clock.
+- With no copy, or one older than 60 minutes, that request loads a new copy before answering, then replaces the old one.
+- A warm-up event (section 20.10) reloads its environment's copy once it is older than 55 minutes, so the environment the warm-up keeps never serves a copy past its hour and its visitors never wait for a load. Only the first request of a new environment, or of one the warm-up does not reach, pays a load.
+- Lambda gives an execution environment one invocation at a time, so two requests never refresh the same copy concurrently and no lock is needed. Different environments refresh independently and may hold copies loaded up to 60 minutes apart.
+- The request that reloads pays the load time: the three statements, the transfer of about 10⁴ rows and the build. This is estimated (not measured) at one to a few seconds at the worst-case volume, below the 29-second integration timeout. `I-SCR-15a` measures it.
+- If the load fails or times out, that request answers `503` with `Retry-After`. The stale copy is dropped and never served beyond its 60 minutes, and the next request tries again.
+
+**SnapStart.** The copy is never part of the snapshot. Nothing loads it while the function initializes: no database connection opens at startup (section 23.1), and the holder starts empty. The copy's age comes from the clock at each use, so even a copy that somehow existed at snapshot time would be reloaded on its first use after a restore. `I-SCR-14` asserts that starting the application context performs no screener load.
+
+**Memory.** The read function has 1,024 MB on arm64 with SnapStart (`infra/application/functions.tf`). This is an estimate, not a measurement:
+
+- One row is about 2 KB: ISIN, the issuer name (shared across rows), four `BigDecimal`s, three dates, enums, 14 `BigInteger` volume sums, and about two rating entries.
+- 10⁴ rows are therefore about 20 MB.
+- Two copies exist briefly during a refresh, about 40 MB.
+- Per-request working sets, such as an index array of 10⁴ references to sort, are a few hundred kilobytes.
+
+The memory setting does not change. `I-SCR-15a` measures the retained heap of one copy at the worst-case volume, and the PR records it. If it exceeds 200 MB, the memory setting is revisited at the gate.
+
+**Indexes** (re-evaluated at G2 review). Only what the load statements need is kept, as migrations V12–V14 (section 22.1):
+
+| Migration | Index | Why the load needs it |
+|---|---|---|
+| V12 | `security_daily_market_summaries_bse_by_isin`, covering | Step 1 reads up to 2.5 million summaries per load. With the covering index this is an index-only range read; without it every summary row would be fetched from the table |
+| V13 | `security_cash_flows_interest_by_due_date`, partial | Step 3 needs each ISIN's interest dates in order and only a handful of them. Without it each load would scan and sort every cash flow |
+| V14 | `security_cash_flows_partial_redemptions`, partial | Step 3's flag becomes an index-only semi-join over a few rows, instead of a second full scan of cash flows |
+
+The current-ratings index of the earlier design is dropped. Its sort now happens once per load per environment, not once per request.
+
+**In-memory work per request.** Each request does the following over the copy's rows:
+
+1. One pass to evaluate the filter groups.
+2. For the list: a sort of the matching rows by the comparator, then the 50 rows after the page position.
+3. For facets: one pass computing the seven chip groups (each with its own group's filter left out), the two histograms, the issuers and the totals.
+
+At 10⁴ rows this is estimated in milliseconds. `sort=volume` with `12M` is no heavier than any other sort, so the earlier volume-sort fallback is removed.
+
+**Proof: `I-SCR-15a` and `I-SCR-15b`.** The seed is 10,000 securities, 250 trade days of BSE summaries for each (2.5 million rows), one to three current ratings, and 10–40 interest cash flows per security. It runs in PostgreSQL 16 limited to 2 CPUs and 1 GiB of memory, with `shared_buffers` at 256 MB.
+
+Both cases carry the JUnit tag `load`. That tag is excluded from `make test-integration` and run by the `test-load` Makefile target (added with `I-SCR-15a`). A separate CI job runs that target on pull requests that touch `screener/**` or `db/migration/**`. It is not part of the `ci passed` check. Its result is required (checked by the reviewer) on the PRs that add each case, and informational afterwards. The seed is the design's worst case above. Each run prints the CI runner's size (vCPUs, memory, architecture) next to its numbers.
+
+It measures:
+
+- **(a) Refresh, `I-SCR-15a`.** Ten loads: their wall time, and the database CPU time of each, from the PostgreSQL container's cgroup CPU usage over the load. Also the retained heap size of the resulting copy.
+- **(b) In-memory serving, `I-SCR-15b`.** 2,000 requests from 10 concurrent clients against one loaded copy, with no reload during the run. Reported as p50, p95 and p99 on separate lines for bonds and facets.
+
+The bonds mix is:
+
+| Share | Requests |
+|---|---|
+| 30% | default list |
+| 15% | one chip filter |
+| 10% | a coupon or maturity range |
+| 10% | search |
+| 10% | `sort=volume`, any period |
+| 15% | group mode or a group expansion |
+| 10% | next pages |
+
+Each bonds request is paired with its facets request, plus 10% extra facets-only requests with `issuerSearch`.
+
+`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows or a node that sorts on disk. It also prints the credit model below and the retained heap. `I-SCR-15b` fails when a bonds or facets line exceeds p95 300 ms or p99 800 ms.
+
+Both print their measurements for the PR description. `I-SCR-15a` runs in the loader PR, as a gate before the code that serves from the copy. `I-SCR-15b` runs after the controller and request observer exist, as a gate before the routes PR.
+
+**Credit model.** The burstable `db.t4g.micro` sustains about 0.2 vCPU-seconds per second at its baseline without spending credits. The worst case adds up as follows:
+
+- Each execution environment loads about once an hour: on its first request, then by the warm-up or a request when its copy reaches 55 or 60 minutes.
+- The read function's reserved concurrency of 10 bounds the environments at 10. New environments (scaling out, or Lambda replacing an old one) add one load each.
+- So the steady-state worst case is about 10 loads per hour, plus one per new environment.
+
+With a safety factor of 2, because the CI runner is not Graviton:
+
+```text
+database CPU-seconds per hour = loads per hour × 2 × measured CPU-seconds per load
+baseline budget per hour      = 0.2 × 3,600 = 720 CPU-seconds
+```
+
+`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, implementation stops after the loader PR (D8a, before D11) and a new decision is taken with the owner (decision 0011).
+
+Request volume does not reach the database: rows are computed in memory, so the screener's database load depends on environments, not requests.
+
+**Capacity.**
+
+- Each screener route has a throttle of 10 per second, burst 20 (section 20.10). The read function's reserved concurrency of 10 is the next limit.
+- A request served from the copy holds an environment for milliseconds; a reloading one holds it for seconds.
+
+**Latency targets (agreed at G2 review).** The p95 ≤ 300 ms and p99 ≤ 800 ms targets apply to requests served from the copy. Requests that reload it are measured and reported separately (`ScreenerLatency` with `Refreshed=true`, and `ScreenerCopyLoad`); they are rare at a one-hour lifetime.
+
+### 20.10 Screener access, caching, warm-up and observability
+
+Agreed (2026-11-28, decision 0011, revised at G2 review).
+
+**Path in.**
+
+- Browsers do not call `processing.kagent.app` for the screener. The webapp's CloudFront distribution has a `/v1/screener/*` behaviour whose origin is `processing.kagent.app` (bond-screener-web LLD section 8).
+- The site therefore calls same-origin relative paths, and no CORS header is sent or needed.
+- The routes stay public API Gateway routes on the read function (section 23.2), but only requests carrying the origin secret get past the first filter.
+
+**Origin secret.**
+
+- **Generation.** `infra/persistent` generates the secret with `random_password` (48 characters, letters and digits), one for each entry of `screener_origin_secret_generations` (default `["1"]`, at most two entries).
+- **Storage.** The newest value goes into the SSM `SecureString` parameter `/data-processing-service/screener-origin-secret`. All values are a sensitive output of that root.
+- **Read function.** `infra/application` passes the values to the read function as `SCREENER_ORIGIN_SECRETS`, comma-separated.
+- **Webapp.** The webapp's Terraform reads the parameter, and CloudFront sends the value as the `X-Screener-Origin-Secret` header.
+- **Where the values live.** In both repositories' Terraform states and in the read function's environment (encrypted at rest by Lambda). The read function makes no SSM call, so its IAM role and the network are unchanged.
+
+**Origin check first.** `ScreenerOriginFilter` runs on `/v1/screener/*` before the controller: before parameter parsing, before the copy is touched, before any database work.
+
+- A missing header, or one equal to no accepted value (compared in constant time against each), gets a `403` problem with `Cache-Control: no-store` and a fixed detail.
+- The header's value is never logged.
+- Accepting up to two values allows rotation.
+
+**Rotation runbook.**
+
+1. In this repository, append a new generation to `screener_origin_secret_generations` (for example `["1", "2"]`) and merge. The deploy creates the new value, the read function accepts both, and the SSM parameter now holds the new one.
+2. In bond-screener-web, run the deploy workflow (`workflow_dispatch`). CloudFront now sends the new value. Confirm that `ScreenerRequest` with `Outcome=FORBIDDEN` stays flat.
+3. Back in this repository, remove the old generation (`["2"]`) and merge. Only the new value is accepted.
+
+An `infra/application` teardown and re-apply changes nothing, because the values live in `infra/persistent`.
+
+**Accepted residual risks.**
+
+- A direct caller of `processing.kagent.app/v1/screener/*` still invokes the read function and is refused with `403`, without database or copy work. Its requests still count against the screener route throttles.
+- There is no per-IP limit in v1. AWS WAF is deferred (decision 0011), and it could only protect the CloudFront path, because it cannot be attached to an HTTP API.
+- A scraper that varies its query strings bypasses the shared cache. Its requests are served from memory and cost the database nothing more, but the route throttles are its only limit.
+
+**Throttles** (G2 review).
+
+- Each screener route has its own API Gateway route throttle of 10 requests per second, burst 20 (`route_settings`).
+- The stage default stays 20 per second, burst 40.
+- The read function's reserved concurrency of 10 is the next limit, and all read routes share it.
+- Accepted risk: when the screener is saturated, the existing read routes can see `429`s or throttled invocations.
+
+**Warm-up.**
+
+- **Trigger.** An EventBridge rule `rate(5 minutes)` invokes the read function's live alias directly. Its target and permission exist only once the alias points at a version with `ReadApiHandler` (`enable_screener_triggers`, section 23.6). It follows the pattern of `infra/application/schedules.tf`: a rule, a target with a constant input, and an `aws_lambda_permission` for `events.amazonaws.com` scoped to that rule's ARN. It is gated by `enable_live_triggers`. EventBridge retries are 0, Lambda's asynchronous retries are 0, and the maximum event age is 300 seconds. The input is `{"screenerWarmUp": true}`. There is no HTTP request and no origin secret.
+- **Handler.** The current `ApiGatewayHandler` streams every event into the API Gateway proxy, which would reject this payload. So the read function gets its own entry point, `ReadApiHandler`, in the `lambda` package:
+  1. It reads the event, bounded by Lambda's 6 MB invocation payload; read requests have no body.
+  2. If the event is a JSON object whose only member is `screenerWarmUp: true`, it calls `ScreenerWarmUp` from the started application context. That reloads the copy if it is absent or older than 55 minutes, and the handler returns `{"refreshed": true|false}`.
+  3. Any other event is passed to the same API Gateway proxy as today.
+
+  The submission function keeps `ApiGatewayHandler`.
+- **Accepted limits.** The warm-up keeps one execution environment warm and loaded, not all of them, and it is not guaranteed, since Lambda may run it in a new environment. It occupies one of the 10 reserved slots for the length of a load. Visitors served by the warm environment never wait for a load; a visitor whose request lands in another, new environment does, once for that environment's hour.
+
+**Caching.**
+
+- A `200` carries `Cache-Control: public, max-age=60`. CloudFront's screener cache policy honours it: 60 seconds, keyed on the full query string.
+- Problems carry `Cache-Control: no-store`, and CloudFront caches no `403` or `5xx` (error caching TTL 0).
+- Freshness is up to about 61 minutes in all: the copy's hour plus the edge's minute (section 20.6).
+
+**Request log.** When a screener request completes, `ScreenerRequestObserver` writes one INFO line `Screener request served` with these fields:
+
+| Field | Value |
+|---|---|
+| `route` | `bonds` or `facets` |
+| `status` | the HTTP status |
+| `outcome` | `SUCCESS` for 2xx; `FORBIDDEN` for the origin check's 403; `CLIENT_ERROR` for other 4xx; `SERVER_ERROR` for 5xx |
+| `refreshed` | whether this request loaded the copy |
+| `durationMs` | from the injected clock |
+| `pageSize` | rows or groups returned; 0 for facets and problems |
+| `activeFilterGroups` | 0–13: the filter rows of section 20.7 set to other than their default; 0 for a forbidden request |
+| `mode` | `list`, `groups`, `group` or `facets` |
+| `sort` | the sort used |
+
+Other log lines:
+
+- A load logs `Screener copy loaded` (INFO) with `trigger` (`request` or `warmUp`), `rows`, `durationMs`, `latestTradeDate`, and the age in seconds of the copy it replaced.
+- A failed load logs `Screener copy load failed` (WARN) with `trigger` and the exception class only.
+- A warm-up logs `Screener warm-up` (INFO) with `refreshed`.
+
+The request log never contains parameter values, query text, issuer names, ISINs, page tokens, the origin header, unknown parameter names or IP addresses. A `500` is still logged by the exception handler with its `correlationId`.
+
+**Access-log exception (G2 review).**
+
+- The existing API Gateway stage access log (`infra/application/api.tf`, 30-day retention) keeps `$context.identity.sourceIp` for every route, the screener routes included.
+- API Gateway records the immediate caller. For requests through CloudFront that is an edge address; for direct callers it is their own address.
+- There is no AWS WAF in v1, so no WAF log exists, and this access log stays the only per-client evidence.
+- If WAF is added later with logging, its logs would also hold visitors' addresses, and this exception is revisited then.
+
+**Metrics.** Recorded by the observer after the response is written (section 23.8):
+
+| Metric | Unit | Dimensions | Recorded by |
+|---|---|---|---|
+| `ScreenerRequest` | Count | `Route` and `Outcome`; also `Route` alone | the observer, per request |
+| `ScreenerLatency` | Milliseconds | `Route` and `Refreshed` (`true`/`false`) | the observer, per request; same duration as the log line |
+| `ScreenerCopyLoad` | Milliseconds | `Trigger` (`request`, `warmUp`) | the holder, after each successful load |
+
+**Alarms.** In `infra/application/alarms.tf`, on the existing topic. The topic has no subscriber: there are no notifications for this pilot, an accepted risk recorded in tech debt. There are five, all in this repository:
+
+| Alarm | Condition | Runbook |
+|---|---|---|
+| `screener-bonds-latency`, `screener-facets-latency` | `ScreenerLatency` with `Refreshed=false`: p95 above 300 ms in 3 of 5 one-minute periods; missing data is not breaching | Check the read function's `Duration` and memory. Compare the slow requests' `mode` and `sort` in the request log. A sustained breach after data growth is a design input, not a configuration change |
+| `screener-bonds-5xx`, `screener-facets-5xx` | `100 × ScreenerRequest{Outcome=SERVER_ERROR} / ScreenerRequest{Route}` above 1 for 5 consecutive one-minute periods, with absent server errors filled as 0 | Look for `Screener copy load failed` and `Storage unavailable` lines. A `503` storm means loads time out: compare `ScreenerCopyLoad` with the 10-second limit |
+| `database-cpu-credits` | `AWS/RDS` `CPUCreditBalance` of the instance below 50 for 3 consecutive five-minute periods | The section 20.9 credit model is exceeded, or something else loads the database. Count `ScreenerCopyLoad` per hour (about one per environment per hour is expected); many more means environments are being replaced often. Then look at the ingestion jobs, which share the instance |
+
+Whether the instance runs in standard or unlimited credit mode is not recorded (`pending`). In unlimited mode a zero balance means surplus charges rather than throttling.
+
+**Input limits.** Section 20.7's caps are checked after the origin check and before the copy is touched.
+
+### 20.11 Screener components, configuration, and tests
+
+Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the layering of every feature: adapter → application → domain. ArchUnit rules U-ARCH-01 to U-ARCH-04 apply unchanged.
+
+- It may use `shared` and the `review.domain` value `PageToken`.
+- It depends on no other feature's application or adapter.
+- AGENTS.md's repository map gains `screener/` in the PR that creates it.
+
+| Package | Type | Contract |
+|---|---|---|
+| `screener.domain` | `ScreenerFilters` (record) | The validated filter groups of section 20.7; `activeGroupCount()`; built only by `ScreenerQueryParser`, so every instance is within the caps |
+| `screener.domain` | `RatingGrade`, `RatingAgencyGroup` (with its preference order), `IssuerType`, `Backing`, `RepaymentPriority`, `InterestFrequency`, `Structure`, `VolumePeriod`, `ScreenerSort` (enums) | The allow-lists of section 20.7 with their wire names; `ScreenerSort` carries its default order and builds its `Comparator` (nulls last in both orders) |
+| `screener.domain` | `Notch` | `Notch.read(text)`: the notch of section 20.6, or empty |
+| `screener.domain` | `ScreenerRowBuilder` | Builds each `ScreenerRow` from the loaded raw values, applying every rule of section 20.6: lead rating by agency preference, rated-by set, frequency, structure, income, types. Pure |
+| `screener.domain` | `ScreenerCopy` | Immutable rows plus anchor date, as-of date and load time; `page(filters, sort, period, mode, after)`, `facets(filters, issuerSearch)`. In-memory only; safe to read concurrently |
+| `screener.domain` | `CouponRange`, `MaturityRange` (records of `BigDecimal`) | Reject values off the 0.25 grid, out of range, or reversed; `isActive()` |
+| `screener.domain` | `IssuerGroupKey` | Encodes and decodes `groupKey` (section 20.7); decoding a malformed key is empty |
+| `screener.domain` | `ScreenerPosition` | The last row's sort values and ISIN (or group sort value and issuer name), encoded as the `PageToken` position text; decoding a malformed position is empty |
+| `screener.domain` | `ScreenerBond`, `ScreenerRating`, `IssuerGroup`, `ScreenerPage`, `ScreenerFacets` (records) | The response content of sections 20.7 and 20.8, exact numbers only |
+| `screener.domain` | `OriginSecrets` | The accepted values; `accepts(header)` compares in constant time against each; holds one or two values, each at least 32 characters |
+| `screener.application` | `ScreenerSource` (port) | `load(asOf)`: the raw rows of the three load statements in one read-only transaction; throws Spring `DataAccessException` subtypes on failure |
+| `screener.application` | `ScreenerCopyHolder` | `current()`: returns the copy, loading through `ScreenerSource` and `ScreenerRowBuilder` first when there is none or it is older than 60 minutes by the injected `Clock` (55 minutes for a warm-up call); reports whether it loaded; drops a stale copy when a load fails. One per execution environment; called by one invocation at a time |
+| `screener.application` | `ListScreenerBonds`, `GetScreenerFacets`, `ScreenerWarmUp` | Use cases over `ScreenerCopyHolder`. The list decodes and checks the page token against the canonical scope and builds `nextToken`, throwing `InvalidQueryException` for a foreign token. `ScreenerWarmUp.warmUp()` returns whether it loaded |
+| `screener.adapter.persistence` | `JdbcScreenerSource`, `ScreenerSql` | The three statements of section 20.9 with bound parameters only; maps `NUMERIC` to `BigDecimal` and `BigInteger` |
+| `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs |
+| `screener.adapter.web` | `ScreenerController` | Both routes, only when `data-processing.api.read-routes` is on; sets `Cache-Control` |
+| `screener.adapter.web` | `ScreenerQueryParser` | Turns the raw query map into `ScreenerFilters` and list options; rejects unknown names, values, numbers, lengths and counts with a `400` problem naming at most the parameter |
+| `screener.adapter.web` | `ScreenerRequestObserver` | The request log line and the metrics of section 20.10; a metric failure is logged and ignored (section 23.8) |
+| `lambda` | `ReadApiHandler` | The read function's entry point: a warm-up event goes to `ScreenerWarmUp`, every other event to the API Gateway proxy (section 20.10) |
+| `shared.application` | `Metric` | Gains `SCREENER_REQUEST`, `SCREENER_LATENCY` and `SCREENER_COPY_LOAD` |
+| `shared.adapter.web` | `ProblemType` | Gains `FORBIDDEN` (403) |
+
+Configuration:
+
+| Setting | Default | Production |
+|---|---|---|
+| `SCREENER_ORIGIN_SECRETS` (`data-processing.screener.origin-secrets`) | none: without it the read function fails to start when read routes are on | generated by `infra/persistent` (section 20.10); never written into the repository |
+| `screener_origin_secret_generations` (Terraform, `infra/persistent`) | `["1"]` | changed only by the rotation runbook |
+| Copy lifetime | 60 minutes for requests, 55 minutes for the warm-up; constants in `ScreenerCopyHolder` | requirement values (G2 review) |
+| Warm-up schedule (Terraform, `infra/application`) | `rate(5 minutes)` | requirement value (G2 review) |
+| `enable_screener_triggers` (Terraform, `infra/application`) | `true` | set by the deploy workflow: `false` in the first apply of the deploy that introduces the screener, `true` after promotion (section 23.6) |
+| `spring.flyway.postgresql.transactional-lock` (migration context) | `false` | fixed; required by the concurrent index builds (section 22.1) |
+
+Tests (`docs/engineering/testing-strategy.md`):
+
+- New: U-SCR-01 to U-SCR-16, I-SCR-01 to I-SCR-14, I-SCR-15a, I-SCR-15b, I-DB-05 to I-DB-07, I-ADM-07a to I-ADM-07c, S-06 and S-07.
+- Extended: I-READ-06 and I-OPS-05.
+- `FunctionRolesIT` runs the load statements as `processing_reader`.
+- `SecuritiesSchemaIT` checks the V12–V14 indexes against section 22.1.
+
 ## 21. Operational defaults
 
 Agreed 2026-10-02.
@@ -1375,6 +2052,11 @@ CREATE TABLE securities_data.security_daily_market_summaries (
   PRIMARY KEY (isin, trade_date, exchange_name)
 );
 CREATE INDEX ON securities_data.security_daily_market_summaries (trade_date, exchange_name, isin);
+-- V12 (decision 0011): the screener's latest-trade and volume-window reads, index only
+CREATE INDEX CONCURRENTLY IF NOT EXISTS security_daily_market_summaries_bse_by_isin
+  ON securities_data.security_daily_market_summaries (isin, trade_date DESC)
+  INCLUDE (close_price, face_value, traded_volume, security_code)
+  WHERE exchange_name = 'BSE';
 ```
 
 The four append-only tables share one pattern: UUID `id` primary key, `isin` foreign key with `ON DELETE RESTRICT`, the agreed business columns (all nullable), the three origin-reference columns, `first_recorded_at`, and one unique index over ISIN plus every business column declared `NULLS NOT DISTINCT` so empty values compare equal (section 13.4). Inserts use `ON CONFLICT DO NOTHING`.
@@ -1387,6 +2069,35 @@ The four append-only tables share one pattern: UUID `id` primary key, `isin` for
 | `security_collateral_assets` | `asset_type`, `collateral_description`, `remarks` |
 
 The unique index leads with `isin`, so lookups by ISIN use it and no separate index on `isin` is needed. `NUMERIC` equality treats `89400` and `89400.00` as the same value, satisfying the normalized-comparison rule.
+
+Migrations V13 and V14 (decision 0011) add two more indexes for the screener copy's load statements of section 20.9; V12 is the summaries index above. Each is justified there; an index on current ratings was considered and dropped, because the ratings sort now runs once per load, not once per request.
+
+```sql
+-- V13
+CREATE INDEX CONCURRENTLY IF NOT EXISTS security_cash_flows_interest_by_due_date
+  ON securities_data.security_cash_flows (isin, due_date)
+  WHERE upper(btrim(event_type)) = 'INTEREST' AND due_date IS NOT NULL;
+-- V14
+CREATE INDEX CONCURRENTLY IF NOT EXISTS security_cash_flows_partial_redemptions
+  ON securities_data.security_cash_flows (isin)
+  WHERE upper(btrim(event_type)) = 'PARTIAL REDEMPTION';
+```
+
+How V12 to V14 are applied (G2 review; repair chosen at G3 review, 2026-11-28):
+
+- **One script per index.** Each script has a script configuration file (`V12__….sql.conf`) setting `executeInTransaction=false`, because `CREATE INDEX CONCURRENTLY` cannot run in a transaction. Each uses `IF NOT EXISTS`, so re-running a script after a repair skips an index that was built. Concurrent builds let the worker keep writing to the tables while each index is built; the previous release keeps reading. They are additive.
+- **No transactional advisory lock.** The migration context sets `spring.flyway.postgresql.transactional-lock: false`. With Flyway's default transactional advisory lock, the lock is held in an open transaction. A concurrent index build waits for every older transaction to end, including that one, so the build would wait until the function timed out. Flyway then takes a session-level advisory lock instead, which still keeps two migrations from running at once. `I-DB-05` runs the three scripts under a hard timeout and fails if a build blocks.
+- **Invalid-index check.** A concurrent build that fails (for example on a deadlock, a cancelled statement or a timeout) leaves an `INVALID` index behind. After `migrate`, the migration function queries `pg_index` for any index of `securities_data` or `data_processing` with `indisvalid = false`. When it finds one it fails the invocation, naming the index, and the deploy stops before the live aliases move (section 23.6). `I-DB-05` proves the check passes after clean builds, and `I-DB-06` that an invalid index fails it.
+- **Repair mode.** The migration function accepts `{"repair": true}`. It is invoked only by the deploy workflow when its manual run has the `repair_screener_indexes` input set, never from a workstation.
+  1. It drops, with `DROP INDEX CONCURRENTLY IF EXISTS`, each of the three V12–V14 indexes that is `INVALID`. No other index is touched, and a valid index is never dropped.
+  2. It runs Flyway `repair`, which removes the failed script's entry from the schema history.
+  3. The workflow's normal `migrate` then runs the scripts again: `IF NOT EXISTS` skips the indexes that were built and rebuilds the dropped one, and the check runs again.
+
+  `I-DB-07` proves this sequence, and records how Flyway's history shows the failed non-transactional script before and after `repair`. Applied migrations are never edited, and no repair migration is needed.
+- **Runbook.** Deploy fails with "invalid index …": rerun the deploy workflow by hand with `repair_screener_indexes` set; if the build fails again, look for a long-running worker job holding an old transaction (below), then retry.
+- **Waits.** A concurrent build waits for transactions older than it to end, so a long worker job can delay it. The migration function's 5-minute timeout (section 23.1) bounds the wait; a timed-out build is the failure case above.
+
+The covering summaries index holds one entry per BSE summary. At the assumed worst case of section 20.9 (2.5 million summaries) it is of the same order of size as the table, which the 20 GB of storage in section 21.2 allows; at today's volume it is small.
 
 ### 22.2 `data_processing`
 
@@ -1518,7 +2229,7 @@ One build artifact (a single Java application) is deployed as six Lambda functio
 
 | Function | Trigger | Responsibility | Timeout | Concurrency |
 |---|---|---|---|---|
-| Read API | API Gateway HTTP API, `GET` routes | The five public read endpoints and the read API's documentation at `/docs` only (`API_READ_ROUTES=true`) | 29 seconds | Reserved 10 |
+| Read API | API Gateway HTTP API, `GET` routes; and, once the screener is built, an EventBridge rule every 5 minutes with the screener warm-up event (section 20.10) | The six public read endpoints of section 20, the two screener endpoints of sections 20.7 and 20.8 once built (served from the in-memory screener copy of section 20.9), and the read API's documentation at `/docs` only (`API_READ_ROUTES=true`). Its handler becomes `ReadApiHandler` with the screener | 29 seconds | Reserved 10 |
 | Submission API | API Gateway HTTP API, `POST` route | `POST /v1/event-ingestions` only (`API_SUBMISSION_ROUTES=true`) | 29 seconds | Reserved 5 |
 | Worker | SQS FIFO processing queue, batch size 1 | Runs one job: source reading, stage 1, stage 2, publication | 15 minutes | Maximum 10 through the event source mapping |
 | Outbox sweeper | EventBridge schedule, daily at 22:00 IST | Delivers pending outbox events in order; fails jobs stuck beyond their attempt limit | 1 minute | 1 |
@@ -1535,12 +2246,13 @@ The artifact is one zip with the compiled classes at its root and the dependenci
 ### 23.2 API Gateway and access
 
 - One HTTP API with the custom domain `processing.kagent.app`.
-- The five `GET` routes have no authorizer and are integrated with the read API function; `POST /v1/event-ingestions` is integrated with the submission function. The public, unauthenticated code therefore runs with a database role that can only read and an IAM role with no AWS permissions beyond its logs and network interfaces (least privilege, agreed 2026-10-06). Each function turns on only its own routes, and both settings default to off, so neither function can serve the other's routes even if misrouted, and a function deployed without the setting serves nothing.
+- The six read `GET` routes, and the two screener routes once built, have no authorizer and are integrated with the read API function; `POST /v1/event-ingestions` is integrated with the submission function. The public, unauthenticated code therefore runs with a database role that can only read and an IAM role with no AWS permissions beyond its logs and network interfaces (least privilege, agreed 2026-10-06). Each function turns on only its own routes, and both settings default to off, so neither function can serve the other's routes even if misrouted, and a function deployed without the setting serves nothing.
 - The read API's documentation is public too (agreed 2026-10-11): `GET /docs` serves a Swagger UI page and `GET /docs/openapi.yaml` the read OpenAPI document, with the page's script and style sheet at `GET /docs/initializer.js`, `GET /docs/swagger-ui.css` and `GET /docs/swagger-ui-bundle.js`. These five routes have no authorizer and go to the read API function. Only these fixed files are served, all from the deployed package, so the document always describes the deployed API. No other packaged file is served: Spring's default static file handlers are off. Each file carries an entity tag of its content and `Cache-Control: no-cache`, so a browser revalidates it and gets `304` until a deployment changes it. They are not API operations and are not listed in the read OpenAPI document. The submission API's document is not published.
-- Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. The documentation pages are the one exception: under `/docs` the policy is `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'`, so Swagger UI may load its own files and call the API from this origin but nothing from elsewhere. A problem response never quotes the request: a framework-detected error gets a fixed explanation that names at most a parameter. Query and path values are length-capped (ISIN and filters 64 characters, page tokens 1,024) and dates limited to the years 1900 to 9999 before any use.
+- Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. The documentation pages are the one exception: under `/docs` the policy is `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'`, so Swagger UI may load its own files and call the API from this origin but nothing from elsewhere. A problem response never quotes the request: a framework-detected error gets a fixed explanation that names at most a parameter. Query and path values are length-capped (ISIN and filters 64 characters, page tokens 1,024) and dates limited to the years 1900 to 9999 before any use. The screener routes use their own allow-lists and caps (section 20.7): search text 64 characters, at most 20 issuer values of up to 256 characters each, group keys and page tokens 1,024, and any unknown parameter is refused.
+- The screener routes are reached by browsers only through the bond screener's CloudFront distribution, same-origin, so no route sends CORS headers. The read function refuses a screener request without the CloudFront origin secret with `403` before any other work (section 20.10). Each screener route has its own throttle of 10 per second, burst 20; the other read routes keep the stage's 20, burst 40, and all read routes share the read function's reserved concurrency of 10, so a saturated screener can make the other read routes see `429`s (accepted risk).
 - `POST /v1/event-ingestions` uses AWS IAM authorization. The fetch service's delivery Lambda signs the request with SigV4; its role is granted `execute-api:Invoke` on that route only. An unsigned or unauthorized request is rejected by API Gateway with `403` before reaching the application. This replaces "reachable only through an internal load balancer".
 - The request and response bodies of the submission API are unchanged. The only change for the fetch service is signing the request and calling the API Gateway hostname.
-- API Gateway throttling protects the public read routes and the small database.
+- API Gateway throttling protects the public read routes and the small database. AWS WAF cannot be attached to an HTTP API; a per-IP limit for the screener, deferred in v1, would be a WAF rule on the webapp's CloudFront distribution (section 20.10).
 
 ### 23.3 Queue, ordering, and retries
 
@@ -1573,7 +2285,9 @@ No role has DDL, `DELETE` outside retention, or any access to Flyway's history t
 
 ### 23.6 Deployment
 
-The deployment workflow uploads the build artifact to S3 and applies Terraform. On the first release, API routes, queue consumption, and schedule targets remain absent until migration succeeds. On later releases, they stay active on the old live aliases during migration. The workflow publishes new function versions, invokes the migration function and stops on failure, then moves the live aliases and applies Terraform again to activate any missing triggers. A failed first migration leaves the triggers absent; the queue retains its messages. Because the previous release keeps serving during a migration, migrations are additive only: none drops, renames, or narrows a table or column the previous release uses ([decision 0001](../decisions/0001-no-nat-and-gated-releases.md)). There is no container image and no health endpoint; CloudWatch alarms cover function errors, dead-letter queue depth, the age of the oldest pending outbox event, and API 5xx responses.
+The deployment workflow uploads the build artifact to S3 and applies Terraform. On the first release, API routes, queue consumption, and schedule targets remain absent until migration succeeds. On later releases, they stay active on the old live aliases during migration. The workflow publishes new function versions, invokes the migration function and stops on failure (including an index left invalid by a concurrent build, section 22.1), then moves the live aliases and applies Terraform again to activate any missing triggers.
+
+Screener triggers (decision 0011, G3 review): the two screener routes, and the warm-up rule's target and Lambda permission, are created only after the live aliases point at a version that has `ReadApiHandler`. A trigger created in the first apply would invoke the old version still behind the alias: warm-up events would fail in `ApiGatewayHandler`, and screener requests would reach code without the screener. So they are gated by `enable_screener_triggers`, which defaults to `true`. The workflow's first apply sets it to `true` only when the screener routes are already in the application state, the same probe it uses for `enable_live_triggers`; the final apply sets it to `true`. On the deploy that introduces the screener, the routes and the warm-up therefore appear only after promotion. On later deploys they stay as they are. A manual run with `repair_screener_indexes` set invokes the migration function's repair mode (section 22.1) before `migrate`. A failed first migration leaves the triggers absent; the queue retains its messages. Because the previous release keeps serving during a migration, migrations are additive only: none drops, renames, or narrows a table or column the previous release uses ([decision 0001](../decisions/0001-no-nat-and-gated-releases.md)). There is no container image and no health endpoint; CloudWatch alarms cover function errors, dead-letter queue depth, the age of the oldest pending outbox event, and API 5xx responses.
 
 ### 23.7 Consequences for data-fetch-service
 
@@ -1591,5 +2305,8 @@ Metrics are written to standard output as CloudWatch embedded metric format line
 | `RunDuration` | Milliseconds | `Dataset`; none | By the worker when an attempt ends, from its start to its end |
 | `StuckJobsFailed` | Count | none | By the sweeper once a day (section 23.3) |
 | `OldestPendingOutboxAge` | Seconds | none | By the sweeper once a day, after its sweep; zero when nothing is pending |
+| `ScreenerRequest` | Count | `Route` (`bonds`, `facets`) and `Outcome` (`SUCCESS`, `FORBIDDEN`, `CLIENT_ERROR`, `SERVER_ERROR`); `Route` alone | By the read function when a screener request completes (section 20.10) |
+| `ScreenerLatency` | Milliseconds | `Route` and `Refreshed` (`true` when the request loaded the screener copy) | By the read function when a screener request completes, from the request's arrival in the application to its completion |
+| `ScreenerCopyLoad` | Milliseconds | `Trigger` (`request`, `warmUp`) | By the read function after each successful load of the screener copy (section 20.9) |
 
-Alarms on these metrics are part of the deployment (plan stack I): `JobOutcome` with `Outcome` = `FAILED`, any `StuckJobsFailed`, and `OldestPendingOutboxAge` above ten minutes after the daily sweep, or missing for a day.
+Alarms on these metrics are part of the deployment (plan stack I): `JobOutcome` with `Outcome` = `FAILED`, any `StuckJobsFailed`, and `OldestPendingOutboxAge` above ten minutes after the daily sweep, or missing for a day. Per screener route (decision 0011): `ScreenerLatency` with `Refreshed=false` p95 above 300 ms in 3 of 5 minutes, and server errors above 1% of `ScreenerRequest` for 5 minutes; and the database's `CPUCreditBalance` below 50 for 15 minutes (section 20.10). None of the alarms notifies anyone while `alert_email` is unset, an accepted risk for the screener pilot.
