@@ -12,6 +12,27 @@ mock_provider "aws" {
   }
 }
 
+# Fixed stand-ins for the generated secrets, which are unknown until apply. Not real values.
+mock_provider "random" {
+  override_during = plan
+
+  mock_resource "random_password" {
+    defaults = { result = "test-generation-default-not-a-secret" }
+  }
+}
+
+override_resource {
+  target          = random_password.screener_origin_secret["1"]
+  override_during = plan
+  values          = { result = "test-generation-1-not-a-secret" }
+}
+
+override_resource {
+  target          = random_password.screener_origin_secret["2"]
+  override_during = plan
+  values          = { result = "test-generation-2-not-a-secret" }
+}
+
 override_module {
   target = module.network
   outputs = {
@@ -162,4 +183,93 @@ run "outputs_name_what_the_application_needs" {
     condition     = output.database_name == "data_processing" && output.database_port == 5432 && output.canonical_bucket == "data-processing-service-canonical"
     error_message = "The application root reads these outputs."
   }
+}
+
+# I-ADM-07a (decision 0011, LLD section 20.10).
+run "screener_origin_secret_has_one_generation_by_default" {
+  command = plan
+
+  assert {
+    condition     = keys(random_password.screener_origin_secret) == ["1"]
+    error_message = "By default there is one origin secret generation, \"1\"."
+  }
+
+  assert {
+    condition = alltrue([for p in random_password.screener_origin_secret : (
+      p.length == 48 && p.upper && p.lower && p.numeric && !p.special
+    )])
+    error_message = "Each origin secret is 48 letters and digits."
+  }
+
+  assert {
+    condition = (
+      aws_ssm_parameter.screener_origin_secret.name == "/data-processing-service/screener-origin-secret" &&
+      aws_ssm_parameter.screener_origin_secret.type == "SecureString" &&
+      aws_ssm_parameter.screener_origin_secret.value == "test-generation-1-not-a-secret"
+    )
+    error_message = "The SecureString parameter holds the only generation."
+  }
+
+  assert {
+    condition     = issensitive(output.screener_origin_secrets) && nonsensitive(output.screener_origin_secrets) == ["test-generation-1-not-a-secret"]
+    error_message = "Every accepted value is a sensitive output."
+  }
+}
+
+run "screener_origin_secret_rotation_keeps_both_and_stores_the_newest" {
+  command = plan
+  variables {
+    screener_origin_secret_generations = ["1", "2"]
+  }
+
+  assert {
+    condition     = keys(random_password.screener_origin_secret) == ["1", "2"]
+    error_message = "Each generation has its own password."
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.screener_origin_secret.value == "test-generation-2-not-a-secret"
+    error_message = "The parameter holds the newest generation, the last entry."
+  }
+
+  assert {
+    condition     = issensitive(output.screener_origin_secrets) && nonsensitive(output.screener_origin_secrets) == ["test-generation-1-not-a-secret", "test-generation-2-not-a-secret"]
+    error_message = "Both values are accepted, oldest first, as a sensitive output."
+  }
+}
+
+run "screener_origin_secret_newest_is_the_last_entry" {
+  command = plan
+  variables {
+    screener_origin_secret_generations = ["2", "1"]
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.screener_origin_secret.value == "test-generation-1-not-a-secret"
+    error_message = "The newest generation is the last entry, not the largest key."
+  }
+}
+
+run "refuses_more_than_two_screener_origin_secret_generations" {
+  command = plan
+  variables {
+    screener_origin_secret_generations = ["1", "2", "3"]
+  }
+  expect_failures = [var.screener_origin_secret_generations]
+}
+
+run "refuses_no_screener_origin_secret_generation" {
+  command = plan
+  variables {
+    screener_origin_secret_generations = []
+  }
+  expect_failures = [var.screener_origin_secret_generations]
+}
+
+run "refuses_a_repeated_screener_origin_secret_generation" {
+  command = plan
+  variables {
+    screener_origin_secret_generations = ["1", "1"]
+  }
+  expect_failures = [var.screener_origin_secret_generations]
 }

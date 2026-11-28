@@ -6,11 +6,16 @@ locals {
 
   functions = {
     read-api = {
-      handler     = "ApiGatewayHandler"
-      timeout     = 29
-      reserved    = var.reserved_concurrency.read_api
-      db_role     = "processing_reader"
-      environment = { API_READ_ROUTES = "true" }
+      handler  = "ApiGatewayHandler"
+      timeout  = 29
+      reserved = var.reserved_concurrency.read_api
+      db_role  = "processing_reader"
+      # Every accepted screener origin secret (LLD section 20.10), sensitive in the persistent
+      # state; read from the environment, so the role and network need nothing new.
+      environment = {
+        API_READ_ROUTES         = "true"
+        SCREENER_ORIGIN_SECRETS = join(",", local.persistent.screener_origin_secrets)
+      }
     }
     submission-api = {
       handler     = "ApiGatewayHandler"

@@ -1,11 +1,11 @@
 # Infrastructure
 
-Terraform for the production environment in `ap-south-1`, pinned to Terraform `~> 1.16.4` and AWS provider `6.61.0` with committed lock files. Nothing here has been applied; see [implementation status](../docs/plans/implementation-status.md).
+Terraform for the production environment in `ap-south-1`, pinned to Terraform `~> 1.16.4`, AWS provider `6.61.0`, and (in `persistent/` only) random provider `3.9.1`, with committed lock files. Nothing here has been applied; see [implementation status](../docs/plans/implementation-status.md).
 
 | Directory | Owns |
 |---|---|
 | `bootstrap/` | The Lambda package bucket `data-processing-service-artifacts` |
-| `persistent/` | RDS PostgreSQL 16, its subnet group, parameter group, security group, and log group; the canonical-file bucket `data-processing-service-canonical`. The database and bucket are `prevent_destroy` and outlive every application deployment |
+| `persistent/` | RDS PostgreSQL 16, its subnet group, parameter group, security group, and log group; the canonical-file bucket `data-processing-service-canonical`; the screener origin secret and its SSM parameter. The database and bucket are `prevent_destroy` and outlive every application deployment |
 | `application/` | The six Lambda functions and their IAM roles, the HTTP API at `processing.kagent.app`, the FIFO processing queue and its DLQ, schedules, alarms, and DNS. Disposable: destroying it keeps every byte of data |
 | `modules/network/` | Nothing: a read-only view of the shared network state for this service |
 
@@ -25,9 +25,11 @@ terraform -chdir=infra/bootstrap init \
 
 ## Persistent resources
 
-The database is `db.t4g.micro`, 20 GB gp3, single zone, encrypted, not publicly accessible, with seven days of backups, deletion protection, and a final snapshot. `rds.force_ssl` refuses connections without TLS, and the server certificate comes from `rds-ca-rsa2048-g1`, which the packaged `ap-south-1` bundle covers. IAM database authentication is on; the master password is generated and kept by RDS in Secrets Manager, so this repository creates and rotates no secret. Its security group admits PostgreSQL only from the network's `processing` Lambda security group and has no egress.
+The database is `db.t4g.micro`, 20 GB gp3, single zone, encrypted, not publicly accessible, with seven days of backups, deletion protection, and a final snapshot. `rds.force_ssl` refuses connections without TLS, and the server certificate comes from `rds-ca-rsa2048-g1`, which the packaged `ap-south-1` bundle covers. IAM database authentication is on; the master password is generated and kept by RDS in Secrets Manager, so this repository creates and rotates no database secret. Its security group admits PostgreSQL only from the network's `processing` Lambda security group and has no egress.
 
-Outputs read by the application root: `database_address`, `database_port`, `database_name`, `database_resource_id` (for `rds-db:connect` ARNs), `database_master_secret_arn` (the migration function's only), `database_security_group_id`, `canonical_bucket`, `canonical_bucket_arn`.
+The screener origin secret (LLD section 20.10, decision 0011) is one `random_password` of 48 letters and digits per entry of `screener_origin_secret_generations` (default `["1"]`; one or two distinct entries, oldest first). The last entry, the newest, is stored in the SSM `SecureString` parameter `/data-processing-service/screener-origin-secret` (AWS-managed `aws/ssm` key), which the webapp's Terraform reads for CloudFront. Rotation follows the runbook in LLD section 20.10: append a generation and merge, redeploy the webapp, then remove the old generation and merge. The values are kept only in this root's state, the parameter, and the read function's environment; plans and applies show them as sensitive. The deploy role needs the SSM permissions listed in the [implementation context](../docs/plans/implementation-context-spec.md).
+
+Outputs read by the application root: `database_address`, `database_port`, `database_name`, `database_resource_id` (for `rds-db:connect` ARNs), `database_master_secret_arn` (the migration function's only), `database_security_group_id`, `canonical_bucket`, `canonical_bucket_arn`, `screener_origin_secrets` (sensitive; every accepted value, oldest first).
 
 A destroy takes the final snapshot `data-processing-service-final`; delete or rename an older snapshot of that name first. Destroying it takes three deliberate steps: remove `prevent_destroy`, turn off deletion protection, then destroy. No workflow does this.
 
@@ -37,7 +39,7 @@ Inputs: `hosted_zone_id`, `deployment_commit` (full SHA) and `package_sha256` (b
 
 | Function | Database role | AWS actions besides its logs and network interfaces |
 |---|---|---|
-| `read-api` | `processing_reader` | none |
+| `read-api` | `processing_reader` | none (`SCREENER_ORIGIN_SECRETS` comes from the persistent output through its environment, comma-separated; no SSM call) |
 | `submission-api` | `processing_submission` | `sqs:SendMessage` on the processing queue |
 | `worker` | `processing_worker` | consume the processing queue; `sqs:SendMessage` on the security-details queue; `s3:GetObject`/`GetObjectVersion` on the fetch bucket's `runs/*`; `s3:PutObject` on the canonical bucket's `canonical/*` |
 | `outbox-sweeper` | `processing_sweeper` | `sqs:SendMessage` on both queues |
