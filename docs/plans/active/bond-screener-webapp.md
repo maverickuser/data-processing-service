@@ -1,0 +1,345 @@
+# Bond Screener webapp
+
+Goal: public, read-only bond screener at `https://bonds.kagent.app`, reading new live screener endpoints of this service. Decision record: [0011](../../decisions/0011-live-screener-read-api.md). Lead repository: data-processing-service.
+
+- Requirement (authoritative for scope): [requirement.md](bond-screener-webapp/requirement.md)
+- High-level design (authoritative across repositories): [bond-screener-webapp-hld.md](../../specs/bond-screener-webapp-hld.md), on GitHub at <https://github.com/maverickuser/data-processing-service/blob/main/docs/specs/bond-screener-webapp-hld.md>
+- This service's design: [LLD sections 20.6–20.11](../../specs/structured-file-processing-lld.md#206-screener-universe-and-derived-attributes), 22.1 and 23.6; proposed OpenAPI additions: [screener-read-openapi-proposal.yaml](../../specs/screener-read-openapi-proposal.yaml)
+- Webapp plan: <https://github.com/maverickuser/bond-screener-web/blob/main/docs/plans/active/bond-screener-webapp.md>
+
+## Gates
+
+| Gate | What is approved | State |
+|---|---|---|
+| G1 | Requirement | approved 2026-11-28 |
+| G2 | HLD, LLD sections, decision records, test IDs, plan | approved 2026-11-28 |
+| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | pending |
+
+## Scope in this repository
+
+In merge order (HLD section 8). Every merge commit carries `[skip ci]`, so no merge deploys. Each PR is still built to be safe to deploy on its own. The user runs one bundled production deploy after D17 (owner decision at G3 review).
+
+1. **Design documents** (D1, `docs/bond-screener-webapp`, this branch).
+2. **Migrations** (D3): V12–V14 with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, one per script, outside a transaction, without Flyway's transactional advisory lock; the invalid-index check; the migration function's repair mode, invoked only through `deploy.yml`. Tests: I-DB-05 (hard timeout), I-DB-06, I-DB-07.
+3. **Origin secret** (D4): in `infra/persistent` (passwords, SSM parameter, sensitive output), plus `SCREENER_ORIGIN_SECRETS` on the read function, unused until the origin check. Merging is safe; `main` cannot be deployed until the deploy role has the SSM permissions (implementation context). It must merge before the webapp's screener Terraform (W15). Test: I-ADM-07a.
+4. **Domain** (D5–D7):
+   - `Notch`, grades and agency groups;
+   - lead rating, rated-by set, default on record and the `ScreenerRowBuilder` skeleton;
+   - the other derivations.
+
+   The AGENTS.md map gains `screener/` in D5. Tests: U-SCR-12, U-SCR-13, U-SCR-14.
+5. **Loader and holder** (D8, D8a, D11):
+   - `ScreenerSource`, `JdbcScreenerSource` and `ScreenerCopy` (U-SCR-06, U-SCR-10, I-SCR-06, I-SCR-08, I-SCR-13);
+   - the load gate I-SCR-15a, with the `test-load` target and its CI job;
+   - `ScreenerCopyHolder`, `ScreenerWarmUp` and `ReadApiHandler` with the handler switch (U-SCR-15, I-ADM-07b).
+6. **Filters, paging, facets and parser** (D9, D10, D12a, D13b), in parallel with item 5. Tests: U-SCR-02, U-SCR-03, U-SCR-05, U-SCR-16, U-SCR-01.
+7. **Origin check** (D13a): `OriginSecrets`, `ScreenerOriginFilter`, `FORBIDDEN`, and the startup check, with a test secret in every read-routes test context. Test: U-SCR-11.
+8. **HTTP** (D12b, D14, D15, D16):
+   - use cases (U-SCR-04);
+   - the controller (U-SCR-07, I-SCR-01 to I-SCR-05, I-SCR-07, I-SCR-09 to I-SCR-12);
+   - request log and metrics (U-SCR-08, U-SCR-09, I-OPS-05, I-SCR-14);
+   - the serving gate I-SCR-15b.
+
+   All of it is reachable through no route.
+9. **Routes** (D17): routes with throttles of 10 per second, burst 20; the warm-up rule; triggers created only after the aliases are promoted (`enable_screener_triggers`); five alarms; read OpenAPI 1.1.0 (YAML and generated JSON, proposal deleted); the AGENTS.md text. Tests: I-ADM-07c, I-READ-06; smoke S-06 and S-07 run at the bundled deploy.
+10. **Close** (D18): this plan moves to `docs/plans/completed/` after the webapp's last PR.
+
+Alarm notifications are not a precondition of any step: `alert_email` stays unset for the pilot.
+
+### Price convention
+
+This is an owner decision at G3 review (LLD 20.6): `close_price` is the price of one bond as stored. There is no production scan and no guard; the basis is the bhavcopy contract and the BSE fixture.
+
+### Load gates (I-SCR-15a in D8a, I-SCR-15b in D16)
+
+- **Where they run.** Both carry the JUnit tag `load` and run by the `test-load` Makefile target (added in D8a), locally and in a separate CI job on PRs that touch `screener/**` or `db/migration/**`. That job is not part of `ci passed`. The reviewer requires it green on D8a and D16; afterwards it is informational. They never run against production.
+- **Seed.** The design's worst case: 10,000 securities and 2.5 million BSE summaries, in PostgreSQL 16 limited to 2 CPU and 1 GiB.
+- **I-SCR-15a (D8a) is a gate before D11.** It records the load wall time, database CPU-seconds, retained heap, the credit model and the CI runner's size. A load over 10 s, a sequential scan, an on-disk sort, a heap over 200 MB, or a credit share above half the baseline stops implementation for the user.
+- **I-SCR-15b (D16) is a gate before D17.** It records p50, p95 and p99 for bonds and facets, and the runner's size. Missing p95 300 ms or p99 800 ms stops implementation for the user.
+
+Results: I-SCR-15a _pending (D8a)_; I-SCR-15b _pending (D16)_.
+
+## Tasks
+
+The DAG was set after G2 and waits for G3. Its source of truth is [tasks.json](bond-screener-webapp/tasks.json); `dag.py validate` passes. The warnings are the stacks whose bottom is not a design task, which is intended: such a stack starts from `main` once the tasks it depends on have merged. A dependency on a task in another stack means that task is merged first.
+
+| Task | Repository | Stack | Type | Title | Prod lines | Depends on | Test IDs | NFR | Branch | PR | State |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| D1 | data-processing-service | SD1 | design | Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan | 0 | - | - | - | `docs/bond-screener-webapp` | - | planned |
+| D3 | data-processing-service | SD2 | code | Migrations V12-V14 (CREATE INDEX CONCURRENTLY IF NOT EXISTS), no transactional advisory lock, invalid-index check, migration repair mode | 170 | D1 | I-DB-05, I-DB-06, I-DB-07 | reliability, compatibility, runbook, config | `feat/bond-screener-webapp-index-migrations` | - | planned |
+| D4 | data-processing-service | SD3 | infra | Origin secret: generations, SSM SecureString parameter and sensitive output in infra/persistent; SCREENER_ORIGIN_SECRETS passed to the read function | 60 | D1 | I-ADM-07a | security, config, runbook | `feat/bond-screener-webapp-origin-secret` | - | planned |
+| D5 | data-processing-service | SD4 | code | Screener package and rating values: Notch, RatingGrade, RatingAgencyGroup, ScreenerRating; AGENTS.md map gains screener/ | 180 | D1 | U-SCR-12 | - | `feat/bond-screener-webapp-rating-values` | - | planned |
+| D6 | data-processing-service | SD4 | code | Lead rating, rated-by set, default on record and the ScreenerRowBuilder skeleton (ScreenerBond, raw load rows, volume periods) | 300 | D5 | U-SCR-13 | - | `feat/bond-screener-webapp-lead-rating` | - | planned |
+| D7 | data-processing-service | SD4 | code | Derivations: interest frequency, structure, income per ₹1 lakh face value, issuer type, backing, repayment priority | 260 | D6 | U-SCR-14 | - | `feat/bond-screener-webapp-derivations` | - | planned |
+| D8 | data-processing-service | SD5 | code | Copy loader: ScreenerSource port, JdbcScreenerSource and ScreenerSql (three read-only statements), ScreenerCopy container and as-of date | 340 | D7, D3 | U-SCR-10, U-SCR-06, I-SCR-06, I-SCR-08, I-SCR-13 | reliability, security | `feat/bond-screener-webapp-copy-loader` | - | planned |
+| D8a | data-processing-service | SD5 | test | Load gate I-SCR-15a: copy load time, database CPU, retained heap, credit model; test-load target and CI job | 40 | D8 | I-SCR-15a | performance | `feat/bond-screener-webapp-load-gate-refresh` | - | planned |
+| D11 | data-processing-service | SD5 | code | ScreenerCopyHolder (60/55-minute lifetime), ScreenerWarmUp, and ReadApiHandler as the read function's entry point | 225 | D8a | U-SCR-15, I-ADM-07b | reliability, config | `feat/bond-screener-webapp-copy-holder-handler` | - | planned |
+| D9 | data-processing-service | SD6 | code | In-memory filters and sort: ScreenerFilters, CouponRange, MaturityRange, filter evaluation, ScreenerSort comparators | 320 | D7 | U-SCR-02, U-SCR-03 | performance | `feat/bond-screener-webapp-filters-sort` | - | planned |
+| D10 | data-processing-service | SD6 | code | Paging and groups over the copy: ScreenerPosition keyset, IssuerGroupKey, IssuerGroup aggregates, ScreenerPage | 360 | D9 | U-SCR-05 | reliability | `feat/bond-screener-webapp-paging-groups` | - | planned |
+| D12a | data-processing-service | SD6 | code | Facets over the copy: totals, leave-one-out chip groups, issuers, coupon and maturity histograms | 230 | D10 | U-SCR-16 | performance | `feat/bond-screener-webapp-facets` | - | planned |
+| D13b | data-processing-service | SD6 | code | Strict query parsing: ScreenerQueryParser for both routes | 210 | D12a | U-SCR-01 | security | `feat/bond-screener-webapp-query-parser` | - | planned |
+| D13a | data-processing-service | SD7 | code | Origin check: OriginSecrets, ScreenerOriginFilter, ProblemType FORBIDDEN, startup check of SCREENER_ORIGIN_SECRETS | 160 | D5, D4 | U-SCR-11 | security, config | `feat/bond-screener-webapp-origin-check` | - | planned |
+| D12b | data-processing-service | SD8 | code | Use cases ListScreenerBonds and GetScreenerFacets over the holder (page-token scope, copy stamp, nextToken) | 140 | D11, D12a | U-SCR-04 | reliability | `feat/bond-screener-webapp-use-cases` | - | planned |
+| D14 | data-processing-service | SD8 | code | ScreenerController for /v1/screener/bonds and /v1/screener/facets with response mapping and Cache-Control | 240 | D12b, D13a, D13b | U-SCR-07, I-SCR-01, I-SCR-02, I-SCR-03, I-SCR-04, I-SCR-05, I-SCR-07, I-SCR-09, I-SCR-10, I-SCR-11, I-SCR-12 | performance, compatibility | `feat/bond-screener-webapp-controller` | - | planned |
+| D15 | data-processing-service | SD8 | observability | ScreenerRequestObserver request log, ScreenerRequest/ScreenerLatency/ScreenerCopyLoad metrics, copy-load and warm-up log lines | 185 | D14 | U-SCR-08, U-SCR-09, I-OPS-05, I-SCR-14 | logging, metrics, tracing, reliability | `feat/bond-screener-webapp-request-observability` | - | planned |
+| D16 | data-processing-service | SD8 | test | Load gate I-SCR-15b: in-memory p50/p95/p99 for bonds and facets - gate before the routes PR | 0 | D15 | I-SCR-15b | performance | `feat/bond-screener-webapp-load-gate-serving` | - | planned |
+| D17 | data-processing-service | SD8 | code | Screener routes with 10/20 throttles, warm-up rule, five alarms, triggers created only after promotion, read OpenAPI 1.1.0, smoke S-06/S-07 | 255 | D16 | I-ADM-07c, I-READ-06, S-06, S-07 | alarms, runbook, compatibility, config, security | `feat/bond-screener-webapp-routes` | - | planned |
+| D18 | data-processing-service | SD8 | docs | Close the lead plan: move docs/plans/active/bond-screener-webapp* to docs/plans/completed/, update the status file | 0 | D17, W19 | - | - | `docs/bond-screener-webapp-close` | - | planned |
+| W1 | bond-screener-web | SW1 | design | Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan | 0 | - | - | - | `docs/bond-screener-web-design` | - | planned |
+| W2 | bond-screener-web | SW1 | code | Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell | 385 | W1 | U-WEB-16 | security, config | `feat/bond-screener-webapp-bootstrap` | - | planned |
+| W3 | bond-screener-web | SW1 | code | Documentation check: scripts/check_docs.py with tests, make check-docs, CI stage | 170 | W2 | U-WEB-19 | - | `feat/bond-screener-webapp-docs-check` | - | planned |
+| W4 | bond-screener-web | SW1 | code | Domain core: ScreenerFilters, canonicalQuery, ScreenerSort/toggleOrder, VolumePeriod, format, view types for rows, groups and facets | 330 | W3 | U-WEB-17, U-WEB-12 | compatibility | `feat/bond-screener-webapp-domain-core` | - | planned |
+| W5 | bond-screener-web | SW1 | code | Domain: presets, active tags and Clear all, column definitions and sets | 200 | W4 | U-WEB-07, U-WEB-08, U-WEB-13 | - | `feat/bond-screener-webapp-domain-presets-tags` | - | planned |
+| W6 | bond-screener-web | SW2 | code | Info buttons, popovers and the explanations content | 230 | W5 | U-WEB-15 | - | `feat/bond-screener-webapp-info-popovers` | - | planned |
+| W7 | bond-screener-web | SW2 | code | Filter rail: chip groups with facet counts, coupon and maturity ranges with histograms, issuer search and multi-select, needs-data entries | 370 | W6 | U-WEB-18 | - | `feat/bond-screener-webapp-filter-rail` | - | planned |
+| W8 | bond-screener-web | SW2 | code | Results header, presets bar, active tags, toolbar (sort, group, compact, hide filters) and the columns menu | 330 | W7 | U-WEB-09 | - | `feat/bond-screener-webapp-header-toolbar` | - | planned |
+| W9 | bond-screener-web | SW2 | code | Table, sortable headers, group rows, mobile cards and row detail | 380 | W8 | U-WEB-14 | - | `feat/bond-screener-webapp-table-detail` | - | planned |
+| W10a | bond-screener-web | SW2 | code | States: stale banner, empty state with suggestions, error and retry states | 230 | W9 | U-WEB-10, U-WEB-11 | - | `feat/bond-screener-webapp-states` | - | planned |
+| W10b | bond-screener-web | SW2 | code | Layout and themes: filter drawer, responsive layout, footer, light/dark palettes, reduced motion, self-hosted Inter | 250 | W10a | U-WEB-20 | - | `feat/bond-screener-webapp-layout-themes` | - | planned |
+| W11 | bond-screener-web | SW3 | code | State: URL codec (replaceState/pushState), preferences storage, injected random source | 170 | W4 | U-WEB-01, U-WEB-06 | reliability | `feat/bond-screener-webapp-url-preferences` | - | planned |
+| W12a | bond-screener-web | SW3 | code | API client: HttpScreenerClient and withRetries against the domain view types | 200 | W11 | U-WEB-02 | reliability | `feat/bond-screener-webapp-api-client` | - | planned |
+| W13 | bond-screener-web | SW3 | code | Query lifecycle: 250 ms debounce, abort and discard, parallel bonds+facets, paging, retry states | 240 | W12a | U-WEB-03, U-WEB-04, U-WEB-05 | reliability | `feat/bond-screener-webapp-query-lifecycle` | - | planned |
+| W14 | bond-screener-web | SW4 | infra | Terraform part 1: providers, site bucket with OAC and policy, ACM (us-east-1), distribution with the site behaviour and headers policy, Route 53 alias; make check-infra | 260 | W2 | I-INF-01, I-INF-04, I-INF-02, I-INF-03 | security, config | `feat/bond-screener-webapp-infra-site` | - | planned |
+| W15 | bond-screener-web | SW4 | infra | Terraform part 2: /v1/screener/* behaviour to processing.kagent.app with the origin header from DPS's SSM parameter, screener cache and headers policies, error caching, CloudFront 5xx alarm | 170 | W14, D4 | I-INF-02, I-INF-03, I-INF-05 | security, alarms, runbook, performance | `feat/bond-screener-webapp-infra-screener` | - | planned |
+| W16 | bond-screener-web | SW5 | code | App wiring: hooks joining state, api and components, main.tsx, mock API server and fixtures, make test-integration, first Playwright cases | 250 | W10b, W13 | I-WEB-01, I-WEB-02 | reliability | `feat/bond-screener-webapp-app-wiring` | - | planned |
+| W17 | bond-screener-web | SW5 | test | Playwright suite: filters and URL, sort and period, groups, row detail, errors and retries, stale and empty states, popovers, preferences | 0 | W16 | I-WEB-03, I-WEB-04, I-WEB-05, I-WEB-06, I-WEB-07, I-WEB-08, I-WEB-09, I-WEB-12 | reliability | `feat/bond-screener-webapp-e2e-behaviour` | - | planned |
+| W18 | bond-screener-web | SW5 | test | Playwright: responsive, accessibility, CSP and performance; JS bundle budget in make build | 40 | W17 | I-WEB-10, I-WEB-11, I-WEB-13, I-WEB-14 | performance, security | `feat/bond-screener-webapp-e2e-quality` | - | planned |
+| W12b | bond-screener-web | SW6 | contract | Contract: OpenAPI 1.1.0 copy from DPS main with provenance, generated types, sync script, make check-contracts, fixture validation | 120 | W16, D17 | C-WEB-01, C-WEB-02 | compatibility | `feat/bond-screener-webapp-contract-copy` | - | planned |
+| W19 | bond-screener-web | SW6 | code | Gated deploy.yml (inactive until AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID exist), S-WEB-01 smoke script; close the webapp plan | 170 | W12b, W18, W15 | I-INF-06, S-WEB-01 | config, security, runbook | `feat/bond-screener-webapp-deploy-workflow` | - | planned |
+
+Stacks:
+
+| Stack | Repository | Order (bottom to top) | Starts from `main` after |
+|---|---|---|---|
+| SD1 | data-processing-service | D1 | – |
+| SD2 | data-processing-service | D3 | D1 merged |
+| SD3 | data-processing-service | D4 | D1 merged |
+| SD4 | data-processing-service | D5, D6, D7 | D1 merged |
+| SD5 | data-processing-service | D8, D8a, D11 | D7 and D3 merged |
+| SD6 | data-processing-service | D9, D10, D12a, D13b | D7 merged |
+| SD7 | data-processing-service | D13a | D5 and D4 merged |
+| SD8 | data-processing-service | D12b, D14, D15, D16, D17, D18 | D11 and D12a merged; D14 also waits for D13a and D13b; D18 for W19 |
+| SW1 | bond-screener-web | W1 to W5 | – |
+| SW2 | bond-screener-web | W6, W7, W8, W9, W10a, W10b | W5 merged |
+| SW3 | bond-screener-web | W11, W12a, W13 | W4 merged |
+| SW4 | bond-screener-web | W14, W15 | W2 merged; W15 also waits for D4 |
+| SW5 | bond-screener-web | W16, W17, W18 | W10b and W13 merged |
+| SW6 | bond-screener-web | W12b, W19 | W16 and D17 merged; W19 also waits for W18 and W15 |
+
+Cross-repository order, provider before consumer:
+
+- W12b (the OpenAPI copy, generated types and fixture validation) waits for D17 (routes and OpenAPI 1.1.0).
+- W15 (the CloudFront screener behaviour with the origin header) waits for D4 (origin secret).
+- D18 (closing this plan) waits for W19.
+
+The webapp's client (W12a) is typed against its own view types and needs nothing from DPS. Everything else in the webapp proceeds in parallel.
+
+Critical path, 16 waves: D1 → D5 → D6 → D7 → D8 → D8a → D11 → D12b → D14 → D15 → D16 → D17 → W12b → W19 → D18. The webapp chain W1 → … → W10b → W16 → W17 → W18 reaches W19 in the same wave.
+
+## DAG
+
+```mermaid
+flowchart TD
+  subgraph SD1["SD1 · data-processing-service"]
+    D1["D1: Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan<br/>design · planned"]
+  end
+  subgraph SD2["SD2 · data-processing-service"]
+    D3["D3: Migrations V12-V14 (CREATE INDEX CONCURRENTLY IF NOT EXISTS), no transactional advisory lock, invalid-index check, migration repair mode<br/>code · planned"]
+  end
+  subgraph SD3["SD3 · data-processing-service"]
+    D4["D4: Origin secret: generations, SSM SecureString parameter and sensitive output in infra/persistent; SCREENER_ORIGIN_SECRETS passed to the read function<br/>infra · planned"]
+  end
+  subgraph SD4["SD4 · data-processing-service"]
+    D5["D5: Screener package and rating values: Notch, RatingGrade, RatingAgencyGroup, ScreenerRating; AGENTS.md map gains screener/<br/>code · planned"]
+    D6["D6: Lead rating, rated-by set, default on record and the ScreenerRowBuilder skeleton (ScreenerBond, raw load rows, volume periods)<br/>code · planned"]
+    D7["D7: Derivations: interest frequency, structure, income per ₹1 lakh face value, issuer type, backing, repayment priority<br/>code · planned"]
+  end
+  subgraph SD5["SD5 · data-processing-service"]
+    D8["D8: Copy loader: ScreenerSource port, JdbcScreenerSource and ScreenerSql (three read-only statements), ScreenerCopy container and as-of date<br/>code · planned"]
+    D8a["D8a: Load gate I-SCR-15a: copy load time, database CPU, retained heap, credit model; test-load target and CI job<br/>test · planned"]
+    D11["D11: ScreenerCopyHolder (60/55-minute lifetime), ScreenerWarmUp, and ReadApiHandler as the read function's entry point<br/>code · planned"]
+  end
+  subgraph SD6["SD6 · data-processing-service"]
+    D9["D9: In-memory filters and sort: ScreenerFilters, CouponRange, MaturityRange, filter evaluation, ScreenerSort comparators<br/>code · planned"]
+    D10["D10: Paging and groups over the copy: ScreenerPosition keyset, IssuerGroupKey, IssuerGroup aggregates, ScreenerPage<br/>code · planned"]
+    D12a["D12a: Facets over the copy: totals, leave-one-out chip groups, issuers, coupon and maturity histograms<br/>code · planned"]
+    D13b["D13b: Strict query parsing: ScreenerQueryParser for both routes<br/>code · planned"]
+  end
+  subgraph SD7["SD7 · data-processing-service"]
+    D13a["D13a: Origin check: OriginSecrets, ScreenerOriginFilter, ProblemType FORBIDDEN, startup check of SCREENER_ORIGIN_SECRETS<br/>code · planned"]
+  end
+  subgraph SD8["SD8 · data-processing-service"]
+    D12b["D12b: Use cases ListScreenerBonds and GetScreenerFacets over the holder (page-token scope, copy stamp, nextToken)<br/>code · planned"]
+    D14["D14: ScreenerController for /v1/screener/bonds and /v1/screener/facets with response mapping and Cache-Control<br/>code · planned"]
+    D15["D15: ScreenerRequestObserver request log, ScreenerRequest/ScreenerLatency/ScreenerCopyLoad metrics, copy-load and warm-up log lines<br/>observability · planned"]
+    D16["D16: Load gate I-SCR-15b: in-memory p50/p95/p99 for bonds and facets - gate before the routes PR<br/>test · planned"]
+    D17["D17: Screener routes with 10/20 throttles, warm-up rule, five alarms, triggers created only after promotion, read OpenAPI 1.1.0, smoke S-06/S-07<br/>code · planned"]
+    D18["D18: Close the lead plan: move docs/plans/active/bond-screener-webapp* to docs/plans/completed/, update the status file<br/>docs · planned"]
+  end
+  subgraph SW1["SW1 · bond-screener-web"]
+    W1["W1: Design: webapp LLD, decisions 0001-0002, testing strategy (U-WEB-18 to U-WEB-20 added), tech debt, plan<br/>design · planned"]
+    W2["W2: Bootstrap: toolchain pins, Makefile with failing stubs for later targets, ESLint module rules, coverage gate, ci.yml, PR template, AGENTS.md, status file, app shell<br/>code · planned"]
+    W3["W3: Documentation check: scripts/check_docs.py with tests, make check-docs, CI stage<br/>code · planned"]
+    W4["W4: Domain core: ScreenerFilters, canonicalQuery, ScreenerSort/toggleOrder, VolumePeriod, format, view types for rows, groups and facets<br/>code · planned"]
+    W5["W5: Domain: presets, active tags and Clear all, column definitions and sets<br/>code · planned"]
+  end
+  subgraph SW2["SW2 · bond-screener-web"]
+    W6["W6: Info buttons, popovers and the explanations content<br/>code · planned"]
+    W7["W7: Filter rail: chip groups with facet counts, coupon and maturity ranges with histograms, issuer search and multi-select, needs-data entries<br/>code · planned"]
+    W8["W8: Results header, presets bar, active tags, toolbar (sort, group, compact, hide filters) and the columns menu<br/>code · planned"]
+    W9["W9: Table, sortable headers, group rows, mobile cards and row detail<br/>code · planned"]
+    W10a["W10a: States: stale banner, empty state with suggestions, error and retry states<br/>code · planned"]
+    W10b["W10b: Layout and themes: filter drawer, responsive layout, footer, light/dark palettes, reduced motion, self-hosted Inter<br/>code · planned"]
+  end
+  subgraph SW3["SW3 · bond-screener-web"]
+    W11["W11: State: URL codec (replaceState/pushState), preferences storage, injected random source<br/>code · planned"]
+    W12a["W12a: API client: HttpScreenerClient and withRetries against the domain view types<br/>code · planned"]
+    W13["W13: Query lifecycle: 250 ms debounce, abort and discard, parallel bonds+facets, paging, retry states<br/>code · planned"]
+  end
+  subgraph SW4["SW4 · bond-screener-web"]
+    W14["W14: Terraform part 1: providers, site bucket with OAC and policy, ACM (us-east-1), distribution with the site behaviour and headers policy, Route 53 alias; make check-infra<br/>infra · planned"]
+    W15["W15: Terraform part 2: /v1/screener/* behaviour to processing.kagent.app with the origin header from DPS's SSM parameter, screener cache and headers policies, error caching, CloudFront 5xx alarm<br/>infra · planned"]
+  end
+  subgraph SW5["SW5 · bond-screener-web"]
+    W16["W16: App wiring: hooks joining state, api and components, main.tsx, mock API server and fixtures, make test-integration, first Playwright cases<br/>code · planned"]
+    W17["W17: Playwright suite: filters and URL, sort and period, groups, row detail, errors and retries, stale and empty states, popovers, preferences<br/>test · planned"]
+    W18["W18: Playwright: responsive, accessibility, CSP and performance; JS bundle budget in make build<br/>test · planned"]
+  end
+  subgraph SW6["SW6 · bond-screener-web"]
+    W12b["W12b: Contract: OpenAPI 1.1.0 copy from DPS main with provenance, generated types, sync script, make check-contracts, fixture validation<br/>contract · planned"]
+    W19["W19: Gated deploy.yml (inactive until AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID exist), S-WEB-01 smoke script; close the webapp plan<br/>code · planned"]
+  end
+  D1 --> D3
+  D1 --> D4
+  D1 --> D5
+  D5 --> D6
+  D6 --> D7
+  D7 --> D8
+  D3 --> D8
+  D8 --> D8a
+  D8a --> D11
+  D7 --> D9
+  D9 --> D10
+  D10 --> D12a
+  D12a --> D13b
+  D5 --> D13a
+  D4 --> D13a
+  D11 --> D12b
+  D12a --> D12b
+  D12b --> D14
+  D13a --> D14
+  D13b --> D14
+  D14 --> D15
+  D15 --> D16
+  D16 --> D17
+  D17 --> D18
+  W19 --> D18
+  W1 --> W2
+  W2 --> W3
+  W3 --> W4
+  W4 --> W5
+  W5 --> W6
+  W6 --> W7
+  W7 --> W8
+  W8 --> W9
+  W9 --> W10a
+  W10a --> W10b
+  W4 --> W11
+  W11 --> W12a
+  W12a --> W13
+  W2 --> W14
+  W14 --> W15
+  D4 --> W15
+  W10b --> W16
+  W13 --> W16
+  W16 --> W17
+  W17 --> W18
+  W16 --> W12b
+  D17 --> W12b
+  W12b --> W19
+  W18 --> W19
+  W15 --> W19
+  classDef merged fill:#d3f9d8,stroke:#2b8a3e
+  classDef approved fill:#e7f5ff,stroke:#1971c2
+  classDef pr_open fill:#fff9db,stroke:#e67700
+  classDef blocked fill:#ffe3e3,stroke:#c92a2a
+```
+
+## Merge procedure
+
+1. **Rebase and test.** Before each merge, rebase the PR onto the current `origin/main`, using `git rebase --onto` for a stacked child, push, and wait for green CI on that exact head. A rewritten head needs the reviewer's `git range-diff` check. Because `[skip ci]` also skips `main`'s own CI, the squash must equal a tree that CI has tested.
+2. **DPS merges.** Squash, one PR at a time, with `[skip ci]` in the merge commit subject only, never in a PR commit.
+3. **Rebase conflicts.** A conflict in `docs/plans/implementation-status.md` or in this plan's PR table is resolved by keeping both rows.
+4. **Plan updates.** After D1 merges, each task's `tasks.json` and PR-table updates are committed in that task's own PR, or in the next PR of its stack when they happen after its merge.
+
+## Merge triggers
+
+| Repository | Workflows on merge to `main` | Effect |
+|---|---|---|
+| data-processing-service | `ci.yml` and `deploy.yml` on `push` to `main` (no paths filter); `smoke.yml` via `workflow_run` after Deploy | `[skip ci]` on every merge commit: nothing runs and nothing deploys |
+| bond-screener-web | none until W2; then `ci.yml` (checks only); from W19, `deploy.yml` on `push` | The deploy gate finds `AWS_ROLE_TO_ASSUME` and `HOSTED_ZONE_ID` absent and deploys nothing (decision 0002) |
+
+## The bundled DPS deploy (user)
+
+**Prerequisites:**
+
+- D17 has merged. The webapp need not be finished.
+- The deploy role has the SSM permissions listed in D4 and in `implementation-context-spec.md`.
+
+**What `deploy.yml` (`workflow_dispatch` on `main`) does, in order:**
+
+1. Applies `infra/persistent`: the passwords and the SSM parameter.
+2. Applies `infra/application` with the existing triggers kept and the screener triggers off. The read function gets `ReadApiHandler` and `SCREENER_ORIGIN_SECRETS` on its new version.
+3. Migrates: V12–V14 build concurrently, then the invalid-index check runs.
+4. Promotes the aliases.
+5. Applies again with the triggers on: the two screener routes and the warm-up target and permission are created now, so they never reach the old version.
+
+S-01, S-02, S-06 and S-07 then run.
+
+**Post-deploy checklist:**
+
+1. The run is green, including the migration (`applied migrations=3`, no invalid index) and the alias promotion.
+2. Smoke S-01, S-02, S-06 and S-07 pass.
+3. The six existing read routes answer as before.
+4. Within 10 minutes, a `Screener warm-up` log line and `ScreenerCopyLoad` with `Trigger=warmUp` appear.
+5. There are no read-function errors, and the five screener alarms are `OK` or `INSUFFICIENT_DATA`.
+6. The SSM parameter exists.
+7. The observed load time and `CPUCreditBalance` are recorded here.
+
+**If the migration fails on an invalid index:** rerun `deploy.yml` by hand with `repair_screener_indexes` set (LLD 22.1).
+
+**Rollback, in order:**
+
+1. Revert D17 with a PR merged without `[skip ci]`, or followed by a user deploy. The routes, the warm-up and the alarms are removed; the existing routes are untouched.
+2. If the read function itself misbehaves, also revert D11's handler line, which restores `ApiGatewayHandler`. The screener code stays unreachable.
+3. D13a's startup check fails only when `SCREENER_ORIGIN_SECRETS` is missing. Fix the variable rather than reverting D4.
+4. Never drop the V12–V14 indexes or the parameter; they are additive.
+
+**Webapp:** redeploy an earlier ref, or leave it inactive.
+
+## User actions outside the DAG
+
+No task in the DAG tags, releases or deploys.
+
+1. **Webapp required check.** After W2 merges, make `ci passed` a required check on bond-screener-web `main`.
+2. **DPS deploy role.** Before the bundled deploy, grant the SSM permissions (D4's `user_action`, `implementation-context-spec.md`).
+3. **The bundled DPS deploy.** Run it and the checklist above.
+4. **Webapp activation.** After W19 merges and the DPS deploy:
+   - create the bond-screener-web OIDC deploy role (webapp LLD 8.1, with `ssm:GetParameter` and possibly `kms:Decrypt`);
+   - set `AWS_ROLE_TO_ASSUME` and `HOSTED_ZONE_ID`.
+
+   The next push or a manual run deploys the site and runs S-WEB-01.
+5. **Pending values, never guessed.** The RDS credit mode for `database-cpu-credits`; `alert_email` stays unset in both repositories (accepted risk).
+
+## Reviews
+
+- G3 plan critique, round 1, and its resolution: [reviews/G3-critique-1.md](bond-screener-webapp/reviews/G3-critique-1.md).
+
+## Progress log
+
+- 2026-11-28: G1 approved. Design written on `docs/bond-screener-webapp`: HLD, LLD sections 20.6–20.11 and edits to 10, 20, 22.1, 23.1, 23.2, 23.8; decision 0011; test IDs U-SCR-01 to U-SCR-10, I-SCR-01 to I-SCR-15, S-06, S-07; OpenAPI 1.1.0 proposal. Fixed the "five read endpoints" wording (six since decision 0006).
+- 2026-11-28: G2 review changes applied (requirement amended): same-origin CloudFront path with shared cache and origin secret instead of CORS; per-route throttles; no WAF in v1 (deferred, tech debt); lowest-rating lead rule with all agencies' ratings; interest-frequency window; income label and part-repayment rule; price convention check first; concurrent index migrations V12–V15 with an invalid-index check; load test split by route with a credit model; five DPS alarms without notifications; access-log `sourceIp` kept as an explicit exception. New tests U-SCR-11, I-SCR-16, I-DB-05, I-DB-06.
+- 2026-11-28: second G2 revision (requirement amended): in-memory copy per execution environment, reloaded inside an invocation after 60 s, replaces a statement per request; indexes reduced to V12–V14; route throttles 10 per second, burst 20; warm-up every 5 minutes through `ReadApiHandler`; lead rating by agency preference, agency filter as "rated by any"; I-SCR-15 reworked; I-SCR-16 replaced by U-SCR-04; new U-SCR-12 to U-SCR-15. Open: whether latency targets cover reloading requests.
+- 2026-11-28: revision 3.1: copy lifetime one hour (warm-up reloads at 55 minutes; latency targets apply to copy-served requests, which settles the open question); a bond is a recorded default when any agency's current rating is D (`defaultOnRecord`, `hideDefaults`, group `defaultOnRecordCount`).
+- 2026-11-28: G2 approved. Task DAG written (37 tasks, 10 stacks: [tasks.json](bond-screener-webapp/tasks.json)); waiting for G3.
+- 2026-11-28: plan revision 2 after the G3 critique and the owner's decisions: price check dropped (per-bond assumption), index repair mode, W12 split, one bundled DPS deploy with screener triggers after promotion, I-SCR-15 split into 15a/15b with a `test-load` target, I-ADM-07 split into 07a–07c, new U-SCR-16, U-WEB-18 to U-WEB-20, I-DB-07. 41 tasks, 14 stacks.

@@ -4,7 +4,7 @@ Factual record of progress against the [implementation plan](completed/data-proc
 
 Rules: a PR link is added only when the PR exists. `State` is one of `not started`, `in progress`, `in review`, `merged`. `Verified checks` lists what actually ran and passed on the merged head. Planned or mocked work is never marked deployed or live-tested.
 
-Last updated: 2026-10-18.
+Last updated: 2026-11-28.
 
 | PR | Stack | Branch | State | PR link | Verified checks | Notes |
 |---|---|---|---|---|---|---|
@@ -90,6 +90,7 @@ Last updated: 2026-10-18.
 | — | F JSON and enrichment | `fix/restore-v10-migration` | merged (d98c49f) | [#91](https://github.com/maverickuser/data-processing-service/pull/91) | Deploy run 38689507082 and smoke run 38690505192 passed at `d98c49f` | #90 also rewrote a comment in the already-applied V10 migration, so Flyway's checksum check failed and deploy run 38687702151 stopped before promotion. V10 restored byte for byte |
 | — | — | `docs/agents-md-current` | in review | [#92](https://github.com/maverickuser/data-processing-service/pull/92) | `make check-docs` (local) | `AGENTS.md` describes the finished, deployed service: single-PR workflow with decision records, every merge to `main` deploys, applied migrations are frozen, teardown keeps storage. Deployment section below brought up to date |
 | — | — | `docs/harness-engineering` | in review | [#93](https://github.com/maverickuser/data-processing-service/pull/93) | `make check-docs` (local, 18 link-check tests) | Docs only, merged with `[skip ci]` so it does not deploy. `make check-docs` also checks AGENTS.md paths and repository map, `make` targets, and the decision index; LLD sections 8–14 made consistent with section 23 and the override rule removed; finished plan moved to `plans/completed/`, plus `plans/active/` and `plans/tech-debt.md`; `CLAUDE.md` imports `AGENTS.md` |
+| — | — | `docs/bond-screener-webapp` | in progress | — | `make check-docs` (local) | Design of the bond screener (decision 0011, [active plan](active/bond-screener-webapp.md)): HLD, LLD sections 20.6–20.11, test IDs U-SCR, I-SCR, S-06, S-07, OpenAPI 1.1.0 proposal. Documentation only; nothing of the screener is built |
 
 ## Deployment
 
