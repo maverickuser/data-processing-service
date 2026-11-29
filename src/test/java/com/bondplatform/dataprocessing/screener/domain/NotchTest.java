@@ -71,11 +71,11 @@ class NotchTest {
           N/A AA                            | AA
           N. A. AA                          | AA
           IN/A                              | A
-          N/A+                              | A+
           # A closing bracket matching no open one stays, and no segment spans it
           [X) AA(CE)                        | AA
           ( [ ) ] AA                        | AA
           (A]B) BBB                         | A
+          [(AA]                             | AA
           """)
   void readsTheNotchOfEachRatingText(String text, String label) {
     assertThat(Notch.read(text)).map(Notch::label).contains(label);
@@ -115,7 +115,10 @@ class NotchTest {
         "CRISIL N/A",
         "IND N.A.",
         "N / A",
-        "ICRA N . A"
+        "ICRA N . A",
+        "N/A+",
+        "CRISIL N/A+",
+        "N.A.-"
       })
   void readsNoNotchFromWithdrawnSuspendedShortTermOrUnrecognisedText(String text) {
     assertThat(Notch.read(text)).isEmpty();

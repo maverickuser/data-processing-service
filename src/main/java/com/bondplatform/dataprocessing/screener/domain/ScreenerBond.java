@@ -1,7 +1,9 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -18,8 +20,19 @@ import org.jspecify.annotations.Nullable;
  * @param rating the lead rating, or {@code null} when the row is {@link RatingGrade#UNRATED}
  * @param ratings every agency's current rating, by agency preference then agency name
  * @param ratedBy the agency groups of the current ratings that have a notch; empty when unrated
+ * @param couponRate the coupon rate in percentage points, as stored, or {@code null} when not known
+ * @param incomePerLakhFaceValuePerYear the coupon times 1,000, exactly: the yearly income in rupees
+ *     on ₹1,00,000 of face value; {@code null} without a coupon or for {@link
+ *     Structure#PART_REPAYMENT}
+ * @param interestFrequency how often the row pays interest
+ * @param structure the repayment structure
+ * @param redemptionDate the redemption date as stored, or {@code null} when not known
+ * @param matured whether the redemption date is before the copy's as-of date
  * @param lastTrade the latest BSE summary, its fields as stored
  * @param tradedVolumes the traded-volume sums of every period
+ * @param backing whether the row is backed by collateral
+ * @param repaymentPriority the repayment priority
+ * @param issuerType the issuer type
  * @param defaultOnRecord whether any agency's current rating has notch {@code D}
  */
 public record ScreenerBond(
@@ -29,8 +42,17 @@ public record ScreenerBond(
     @Nullable ScreenerRating rating,
     List<ScreenerRating> ratings,
     Set<RatingAgencyGroup> ratedBy,
+    @Nullable BigDecimal couponRate,
+    @Nullable BigDecimal incomePerLakhFaceValuePerYear,
+    InterestFrequency interestFrequency,
+    Structure structure,
+    @Nullable LocalDate redemptionDate,
+    boolean matured,
     LastTrade lastTrade,
     TradedVolumes tradedVolumes,
+    Backing backing,
+    RepaymentPriority repaymentPriority,
+    IssuerType issuerType,
     boolean defaultOnRecord) {
 
   /**

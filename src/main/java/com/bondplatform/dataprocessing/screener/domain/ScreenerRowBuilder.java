@@ -1,5 +1,7 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -10,6 +12,9 @@ import org.jspecify.annotations.Nullable;
  * nothing but its arguments and keeps no state, so one instance may build every row of a copy.
  */
 public final class ScreenerRowBuilder {
+
+  /** Rupees of yearly income on ₹1,00,000 of face value per percentage point of coupon. */
+  private static final BigDecimal INCOME_PER_LAKH_PER_PERCENT = new BigDecimal("1000");
 
   /** Creates a builder. */
   public ScreenerRowBuilder() {}
@@ -23,16 +28,27 @@ public final class ScreenerRowBuilder {
    * holds the agency groups of the ratings with a notch, and the row is a recorded default when any
    * current rating has notch {@code D}, whatever the lead rating is.
    *
-   * @param security the security's loaded scalar values, latest trade and volumes
+   * <p>The row is matured when its redemption date is before the as-of date; without a redemption
+   * date it never is. The interest frequency is {@link InterestSchedule#frequency}, the structure
+   * {@link Structure#of}, and the issuer type, backing and repayment priority come from their
+   * stored values. The income per ₹1 lakh face value a year is the coupon times 1,000, exactly, and
+   * {@code null} without a coupon or for {@link Structure#PART_REPAYMENT}.
+   *
+   * @param security the security's loaded scalar values, latest trade, volumes and cash-flow inputs
    * @param currentRatings each agency's current rating of the security, in any order
+   * @param asOfDate the copy's as-of date, the "today" of every date rule
    * @return the row
    */
-  public ScreenerBond build(ScreenerSecurityRow security, List<CurrentRatingRow> currentRatings) {
+  public ScreenerBond build(
+      ScreenerSecurityRow security, List<CurrentRatingRow> currentRatings, LocalDate asOfDate) {
     List<ScreenerRating> ratings =
         currentRatings.stream()
             .sorted(CurrentRatingOrder.forListing())
             .map(CurrentRatingRow::toScreenerRating)
             .toList();
+    LocalDate redemptionDate = security.redemptionDate();
+    boolean matured = redemptionDate != null && redemptionDate.isBefore(asOfDate);
+    Structure structure = Structure.of(security.couponRate(), security.hasPartialRedemption());
     return new ScreenerBond(
         security.isin(),
         security.issuerName(),
@@ -40,9 +56,26 @@ public final class ScreenerRowBuilder {
         leadRating(currentRatings),
         ratings,
         ratedBy(ratings),
+        security.couponRate(),
+        incomePerLakhFaceValuePerYear(security.couponRate(), structure),
+        security.interestSchedule().frequency(redemptionDate, matured),
+        structure,
+        redemptionDate,
+        matured,
         security.lastTrade(),
         security.tradedVolumes(),
+        Backing.forCollateralStatus(security.collateralStatus()),
+        RepaymentPriority.forSeniorityRepayment(security.seniorityRepayment()),
+        IssuerType.forOwnershipType(security.issuerOwnershipType()),
         ratings.stream().anyMatch(rating -> rating.notch() == Notch.D));
+  }
+
+  private static @Nullable BigDecimal incomePerLakhFaceValuePerYear(
+      @Nullable BigDecimal couponRate, Structure structure) {
+    if (couponRate == null || structure == Structure.PART_REPAYMENT) {
+      return null;
+    }
+    return couponRate.multiply(INCOME_PER_LAKH_PER_PERCENT);
   }
 
   private static @Nullable ScreenerRating leadRating(List<CurrentRatingRow> currentRatings) {

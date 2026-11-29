@@ -1,21 +1,40 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One universe security as loaded for the screener copy (LLD section 20.9, first load statement):
- * its stored scalar values, its latest BSE summary and its traded-volume sums.
+ * One universe security as loaded for the screener copy (LLD section 20.9, first and third load
+ * statements): its stored scalar values, its latest BSE summary, its traded-volume sums, and what
+ * its cash flows say about interest dates and partial redemptions.
  *
  * @param isin the security
  * @param issuerName the issuer name as stored
  * @param bseScripCode the {@code security_code} of the latest BSE summary, as stored
+ * @param couponRate the {@code coupon_rate_value} in percentage points, from either source, as
+ *     stored
+ * @param redemptionDate the {@code redemption_date} as stored
+ * @param issuerOwnershipType the {@code issuer_ownership_type} as stored
+ * @param collateralStatus the {@code collateral_status} as stored
+ * @param seniorityRepayment the {@code seniority_repayment} as stored
  * @param lastTrade the latest BSE summary
  * @param tradedVolumes the traded-volume sums of every period
+ * @param interestSchedule the interest dates the frequency rule reads
+ * @param hasPartialRedemption whether a cash flow's {@code event_type}, trimmed and uppercased, is
+ *     {@code PARTIAL REDEMPTION}
  */
 public record ScreenerSecurityRow(
     Isin isin,
     @Nullable String issuerName,
     @Nullable String bseScripCode,
+    @Nullable BigDecimal couponRate,
+    @Nullable LocalDate redemptionDate,
+    @Nullable String issuerOwnershipType,
+    @Nullable String collateralStatus,
+    @Nullable String seniorityRepayment,
     LastTrade lastTrade,
-    TradedVolumes tradedVolumes) {}
+    TradedVolumes tradedVolumes,
+    InterestSchedule interestSchedule,
+    boolean hasPartialRedemption) {}
