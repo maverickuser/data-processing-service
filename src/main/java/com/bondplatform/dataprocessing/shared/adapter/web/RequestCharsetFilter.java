@@ -3,12 +3,9 @@ package com.bondplatform.dataprocessing.shared.adapter.web;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.Enumeration;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -33,8 +30,9 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  */
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-// After SecurityHeadersFilter, so its refusals carry the security headers too
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+// After SecurityHeadersFilter, so its refusals carry the security headers too, and after the
+// screener origin check, which refuses a screener request before anything reads it
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class RequestCharsetFilter extends OncePerRequestFilter {
 
   private static final String CHARSET = "charset";
@@ -56,7 +54,7 @@ public class RequestCharsetFilter extends OncePerRequestFilter {
       // The framework reads the content type again while writing the problem; it must not see a
       // character-set name that cannot be parsed.
       problems.resolveException(
-          new WithoutContentType(request),
+          new RequestWithoutContentType(request),
           response,
           null,
           new ApiProblemException(ProblemType.UNSUPPORTED_MEDIA_TYPE, NOT_UTF_8));
@@ -91,45 +89,5 @@ public class RequestCharsetFilter extends OncePerRequestFilter {
   private static String unquoted(String value) {
     boolean quoted = value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"");
     return quoted ? value.substring(1, value.length() - 1) : value;
-  }
-
-  /** The request as it is, except that it declares no content type or character set. */
-  private static final class WithoutContentType extends HttpServletRequestWrapper {
-
-    WithoutContentType(HttpServletRequest request) {
-      super(request);
-    }
-
-    @Override
-    public @Nullable String getContentType() {
-      return null;
-    }
-
-    @Override
-    public @Nullable String getCharacterEncoding() {
-      return null;
-    }
-
-    @Override
-    public @Nullable String getHeader(String name) {
-      return isContentType(name) ? null : super.getHeader(name);
-    }
-
-    @Override
-    public Enumeration<String> getHeaders(String name) {
-      return isContentType(name) ? Collections.emptyEnumeration() : super.getHeaders(name);
-    }
-
-    @Override
-    public Enumeration<String> getHeaderNames() {
-      return Collections.enumeration(
-          Collections.list(super.getHeaderNames()).stream()
-              .filter(name -> !isContentType(name))
-              .toList());
-    }
-
-    private static boolean isContentType(String name) {
-      return HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name);
-    }
   }
 }

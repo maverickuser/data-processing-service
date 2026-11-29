@@ -21,6 +21,16 @@ class ProblemTypeTest {
         .isEqualTo(URI.create("urn:bond-platform:problem:idempotency-conflict"));
   }
 
+  // U-SCR-11
+  @Test
+  void forbiddenIsA403WithItsOwnCodeAndIsNeverInferredFromTheFramework() {
+    assertThat(ProblemType.FORBIDDEN.status()).isEqualTo(403);
+    assertThat(ProblemType.FORBIDDEN.code()).isEqualTo("FORBIDDEN");
+    assertThat(ProblemType.FORBIDDEN.typeUri())
+        .isEqualTo(URI.create("urn:bond-platform:problem:forbidden"));
+    assertThat(ProblemType.forFrameworkStatus(403)).isEqualTo(ProblemType.INVALID_REQUEST);
+  }
+
   @ParameterizedTest
   @CsvSource({
     "400, INVALID_REQUEST",

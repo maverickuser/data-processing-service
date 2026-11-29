@@ -50,7 +50,7 @@ src/main/java/com/bondplatform/dataprocessing/
   outbox/                       outbox table, dispatcher, SQS publishers
   pipeline/                     dataset handlers joining source, both stages, and publication for a job
   review/                       public read APIs
-  screener/                     bond screener: rating values and derived row attributes (domain only so far)
+  screener/                     bond screener: rating values, derived row attributes, origin check of /v1/screener
   operations/                   retention cleanup, failing of stuck jobs
   lambda/                       thin Lambda entry points: API, queue, sweeper, retention, migration
   shared/                       value types (Isin, Percent), clock and ID suppliers, problem details
