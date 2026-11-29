@@ -3,14 +3,21 @@ package com.bondplatform.dataprocessing.lambda;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.bondplatform.dataprocessing.DataProcessingApplication;
+import com.bondplatform.dataprocessing.shared.adapter.database.IndexCatalog;
+import com.bondplatform.dataprocessing.shared.adapter.database.JdbcIndexCatalog;
 import com.bondplatform.dataprocessing.shared.adapter.database.MasterSecret;
+import com.bondplatform.dataprocessing.shared.adapter.database.ScreenerIndexRepair;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.Configuration;
 import org.flywaydb.core.api.output.MigrateResult;
+import org.flywaydb.core.api.output.RepairResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.WebApplicationType;
@@ -24,32 +31,60 @@ import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 
 /**
  * Lambda entry point for the migration function, invoked by the deployment workflow before the new
- * code version takes traffic (LLD sections 18 and 23.6): applies the pending Flyway migrations. The
- * event's contents are not used. A failed migration propagates, so the invocation fails and the
- * deployment stops.
+ * code version takes traffic (LLD sections 18, 22.1 and 23.6).
  *
- * <p>The migrations run when the function is invoked, never while it initializes: with SnapStart,
- * initialization happens when a version is published, before the workflow decides to migrate.
+ * <ul>
+ *   <li>An event without {@code "repair": true}, such as {@code {}}, applies the pending Flyway
+ *       migrations, then fails the invocation, naming the index, if any index of the service's two
+ *       schemas is {@code INVALID}. A failed concurrent build leaves such an index behind.
+ *   <li>{@code {"repair": true}} only repairs: it drops the invalid V12 to V14 indexes concurrently
+ *       and runs Flyway {@code repair}. The workflow's {@code migrate} that follows rebuilds them.
+ * </ul>
+ *
+ * <p>Any failure propagates, so the invocation fails and the deployment stops before the live
+ * aliases move. The migrations run when the function is invoked, never while it initializes: with
+ * SnapStart, initialization happens when a version is published, before the workflow decides to
+ * migrate.
  */
 public class MigrationHandler implements RequestHandler<Map<String, Object>, String> {
 
   private static final Logger LOG = LoggerFactory.getLogger(MigrationHandler.class);
 
-  private final Supplier<MigrateResult> migrate;
+  private final Supplier<Flyway> flyway;
+  private final Function<Flyway, IndexCatalog> catalogs;
 
   /** Used by Lambda: starts the application context without a web server. */
   public MigrationHandler() {
-    this(migration(start(), MigrationHandler::secretsManager));
+    this(migratingFlyway(start(), MigrationHandler::secretsManager), MigrationHandler::catalogOf);
   }
 
-  /** Creates a handler that migrates with the given function. */
-  MigrationHandler(Supplier<MigrateResult> migrate) {
-    this.migrate = migrate;
+  /**
+   * Creates a handler.
+   *
+   * @param flyway gives the Flyway to run, logged in as the migrating user, at each invocation
+   * @param catalogs gives the index catalog of the database that Flyway logs in to
+   */
+  MigrationHandler(Supplier<Flyway> flyway, Function<Flyway, IndexCatalog> catalogs) {
+    this.flyway = flyway;
+    this.catalogs = catalogs;
   }
 
+  /**
+   * Migrates, or repairs when the event holds {@code "repair": true}.
+   *
+   * @throws IllegalArgumentException if the event's {@code repair} field is not a boolean
+   * @throws IllegalStateException if an index is invalid after the migration
+   */
   @Override
   public String handleRequest(Map<String, Object> event, Context context) {
-    MigrateResult result = migrate.get();
+    boolean repair = repairRequested(event);
+    Flyway migrating = flyway.get();
+    IndexCatalog catalog = catalogs.apply(migrating);
+    return repair ? repair(migrating, catalog) : migrate(migrating, catalog);
+  }
+
+  private static String migrate(Flyway flyway, IndexCatalog catalog) {
+    MigrateResult result = flyway.migrate();
     String version =
         Objects.requireNonNullElse(
             result.targetSchemaVersion, Objects.toString(result.initialSchemaVersion, "none"));
@@ -57,7 +92,44 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
         "Migrations applied, migrationsExecuted={}, schemaVersion={}",
         result.migrationsExecuted,
         version);
+    List<String> invalid = catalog.invalidIndexes();
+    if (!invalid.isEmpty()) {
+      LOG.error("Invalid indexes after migration, indexes={}", invalid);
+      throw new IllegalStateException(
+          "Migration left an invalid index: "
+              + String.join(", ", invalid)
+              + ". Rerun the deploy workflow with repair_screener_indexes set (LLD section 22.1)");
+    }
     return "applied migrations=" + result.migrationsExecuted + " schemaVersion=" + version;
+  }
+
+  private static String repair(Flyway flyway, IndexCatalog catalog) {
+    List<String> dropped = new ScreenerIndexRepair(catalog).dropInvalidIndexes();
+    RepairResult repaired = flyway.repair();
+    String removed =
+        repaired.migrationsRemoved.stream()
+            .map(migration -> migration.version)
+            .collect(Collectors.joining(","));
+    LOG.info(
+        "Screener indexes repaired, droppedIndexes={}, removedMigrations={}", dropped, removed);
+    return "repaired droppedIndexes="
+        + (dropped.isEmpty() ? "none" : String.join(",", dropped))
+        + " removedMigrations="
+        + (removed.isEmpty() ? "none" : removed);
+  }
+
+  /**
+   * Returns whether the event asks for repair mode: {@code true} only for {@code "repair": true}; a
+   * missing or {@code false} field migrates.
+   *
+   * @throws IllegalArgumentException if the field holds anything but a boolean
+   */
+  static boolean repairRequested(Map<String, Object> event) {
+    Object repair = event.get("repair");
+    if (repair == null || repair instanceof Boolean) {
+      return Boolean.TRUE.equals(repair);
+    }
+    throw new IllegalArgumentException("The migration event's repair field must be true or false");
   }
 
   /** Starts the application context with Flyway configured but not yet migrating. */
@@ -69,25 +141,30 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
   }
 
   /**
-   * Returns the migration for the started context. In AWS the master secret is named, and the
-   * migration logs in as the master user read from it when invoked, never at initialization.
-   * Without one, as in tests, it logs in with the configured user and password.
+   * Returns the Flyway that migrates the started context's database. In AWS the master secret is
+   * named, and Flyway logs in as the master user read from it when invoked, never at
+   * initialization. Without one, as in tests, it logs in with the configured user and password.
    *
    * @param masterSecret given the environment and the secret's ARN, reads the secret when called
    */
-  static Supplier<MigrateResult> migration(
+  static Supplier<Flyway> migratingFlyway(
       ConfigurableApplicationContext application,
       BiFunction<Environment, String, Supplier<MasterSecret>> masterSecret) {
     Flyway flyway = application.getBean(Flyway.class);
     Environment environment = application.getEnvironment();
     String secretArn = environment.getProperty("data-processing.database.master-secret-arn", "");
     if (secretArn.isBlank()) {
-      return flyway::migrate;
+      return () -> flyway;
     }
     return asMaster(
         flyway,
         environment.getRequiredProperty("spring.flyway.url"),
         masterSecret.apply(environment, secretArn));
+  }
+
+  /** Returns the index catalog of the database the Flyway logs in to, with the same login. */
+  static IndexCatalog catalogOf(Flyway flyway) {
+    return new JdbcIndexCatalog(flyway.getConfiguration().getDataSource());
   }
 
   /** Reads the master secret from Secrets Manager each time it is called. */
@@ -102,17 +179,18 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
             secrets.getSecretValue(request -> request.secretId(secretArn)).secretString());
   }
 
-  /** Migrates with Flyway's configuration, logged in as the master user the secret names. */
-  static Supplier<MigrateResult> asMaster(
-      Flyway flyway, String url, Supplier<MasterSecret> secret) {
+  /**
+   * Gives, at each call, a Flyway with the given one's configuration (the PostgreSQL lock setting
+   * included), logged in as the master user the secret names.
+   */
+  static Supplier<Flyway> asMaster(Flyway flyway, String url, Supplier<MasterSecret> secret) {
     return () -> {
       MasterSecret master = secret.get();
       Configuration configuration = flyway.getConfiguration();
       return Flyway.configure(configuration.getClassLoader())
           .configuration(configuration)
           .dataSource(url, master.username(), master.password())
-          .load()
-          .migrate();
+          .load();
     };
   }
 

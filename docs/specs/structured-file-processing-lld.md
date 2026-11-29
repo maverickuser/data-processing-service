@@ -2099,8 +2099,13 @@ How V12 to V14 are applied (G2 review; repair chosen at G3 review, 2026-11-28):
   2. It runs Flyway `repair`, which removes the failed script's entry from the schema history.
   3. The workflow's normal `migrate` then runs the scripts again: `IF NOT EXISTS` skips the indexes that were built and rebuilds the dropped one, and the check runs again.
 
-  `I-DB-07` proves this sequence, and records how Flyway's history shows the failed non-transactional script before and after `repair`. Applied migrations are never edited, and no repair migration is needed.
-- **Runbook.** Deploy fails with "invalid index …": rerun the deploy workflow by hand with `repair_screener_indexes` set; if the build fails again, look for a long-running worker job holding an old transaction (below), then retry.
+  `I-DB-07` proves this sequence, and records how Flyway's history shows the failed non-transactional script before and after `repair`: the failed build leaves one `flyway_schema_history` row for its version with `success = false`; every later `migrate` refuses to run with "Validate failed: … Detected failed migration to version 12 (…)" and changes nothing, the invalid index included; `repair` deletes that row, and the next `migrate` writes it again with `success = true`. Applied migrations are never edited, and no repair migration is needed.
+- **Runbook.** The deploy stops at its migration step, and the migration function's log shows one of:
+  - "Migration V12__…sql failed" (or V13, V14) with a cancelled statement, a deadlock or a timeout: the build failed and Flyway recorded it as failed;
+  - "Validate failed: … Detected failed migration to version 12" (or 13, 14): a deploy after such a failure;
+  - "Migration left an invalid index: securities_data.…": the check found an `INVALID` index, for example one left when the function timed out mid-build, before Flyway could record the failure, which the next `migrate` skips with `IF NOT EXISTS`.
+
+  Then rerun the deploy workflow by hand (Actions, Deploy, Run workflow on `main`) with `repair_screener_indexes` checked. Its log shows `repaired droppedIndexes=… removedMigrations=…` and then `applied migrations=…`; the aliases move only after both. If the build fails again, look for a long-running worker job holding an old transaction (below), then retry. An `INVALID` index outside V12–V14 is never dropped by repair: the check keeps failing and names it, and it needs a decision of its own.
 - **Waits.** A concurrent build waits for transactions older than it to end, so a long worker job can delay it. The migration function's 5-minute timeout (section 23.1) bounds the wait; a timed-out build is the failure case above.
 
 The covering summaries index holds one entry per BSE summary. At the assumed worst case of section 20.9 (2.5 million summaries) it is of the same order of size as the table, which the 20 GB of storage in section 21.2 allows; at today's volume it is small.

@@ -40,6 +40,11 @@ spring:
     default-schema: data_processing
     schemas: data_processing,securities_data
     locations: classpath:db/migration
+    postgresql:
+      # A session-level advisory lock, not one held in an open transaction: CREATE INDEX
+      # CONCURRENTLY (V12 to V14) waits for every older transaction, so with the transactional lock
+      # it would wait on Flyway itself until the function timed out (LLD section 22.1).
+      transactional-lock: false
 
 logging:
   structured:

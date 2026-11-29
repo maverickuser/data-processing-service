@@ -42,9 +42,13 @@ elif args[:3] == ["lambda", "wait", "published-version-active"]:
 elif args[:2] == ["lambda", "invoke"]:
     if os.environ.get("INVOKE_EXIT"):
         raise SystemExit(255)
-    payload = os.environ.get("MIGRATION_PAYLOAD", "applied migrations=1 schemaVersion=6")
+    repair = json.loads(args[args.index("--payload") + 1]) == {"repair": True}
+    if repair:
+        payload = os.environ.get("REPAIR_PAYLOAD", "repaired droppedIndexes=none removedMigrations=none")
+    else:
+        payload = os.environ.get("MIGRATION_PAYLOAD", "applied migrations=1 schemaVersion=6")
     Path(args[-1]).write_text(json.dumps(payload), encoding="utf-8")
-    if os.environ.get("MIGRATION_FAIL") == "1":
+    if os.environ.get("REPAIR_FAIL" if repair else "MIGRATION_FAIL") == "1":
         print('{"StatusCode":200,"FunctionError":"Unhandled"}')
     else:
         print('{"StatusCode":200}')
@@ -191,6 +195,61 @@ class ReleaseScriptsTest(unittest.TestCase):
         )
         self.assertIn("--cli-read-timeout 360", invoke)
         self.assertIn("AWS_MAX_ATTEMPTS=1", invoke)
+
+    def invocations(self):
+        return [
+            line
+            for line in self.calls.read_text(encoding="utf-8").splitlines()
+            if line.startswith("lambda invoke")
+        ]
+
+    def test_without_the_repair_input_only_migrates(self):
+        outputs = self.write_outputs({"migration": "2", "worker": "3"})
+        self.assertEqual(self.run_script("migrate_and_promote.sh", outputs).returncode, 0)
+        invocations = self.invocations()
+        self.assertEqual(len(invocations), 1)
+        self.assertIn("--payload {}", invocations[0])
+        self.assertNotIn("repair", invocations[0])
+
+    def test_repair_runs_before_the_normal_migration(self):
+        outputs = self.write_outputs({"migration": "2", "worker": "3"})
+        self.environment["REPAIR_SCREENER_INDEXES"] = "true"
+        self.environment["REPAIR_PAYLOAD"] = (
+            "repaired droppedIndexes=securities_data.security_daily_market_summaries_bse_by_isin"
+            " removedMigrations=12"
+        )
+        result = self.run_script("migrate_and_promote.sh", outputs)
+        self.assertEqual(result.returncode, 0)
+        invocations = self.invocations()
+        self.assertEqual(len(invocations), 2)
+        self.assertIn('--payload {"repair": true}', invocations[0])
+        self.assertIn("--payload {}", invocations[1])
+        for invocation in invocations:
+            self.assertIn("--qualifier 2", invocation)
+            self.assertIn("--cli-read-timeout 360", invocation)
+            self.assertIn("AWS_MAX_ATTEMPTS=1", invocation)
+        self.assertIn("removedMigrations=12", result.stdout)
+        self.assertEqual(self.calls.read_text(encoding="utf-8").count("update-alias"), 2)
+
+    def test_failed_repair_never_migrates_or_moves_an_alias(self):
+        outputs = self.write_outputs({"migration": "2", "worker": "3"})
+        self.environment["REPAIR_SCREENER_INDEXES"] = "true"
+        for name, value in (("REPAIR_FAIL", "1"), ("REPAIR_PAYLOAD", "applied migrations=0 schemaVersion=14")):
+            with self.subTest(refusal=name):
+                self.environment[name] = value
+                self.calls.write_text("", encoding="utf-8")
+                self.assertNotEqual(self.run_script("migrate_and_promote.sh", outputs).returncode, 0)
+                self.assertEqual(len(self.invocations()), 1)
+                self.assertNotIn("update-alias", self.calls.read_text(encoding="utf-8"))
+                self.environment.pop(name)
+
+    def test_repair_input_must_be_true_or_false(self):
+        outputs = self.write_outputs({"migration": "2"})
+        self.environment["REPAIR_SCREENER_INDEXES"] = "yes"
+        result = self.run_script("migrate_and_promote.sh", outputs)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be true or false", result.stdout)
+        self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":

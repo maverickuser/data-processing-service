@@ -104,7 +104,8 @@ class FunctionStartupIT extends PostgresIntegrationTest {
                   MigrationHandler.asMaster(
                       application.getBean(Flyway.class),
                       newDatabase,
-                      () -> new MasterSecret(username, password)));
+                      () -> new MasterSecret(username, password)),
+                  MigrationHandler::catalogOf);
             });
 
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
@@ -166,7 +167,8 @@ class FunctionStartupIT extends PostgresIntegrationTest {
                     MigrationHandler.asMaster(
                         MigrationHandler.start().getBean(Flyway.class),
                         url,
-                        () -> new MasterSecret(username, password))))
+                        () -> new MasterSecret(username, password)),
+                    MigrationHandler::catalogOf))
         .handleRequest(Map.of(), new FixedLambdaContext());
   }
 
