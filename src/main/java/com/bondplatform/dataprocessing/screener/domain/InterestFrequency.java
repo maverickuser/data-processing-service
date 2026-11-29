@@ -1,7 +1,9 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
-import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * How often a row pays interest (LLD section 20.6). The constant names are the wire names of the
@@ -19,9 +21,13 @@ public enum InterestFrequency {
   /** Gaps of 355 to 375 days. */
   YEARLY(355, 375),
   /** One interest date in the whole schedule, equal to the redemption date; covers no gap. */
-  AT_MATURITY(0, -1),
+  AT_MATURITY,
   /** Too few dates, or no gap class holding more than half of the gaps; covers no gap. */
-  OTHER(0, -1);
+  OTHER;
+
+  /** The frequencies that cover a window of gaps; only these are read by {@link #forGap}. */
+  private static final Set<InterestFrequency> PERIODIC =
+      Collections.unmodifiableSet(EnumSet.of(MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY));
 
   private final long shortestGapDays;
   private final long longestGapDays;
@@ -29,6 +35,11 @@ public enum InterestFrequency {
   InterestFrequency(long shortestGapDays, long longestGapDays) {
     this.shortestGapDays = shortestGapDays;
     this.longestGapDays = longestGapDays;
+  }
+
+  /** A frequency without a gap window; {@link #forGap} never reads its bounds. */
+  InterestFrequency() {
+    this(0, 0);
   }
 
   /**
@@ -39,7 +50,7 @@ public enum InterestFrequency {
    *     when the gap is in none of their windows
    */
   public static Optional<InterestFrequency> forGap(long gapDays) {
-    return Arrays.stream(values())
+    return PERIODIC.stream()
         .filter(frequency -> frequency.shortestGapDays <= gapDays)
         .filter(frequency -> gapDays <= frequency.longestGapDays)
         .findFirst();

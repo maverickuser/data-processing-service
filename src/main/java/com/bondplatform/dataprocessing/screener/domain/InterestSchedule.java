@@ -52,20 +52,22 @@ public record InterestSchedule(
    * Returns the interest frequency by the rule of LLD section 20.6.
    *
    * <p>It is {@link InterestFrequency#AT_MATURITY} when the schedule has exactly one date and it is
-   * the redemption date. Otherwise the dates are {@code lastDates} for a matured row and {@code
-   * datesFromAsOf} for any other; with fewer than 2 of them it is {@link InterestFrequency#OTHER}.
-   * Otherwise it is the periodic frequency whose window holds strictly more than half of the gaps
-   * between consecutive dates, or {@link InterestFrequency#OTHER} when none does.
+   * the redemption date. Otherwise the dates are {@code lastDates} for a row that is {@linkplain
+   * Maturity#isMatured matured} at the as-of date and {@code datesFromAsOf} for any other; with
+   * fewer than 2 of them it is {@link InterestFrequency#OTHER}. Otherwise it is the periodic
+   * frequency whose window holds strictly more than half of the gaps between consecutive dates, or
+   * {@link InterestFrequency#OTHER} when none does.
    *
    * @param redemptionDate the row's redemption date, or {@code null} when not known
-   * @param matured whether the row is matured
+   * @param asOfDate the copy's as-of date, the date {@code datesFromAsOf} was loaded for
    * @return the frequency; never {@code null}
    */
-  public InterestFrequency frequency(@Nullable LocalDate redemptionDate, boolean matured) {
+  public InterestFrequency frequency(@Nullable LocalDate redemptionDate, LocalDate asOfDate) {
     if (distinctDateCount == 1 && lastDates.getFirst().equals(redemptionDate)) {
       return InterestFrequency.AT_MATURITY;
     }
-    List<LocalDate> dates = matured ? lastDates : datesFromAsOf;
+    List<LocalDate> dates =
+        Maturity.isMatured(redemptionDate, asOfDate) ? lastDates : datesFromAsOf;
     if (dates.size() < 2) {
       return InterestFrequency.OTHER;
     }

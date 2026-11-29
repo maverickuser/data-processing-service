@@ -26,58 +26,67 @@ class InterestScheduleTest {
       nullValues = "-",
       textBlock =
           """
-          # case | count | dates from as-of | last dates | redemption | matured | frequency
+          # case | count | dates from as-of | last dates | redemption | as-of | frequency
           monthly | 2 | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-05-15 \
-            | 2026-08-15 2026-09-15 2026-10-15 2026-11-15 2026-12-15 | 2026-12-15 | false | MONTHLY
+            | 2026-08-15 2026-09-15 2026-10-15 2026-11-15 2026-12-15 | 2026-12-15 | 2026-11-28 | MONTHLY
           quarterly | 2 | 2026-01-15 2026-04-15 2026-07-15 2026-10-15 2027-01-15 \
-            | 2027-01-15 2027-04-15 2027-07-15 2027-10-15 2028-01-15 | 2028-01-15 | false | QUARTERLY
+            | 2027-01-15 2027-04-15 2027-07-15 2027-10-15 2028-01-15 | 2028-01-15 | 2026-11-28 | QUARTERLY
           half-yearly | 2 | 2026-01-15 2026-07-15 2027-01-15 2027-07-15 2028-01-15 \
-            | 2027-01-15 2027-07-15 2028-01-15 2028-07-15 2029-01-15 | 2029-01-15 | false \
+            | 2027-01-15 2027-07-15 2028-01-15 2028-07-15 2029-01-15 | 2029-01-15 | 2026-11-28 \
             | HALF_YEARLY
           yearly across a leap day | 2 | 2026-06-08 2027-06-08 2028-06-08 2029-06-08 \
-            | 2025-06-09 2026-06-08 2027-06-08 2028-06-08 2029-06-08 | 2029-06-08 | false | YEARLY
+            | 2025-06-09 2026-06-08 2027-06-08 2028-06-08 2029-06-08 | 2029-06-08 | 2026-11-28 | YEARLY
           business-day shift: due dates moved to Monday stay yearly \
             | 2 | 2025-06-09 2026-06-08 2027-06-08 2028-06-08 2029-06-08 \
-            | 2025-06-09 2026-06-08 2027-06-08 2028-06-08 2029-06-08 | 2029-06-08 | false | YEARLY
+            | 2025-06-09 2026-06-08 2027-06-08 2028-06-08 2029-06-08 | 2029-06-08 | 2026-11-28 | YEARLY
           business-day shift: monthly 15th moved to the 17th \
             | 2 | 2026-01-15 2026-02-17 2026-03-16 2026-04-15 2026-05-15 \
-            | 2026-01-15 2026-02-17 2026-03-16 2026-04-15 2026-05-15 | - | false | MONTHLY
+            | 2026-01-15 2026-02-17 2026-03-16 2026-04-15 2026-05-15 | - | 2026-11-28 | MONTHLY
           at maturity: one date equal to redemption | 1 | 2027-03-31 | 2027-03-31 | 2027-03-31 \
-            | false | AT_MATURITY
-          at maturity holds for a matured row | 1 | 2025-03-31 | 2025-03-31 | 2025-03-31 | true \
+            | 2026-11-28 | AT_MATURITY
+          at maturity holds for a matured row | 1 | 2025-03-31 | 2025-03-31 | 2025-03-31 | 2026-11-28 \
             | AT_MATURITY
-          one date elsewhere than redemption | 1 | 2026-12-31 | 2026-12-31 | 2027-03-31 | false \
+          one date elsewhere than redemption | 1 | 2026-12-31 | 2026-12-31 | 2027-03-31 | 2026-11-28 \
             | OTHER
-          one date without a redemption date | 1 | 2026-12-31 | 2026-12-31 | - | false | OTHER
-          no interest dates | 0 | | | 2027-03-31 | false | OTHER
+          one date without a redemption date | 1 | 2026-12-31 | 2026-12-31 | - | 2026-11-28 | OTHER
+          no interest dates | 0 | | | 2027-03-31 | 2026-11-28 | OTHER
           fewer than 2 window dates: only the last date is on or after as-of \
             | 2 | 2026-12-15 | 2026-08-15 2026-09-15 2026-10-15 2026-11-15 2026-12-15 | 2027-01-15 \
-            | false | OTHER
+            | 2026-11-28 | OTHER
           two window dates give one gap | 2 | 2026-11-15 2026-12-15 \
-            | 2026-08-15 2026-09-15 2026-10-15 2026-11-15 2026-12-15 | 2026-12-15 | false | MONTHLY
+            | 2026-08-15 2026-09-15 2026-10-15 2026-11-15 2026-12-15 | 2026-12-15 | 2026-11-28 | MONTHLY
           majority: 3 of 4 gaps monthly | 2 | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-07-15 \
-            | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-07-15 | - | false | MONTHLY
+            | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-07-15 | - | 2026-11-28 | MONTHLY
           majority: 2 of 3 gaps quarterly | 2 | 2026-01-15 2026-04-15 2026-07-15 2026-08-15 \
-            | 2026-01-15 2026-04-15 2026-07-15 2026-08-15 | - | false | QUARTERLY
+            | 2026-01-15 2026-04-15 2026-07-15 2026-08-15 | - | 2026-11-28 | QUARTERLY
           split majority: 2 monthly and 2 quarterly gaps \
             | 2 | 2026-01-15 2026-02-15 2026-03-15 2026-06-15 2026-09-15 \
-            | 2026-01-15 2026-02-15 2026-03-15 2026-06-15 2026-09-15 | - | false | OTHER
+            | 2026-01-15 2026-02-15 2026-03-15 2026-06-15 2026-09-15 | - | 2026-11-28 | OTHER
           exactly half is not a majority: 1 of 2 gaps | 2 | 2026-01-15 2026-02-15 2026-05-15 \
-            | 2026-01-15 2026-02-15 2026-05-15 | - | false | OTHER
+            | 2026-01-15 2026-02-15 2026-05-15 | - | 2026-11-28 | OTHER
           unclassified gaps only | 2 | 2026-01-15 2026-03-15 2026-05-15 \
-            | 2026-01-15 2026-03-15 2026-05-15 | - | false | OTHER
-          matured row takes its last dates | 2 | 2025-12-15 \
-            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | 2025-12-15 | true | QUARTERLY
-          not matured row takes the dates from as-of | 2 | 2025-12-15 \
-            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | 2025-12-15 | false | OTHER
-          gap of 25 days is monthly | 2 | 2026-01-01 2026-01-26 | 2026-01-01 2026-01-26 | - | false \
+            | 2026-01-15 2026-03-15 2026-05-15 | - | 2026-11-28 | OTHER
+          matured: redemption the day before as-of, so the last dates | 2 | 2025-12-15 \
+            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | 2025-12-15 | 2025-12-16 \
+            | QUARTERLY
+          not matured: redemption on the as-of date, so the dates from as-of | 2 | 2025-12-15 \
+            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | 2025-12-15 | 2025-12-15 | OTHER
+          not matured without a redemption date, so the dates from as-of | 2 | 2025-12-15 \
+            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | - | 2026-11-28 | OTHER
+          exactly half with unclassified gaps: 2 monthly of 4 gaps \
+            | 2 | 2026-01-15 2026-02-15 2026-03-15 2026-05-15 2026-07-15 \
+            | 2026-01-15 2026-02-15 2026-03-15 2026-05-15 2026-07-15 | - | 2026-11-28 | OTHER
+          majority with an unclassified gap: 3 monthly of 4 gaps \
+            | 2 | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-06-15 \
+            | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-06-15 | - | 2026-11-28 | MONTHLY
+          gap of 25 days is monthly | 2 | 2026-01-01 2026-01-26 | 2026-01-01 2026-01-26 | - | 2026-11-28 \
             | MONTHLY
           gap of 24 days is unclassified | 2 | 2026-01-01 2026-01-25 | 2026-01-01 2026-01-25 | - \
-            | false | OTHER
-          gap of 375 days is yearly | 2 | 2026-01-01 2027-01-11 | 2026-01-01 2027-01-11 | - | false \
+            | 2026-11-28 | OTHER
+          gap of 375 days is yearly | 2 | 2026-01-01 2027-01-11 | 2026-01-01 2027-01-11 | - | 2026-11-28 \
             | YEARLY
           gap of 376 days is unclassified | 2 | 2026-01-01 2027-01-12 | 2026-01-01 2027-01-12 | - \
-            | false | OTHER
+            | 2026-11-28 | OTHER
           """)
   void derivesTheInterestFrequency(
       String description,
@@ -85,17 +94,18 @@ class InterestScheduleTest {
       @Nullable String datesFromAsOf,
       @Nullable String lastDates,
       @Nullable LocalDate redemptionDate,
-      boolean matured,
+      LocalDate asOfDate,
       InterestFrequency frequency) {
     InterestSchedule schedule =
         new InterestSchedule(distinctDateCount, dates(datesFromAsOf), dates(lastDates));
 
-    assertThat(schedule.frequency(redemptionDate, matured)).isEqualTo(frequency);
+    assertThat(schedule.frequency(redemptionDate, asOfDate)).isEqualTo(frequency);
   }
 
   @Test
   void hasNoDatesWhenNone() {
-    assertThat(InterestSchedule.NONE.frequency(null, false)).isEqualTo(InterestFrequency.OTHER);
+    assertThat(InterestSchedule.NONE.frequency(null, LocalDate.parse("2026-11-28")))
+        .isEqualTo(InterestFrequency.OTHER);
     assertThat(InterestSchedule.NONE.lastDates()).isEmpty();
   }
 

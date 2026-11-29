@@ -28,11 +28,12 @@ public final class ScreenerRowBuilder {
    * holds the agency groups of the ratings with a notch, and the row is a recorded default when any
    * current rating has notch {@code D}, whatever the lead rating is.
    *
-   * <p>The row is matured when its redemption date is before the as-of date; without a redemption
-   * date it never is. The interest frequency is {@link InterestSchedule#frequency}, the structure
-   * {@link Structure#of}, and the issuer type, backing and repayment priority come from their
-   * stored values. The income per ₹1 lakh face value a year is the coupon times 1,000, exactly, and
-   * {@code null} without a coupon or for {@link Structure#PART_REPAYMENT}.
+   * <p>The row is {@linkplain Maturity#isMatured matured} when its redemption date is before the
+   * as-of date; without a redemption date it never is. The interest frequency is {@link
+   * InterestSchedule#frequency}, the structure {@link Structure#of}, and the issuer type, backing
+   * and repayment priority come from their stored values. The income per ₹1 lakh face value a year
+   * is the coupon times 1,000, exactly, and {@code null} without a coupon or for {@link
+   * Structure#PART_REPAYMENT}.
    *
    * @param security the security's loaded scalar values, latest trade, volumes and cash-flow inputs
    * @param currentRatings each agency's current rating of the security, in any order
@@ -47,7 +48,7 @@ public final class ScreenerRowBuilder {
             .map(CurrentRatingRow::toScreenerRating)
             .toList();
     LocalDate redemptionDate = security.redemptionDate();
-    boolean matured = redemptionDate != null && redemptionDate.isBefore(asOfDate);
+    boolean matured = Maturity.isMatured(redemptionDate, asOfDate);
     Structure structure = Structure.of(security.couponRate(), security.hasPartialRedemption());
     return new ScreenerBond(
         security.isin(),
@@ -58,7 +59,7 @@ public final class ScreenerRowBuilder {
         ratedBy(ratings),
         security.couponRate(),
         incomePerLakhFaceValuePerYear(security.couponRate(), structure),
-        security.interestSchedule().frequency(redemptionDate, matured),
+        security.interestSchedule().frequency(redemptionDate, asOfDate),
         structure,
         redemptionDate,
         matured,
