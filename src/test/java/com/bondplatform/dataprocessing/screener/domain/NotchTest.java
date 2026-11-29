@@ -1,7 +1,9 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -64,6 +66,16 @@ class NotchTest {
           AA()+                             | AA
           AA(CE)+                           | AA
           NA AA                             | AA
+          # A split N/A or N.A. token reads as NA (review round 2)
+          n/a; AA-                          | AA-
+          N/A AA                            | AA
+          N. A. AA                          | AA
+          IN/A                              | A
+          N/A+                              | A+
+          # A closing bracket matching no open one stays, and no segment spans it
+          [X) AA(CE)                        | AA
+          ( [ ) ] AA                        | AA
+          (A]B) BBB                         | A
           """)
   void readsTheNotchOfEachRatingText(String text, String label) {
     assertThat(Notch.read(text)).map(Notch::label).contains(label);
@@ -99,7 +111,11 @@ class NotchTest {
         "NOT  RATED.",
         "N/A (Stable)",
         "[ICRA] N.A.",
-        "NR (AA)"
+        "NR (AA)",
+        "CRISIL N/A",
+        "IND N.A.",
+        "N / A",
+        "ICRA N . A"
       })
   void readsNoNotchFromWithdrawnSuspendedShortTermOrUnrecognisedText(String text) {
     assertThat(Notch.read(text)).isEmpty();
@@ -109,7 +125,11 @@ class NotchTest {
     return Stream.of(
         Arguments.of("A\u2013", "A-"), // en dash
         Arguments.of("A\u2010", "A-"), // hyphen
-        Arguments.of("A\u2015", "A-"), // horizontal bar
+        Arguments.of("A\u2011", "A-"), // non-breaking hyphen
+        Arguments.of("A\u2012", "A-"), // figure dash
+        Arguments.of("A\u2015", "A"), // horizontal bar bounds a token
+        Arguments.of("A\u2014", "A"), // em dash bounds a token
+        Arguments.of("AA\u2014Stable", "AA"), // em dash bounds a token
         Arguments.of("AA\u2212", "AA-"), // minus sign
         Arguments.of("BBB\uFF0D", "BBB-"), // fullwidth hyphen-minus
         Arguments.of("BB\uFE63", "BB-"), // small hyphen-minus
@@ -131,6 +151,21 @@ class NotchTest {
   @ValueSource(strings = {"A\u0301", "AA\u0332", "A\u0301A"}) // combining acute and low line
   void readsNoNotchFromTokenCarryingCombiningMark(String text) {
     assertThat(Notch.read(text)).isEmpty();
+  }
+
+  @Test
+  void readsDeeplyNestedSegmentsInLinearTime() {
+    String nested = "(".repeat(100_000) + "AA" + ")".repeat(100_000) + " BBB";
+    String mixed = "([".repeat(50_000) + "AA" + "])".repeat(50_000) + " BB+";
+    String unclosed = "(".repeat(100_000) + "AA";
+
+    assertTimeout(
+        Duration.ofSeconds(1),
+        () -> {
+          assertThat(Notch.read(nested)).contains(Notch.BBB);
+          assertThat(Notch.read(mixed)).contains(Notch.BB_PLUS);
+          assertThat(Notch.read(unclosed)).contains(Notch.AA);
+        });
   }
 
   @ParameterizedTest

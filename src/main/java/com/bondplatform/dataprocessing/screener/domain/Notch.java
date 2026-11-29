@@ -1,7 +1,9 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import java.text.Normalizer;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -53,13 +55,18 @@ public enum Notch {
   /** {@code D}, rank 18. */
   D("D", RatingGrade.DEFAULT, 18);
 
-  /** An innermost {@code (…)} or {@code […]} segment; removing these repeatedly clears nesting. */
-  private static final Pattern BRACKETED_SEGMENT =
-      Pattern.compile("\\([^()\\[\\]]*\\)|\\[[^()\\[\\]]*\\]");
-
-  /** Dashes and minus signs read as {@code -}: U+2010 to U+2015, U+2212, U+FE63 and U+FF0D. */
+  /**
+   * Hyphens and minus signs read as {@code -}: U+2010 to U+2013, U+2212, U+FE63 and U+FF0D. The em
+   * dash U+2014 and the horizontal bar U+2015 are not among them, so they bound a token.
+   */
   private static final Pattern MINUS_VARIANT =
-      Pattern.compile("[\\u2010-\\u2015\\u2212\\uFE63\\uFF0D]");
+      Pattern.compile("[\\u2010-\\u2013\\u2212\\uFE63\\uFF0D]");
+
+  /** A split {@code N/A} or {@code N.A.} standing as a whole token, which reads as {@code NA}. */
+  private static final Pattern SPLIT_NOT_APPLICABLE =
+      Pattern.compile(
+          "(?<![\\p{L}\\p{M}\\p{Nd}+-])N\\p{IsWhite_Space}*[./]\\p{IsWhite_Space}*A\\.?"
+              + "(?![\\p{L}\\p{M}\\p{Nd}+-])");
 
   /** Plus signs read as {@code +}: U+FE62 and U+FF0B. */
   private static final Pattern PLUS_VARIANT = Pattern.compile("[\\uFE62\\uFF0B]");
@@ -96,11 +103,12 @@ public enum Notch {
    *
    * <p>The text is NFC-normalised and uppercased. Text containing {@code WITHDRAWN} or {@code
    * SUSPENDED} has no notch. Otherwise every {@code (…)} and {@code […]} segment is replaced by a
-   * space, and dash and plus variants are read as {@code -} and {@code +}. What remains has no
-   * notch when, ignoring whitespace and punctuation, it is {@code NA}, {@code NR} or {@code NOT
-   * RATED}. Otherwise the notch is the first whole token equal to a notch label, a token being
-   * bounded by the start, the end, or a character other than a letter, combining mark, digit,
-   * {@code +} or {@code -}. Short-term scales such as {@code A1+} have none.
+   * space, dash and plus variants are read as {@code -} and {@code +}, and a split {@code N/A} or
+   * {@code N.A.} token reads as {@code NA}. What remains has no notch when, ignoring whitespace and
+   * punctuation, it is {@code NA}, {@code NR} or {@code NOT RATED}. Otherwise the notch is the
+   * first whole token equal to a notch label, a token being bounded by the start, the end, or a
+   * character other than a letter, combining mark, digit, {@code +} or {@code -}. Short-term scales
+   * such as {@code A1+} have none.
    *
    * @param text the rating as stored, possibly {@code null} or blank
    * @return the notch, or empty when the text has none
@@ -113,7 +121,10 @@ public enum Notch {
     if (uppercased.contains("WITHDRAWN") || uppercased.contains("SUSPENDED")) {
       return Optional.empty();
     }
-    String remaining = withPlainSigns(withoutBracketedSegments(uppercased));
+    String remaining =
+        SPLIT_NOT_APPLICABLE
+            .matcher(withPlainSigns(withoutBracketedSegments(uppercased)))
+            .replaceAll("NA");
     if (NOT_RATED.contains(WHITESPACE_OR_PUNCTUATION.matcher(remaining).replaceAll(""))) {
       return Optional.empty();
     }
@@ -124,14 +135,40 @@ public enum Notch {
         .findFirst();
   }
 
+  /**
+   * Replaces each closed {@code (…)} or {@code […]} segment, nested ones included, by one space in
+   * a single pass. An unclosed bracket stays, and so does a closing bracket that matches no open
+   * one; no segment spans such a closing bracket.
+   */
   private static String withoutBracketedSegments(String text) {
-    String previous;
-    String current = text;
-    do {
-      previous = current;
-      current = BRACKETED_SEGMENT.matcher(previous).replaceAll(" ");
-    } while (!current.equals(previous));
-    return current;
+    StringBuilder kept = new StringBuilder(text.length());
+    Deque<Integer> openSegmentStarts = new ArrayDeque<>();
+    for (int index = 0; index < text.length(); index++) {
+      char character = text.charAt(index);
+      if (character == '(' || character == '[') {
+        openSegmentStarts.push(kept.length());
+        kept.append(character);
+      } else if (character == ')' || character == ']') {
+        closeSegment(kept, openSegmentStarts, character);
+      } else {
+        kept.append(character);
+      }
+    }
+    return kept.toString();
+  }
+
+  private static void closeSegment(
+      StringBuilder kept, Deque<Integer> openSegmentStarts, char closing) {
+    Integer start = openSegmentStarts.peek();
+    char opening = closing == ')' ? '(' : '[';
+    if (start == null || kept.charAt(start) != opening) {
+      openSegmentStarts.clear();
+      kept.append(closing);
+      return;
+    }
+    openSegmentStarts.pop();
+    kept.setLength(start);
+    kept.append(' ');
   }
 
   private static String withPlainSigns(String text) {

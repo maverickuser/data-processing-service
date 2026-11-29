@@ -1322,9 +1322,9 @@ The face-value-100 rows cannot tell a per-bond price from a per-₹100 one. If p
 **Notch and grade.** The notch is read from a rating's text:
 
 1. Normalise it to Unicode NFC, then uppercase it. If it contains `WITHDRAWN` or `SUSPENDED`, there is no notch.
-2. Replace every `(…)` and `[…]` segment, such as `(CE)`, `(SO)`, `(STABLE)` or `[ICRA]`, with a single space; nested segments are removed innermost first, and an unclosed bracket is left in place. So `AA()+` gives `AA`, and `A(CE)A` reads as `A A` (notch `A`), never as `AA`.
-3. Read the dashes and minus signs U+2010 to U+2015, U+2212, U+FE63 and U+FF0D as `-`, and the plus signs U+FE62 and U+FF0B as `+`. So `A–` gives `A-` and `BBB－` gives `BBB-`.
-4. If what remains, ignoring whitespace and punctuation, is exactly `NA`, `NR` or `NOT RATED`, there is no notch. So `N/A`, `N.A`, `N. A.`, `NA`, `NR` and `Not Rated` are `UNRATED`.
+2. Replace every `(…)` and `[…]` segment, such as `(CE)`, `(SO)`, `(STABLE)` or `[ICRA]`, with a single space, in one left-to-right pass that tracks nesting (so the time is linear): a closed segment, nested ones included, becomes one space; an unclosed bracket is left in place, and so is a closing bracket that matches no open one, which no segment spans. So `AA()+` gives `AA`, and `A(CE)A` reads as `A A` (notch `A`), never as `AA`.
+3. Read the hyphens and minus signs U+2010, U+2011, U+2012, U+2013, U+2212, U+FE63 and U+FF0D as `-`, and the plus signs U+FE62 and U+FF0B as `+`. The em dash U+2014 and the horizontal bar U+2015 are not read as `-`, so they bound a token. So `A–` gives `A-`, `BBB－` gives `BBB-`, and `AA—Stable` gives `AA`.
+4. Read a split `N/A` or `N.A.` standing as a whole token anywhere (`N`, optional spaces, `.` or `/`, optional spaces, `A`, an optional `.`) as the token `NA`, which is no notch. Then, if what remains, ignoring whitespace and punctuation, is exactly `NA`, `NR` or `NOT RATED`, there is no notch. So `N/A`, `N.A`, `N. A.`, `NA`, `NR`, `Not Rated`, `CRISIL N/A` and `IND N.A.` are `UNRATED`, while the first real notch token still counts: `n/a; AA-` gives `AA-` and `N/A AA` gives `AA`.
 5. The notch is the first whole token that is one of `AAA`, `AA+`, `AA`, `AA-`, `A+`, `A`, `A-`, `BBB+`, `BBB`, `BBB-`, `BB+`, `BB`, `BB-`, `B+`, `B`, `B-`, `C`, `D`. A token is bounded by start, end, or a character other than a letter, combining mark (`\p{M}`), digit, `+` or `-`. Longer alternatives are tried first.
 6. No such token means no notch. Short-term scales such as `A1+` therefore have none.
 
