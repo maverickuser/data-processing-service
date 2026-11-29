@@ -25,11 +25,15 @@ public record ScreenerRating(
     @Nullable String outlook) {
 
   /**
-   * Rejects a grade that is not the notch's, and an agency group that is not the agency name's.
+   * Rejects a notch that is not the text's, a grade that is not the notch's, and an agency group
+   * that is not the agency name's.
    *
-   * @throws IllegalArgumentException if either derived value disagrees with its source
+   * @throws IllegalArgumentException if any derived value disagrees with its source
    */
   public ScreenerRating {
+    if (notch != Notch.read(text).orElse(null)) {
+      throw new IllegalArgumentException("Rating notch must be the notch of its text");
+    }
     if (grade != gradeOf(notch)) {
       throw new IllegalArgumentException("Rating grade must be the grade of its notch");
     }

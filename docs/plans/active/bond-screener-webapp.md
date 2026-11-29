@@ -61,14 +61,14 @@ Results: I-SCR-15a _pending (D8a)_; I-SCR-15b _pending (D16)_.
 
 ## Tasks
 
-The DAG was set after G2 and waits for G3. Its source of truth is [tasks.json](bond-screener-webapp/tasks.json); `dag.py validate` passes. The warnings are the stacks whose bottom is not a design task, which is intended: such a stack starts from `main` once the tasks it depends on have merged. A dependency on a task in another stack means that task is merged first.
+The DAG was set after G2 and waits for G3. Its source of truth is [tasks.json](bond-screener-webapp/tasks.json), which the orchestrator keeps current outside the PRs and commits when the plan closes (D18); `dag.py validate` passes. The warnings are the stacks whose bottom is not a design task, which is intended: such a stack starts from `main` once the tasks it depends on have merged. A dependency on a task in another stack means that task is merged first.
 
 | Task | Repository | Stack | Type | Title | Prod lines | Depends on | Test IDs | NFR | Branch | PR | State |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | D1 | data-processing-service | SD1 | design | Design: HLD, LLD 20.6-20.11/22.1/23, decision 0011, OpenAPI 1.1.0 proposal, test IDs, plan | 0 | - | - | - | `docs/bond-screener-webapp` | [#95](https://github.com/maverickuser/data-processing-service/pull/95) | pr_open |
 | D3 | data-processing-service | SD2 | code | Migrations V12-V14 (CREATE INDEX CONCURRENTLY IF NOT EXISTS), no transactional advisory lock, invalid-index check, migration repair mode | 170 | D1 | I-DB-05, I-DB-06, I-DB-07 | reliability, compatibility, runbook, config | `feat/bond-screener-webapp-index-migrations` | - | planned |
 | D4 | data-processing-service | SD3 | infra | Origin secret: generations, SSM SecureString parameter and sensitive output in infra/persistent; SCREENER_ORIGIN_SECRETS passed to the read function | 60 | D1 | I-ADM-07a | security, config, runbook | `feat/bond-screener-webapp-origin-secret` | [#96](https://github.com/maverickuser/data-processing-service/pull/96) | pr_open |
-| D5 | data-processing-service | SD4 | code | Screener package and rating values: Notch, RatingGrade, RatingAgencyGroup, ScreenerRating; AGENTS.md map gains screener/ | 180 | D1 | U-SCR-12 | - | `feat/bond-screener-webapp-rating-values` | - | committed |
+| D5 | data-processing-service | SD4 | code | Screener package and rating values: Notch, RatingGrade, RatingAgencyGroup, ScreenerRating; AGENTS.md map gains screener/ | 180 | D1 | U-SCR-12 | - | `feat/bond-screener-webapp-rating-values` | [#97](https://github.com/maverickuser/data-processing-service/pull/97) | pr_open |
 | D6 | data-processing-service | SD4 | code | Lead rating, rated-by set, default on record and the ScreenerRowBuilder skeleton (ScreenerBond, raw load rows, volume periods) | 300 | D5 | U-SCR-13 | - | `feat/bond-screener-webapp-lead-rating` | - | planned |
 | D7 | data-processing-service | SD4 | code | Derivations: interest frequency, structure, income per ₹1 lakh face value, issuer type, backing, repayment priority | 260 | D6 | U-SCR-14 | - | `feat/bond-screener-webapp-derivations` | - | planned |
 | D8 | data-processing-service | SD5 | code | Copy loader: ScreenerSource port, JdbcScreenerSource and ScreenerSql (three read-only statements), ScreenerCopy container and as-of date | 340 | D7, D3 | U-SCR-10, U-SCR-06, I-SCR-06, I-SCR-08, I-SCR-13 | reliability, security | `feat/bond-screener-webapp-copy-loader` | - | planned |
@@ -271,7 +271,7 @@ flowchart TD
 1. **Rebase and test.** Before each merge, rebase the PR onto the current `origin/main`, using `git rebase --onto` for a stacked child, push, and wait for green CI on that exact head. A rewritten head needs the reviewer's `git range-diff` check. Because `[skip ci]` also skips `main`'s own CI, the squash must equal a tree that CI has tested.
 2. **DPS merges.** Squash, one PR at a time, with `[skip ci]` in the merge commit subject only, never in a PR commit.
 3. **Rebase conflicts.** A conflict in `docs/plans/implementation-status.md` or in this plan's PR table is resolved by keeping both rows.
-4. **Plan updates.** After D1 merges, each task's `tasks.json` and PR-table updates are committed in that task's own PR, or in the next PR of its stack when they happen after its merge.
+4. **Plan updates.** The orchestrator keeps tasks.json and the PR table current outside the PRs and commits them when the plan closes (D18); each PR records its own status in docs/plans/implementation-status.md and its row in this plan's task table.
 
 ## Merge triggers
 

@@ -3,11 +3,14 @@ package com.bondplatform.dataprocessing.screener.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -56,6 +59,11 @@ class NotchTest {
           (outer (inner) text) BBB          | BBB
           AA (CE                            | AA
           A,B                               | A
+          # A removed segment leaves a space (review finding R3)
+          A(CE)A                            | A
+          AA()+                             | AA
+          AA(CE)+                           | AA
+          NA AA                             | AA
           """)
   void readsTheNotchOfEachRatingText(String text, String label) {
     assertThat(Notch.read(text)).map(Notch::label).contains(label);
@@ -80,9 +88,48 @@ class NotchTest {
         "[AA+]",
         "(CE) [ICRA]",
         "Not rated",
-        "   "
+        "   ",
+        "N/A",
+        "n/a",
+        "N.A",
+        "N. A.",
+        "NA",
+        "NR",
+        "Not Rated",
+        "NOT  RATED.",
+        "N/A (Stable)",
+        "[ICRA] N.A.",
+        "NR (AA)"
       })
   void readsNoNotchFromWithdrawnSuspendedShortTermOrUnrecognisedText(String text) {
+    assertThat(Notch.read(text)).isEmpty();
+  }
+
+  static Stream<Arguments> textsWithDashPlusOrMarkVariants() {
+    return Stream.of(
+        Arguments.of("A\u2013", "A-"), // en dash
+        Arguments.of("A\u2010", "A-"), // hyphen
+        Arguments.of("A\u2015", "A-"), // horizontal bar
+        Arguments.of("AA\u2212", "AA-"), // minus sign
+        Arguments.of("BBB\uFF0D", "BBB-"), // fullwidth hyphen-minus
+        Arguments.of("BB\uFE63", "BB-"), // small hyphen-minus
+        Arguments.of("AA\uFF0B", "AA+"), // fullwidth plus
+        Arguments.of("CRISIL\u00A0AA+", "AA+"), // no-break space
+        Arguments.of("Cre\u0301dit AA", "AA"), // decomposed e-acute
+        Arguments.of("A\uFE62 (CE)", "A+"), // small plus
+        Arguments.of("A\u0301 BBB", "BBB"), // A and combining acute: NFC makes one letter
+        Arguments.of("AA\u0332 BB", "BB")); // combining low line stays in its token
+  }
+
+  @ParameterizedTest
+  @MethodSource("textsWithDashPlusOrMarkVariants")
+  void readsDashAndPlusVariantsAsPlainSignsAndKeepsMarksInTheirToken(String text, String label) {
+    assertThat(Notch.read(text)).map(Notch::label).contains(label);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"A\u0301", "AA\u0332", "A\u0301A"}) // combining acute and low line
+  void readsNoNotchFromTokenCarryingCombiningMark(String text) {
     assertThat(Notch.read(text)).isEmpty();
   }
 

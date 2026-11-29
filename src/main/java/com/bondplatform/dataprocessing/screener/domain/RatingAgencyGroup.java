@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.domain;
 
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,6 +26,9 @@ public enum RatingAgencyGroup {
   private static final Comparator<RatingAgencyGroup> BY_PREFERENCE =
       Comparator.comparingInt(RatingAgencyGroup::preferenceRank);
 
+  /** A run of Unicode whitespace, {@code -} or {@code _}, which names compare as one space. */
+  private static final Pattern SEPARATOR_RUN = Pattern.compile("[\\p{IsWhite_Space}_-]+");
+
   private final int preferenceRank;
 
   RatingAgencyGroup(int preferenceRank) {
@@ -32,7 +36,9 @@ public enum RatingAgencyGroup {
   }
 
   /**
-   * Returns the group of an agency name, matched on the start of the trimmed, uppercased name.
+   * Returns the group of an agency name, matched on the start of the name once it is uppercased,
+   * {@code -} and {@code _} are read as spaces, every run of Unicode whitespace (no-break space
+   * included) is one space, and the ends are trimmed.
    *
    * @param agencyName the agency name as stored, possibly {@code null} or blank
    * @return the matching group, or {@link #OTHER} for any other name or none
@@ -41,7 +47,8 @@ public enum RatingAgencyGroup {
     if (agencyName == null) {
       return OTHER;
     }
-    String name = agencyName.strip().toUpperCase(Locale.ROOT);
+    String name =
+        SEPARATOR_RUN.matcher(agencyName).replaceAll(" ").strip().toUpperCase(Locale.ROOT);
     if (name.startsWith("CRISIL")) {
       return CRISIL;
     }

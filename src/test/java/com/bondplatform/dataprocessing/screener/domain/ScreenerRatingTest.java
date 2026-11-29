@@ -99,6 +99,26 @@ class ScreenerRatingTest {
   }
 
   @Test
+  void rejectsNotchThatIsNotTheTextsNotch() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                new ScreenerRating(
+                    RatingGrade.AA, Notch.AA, "AA+", RatingAgencyGroup.OTHER, null, null, null))
+        .withMessage("Rating notch must be the notch of its text");
+  }
+
+  @Test
+  void rejectsNotchForTextWithoutOne() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                new ScreenerRating(
+                    RatingGrade.AAA, Notch.AAA, "N/A", RatingAgencyGroup.OTHER, null, null, null))
+        .withMessage("Rating notch must be the notch of its text");
+  }
+
+  @Test
   void rejectsAnAgencyGroupThatIsNotTheNamesGroup() {
     assertThatIllegalArgumentException()
         .isThrownBy(

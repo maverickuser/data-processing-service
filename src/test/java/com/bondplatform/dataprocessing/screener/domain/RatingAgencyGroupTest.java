@@ -3,10 +3,13 @@ package com.bondplatform.dataprocessing.screener.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -40,9 +43,31 @@ class RatingAgencyGroupTest {
     assertThat(RatingAgencyGroup.forAgencyName(agencyName)).isEqualTo(group);
   }
 
+  static Stream<Arguments> namesWithOtherSeparators() {
+    return Stream.of(
+        Arguments.of("\u00A0CRISIL", RatingAgencyGroup.CRISIL),
+        Arguments.of("\u3000ICRA Limited\u00A0", RatingAgencyGroup.ICRA),
+        Arguments.of("India  Ratings", RatingAgencyGroup.INDIA_RATINGS),
+        Arguments.of("INDIA-RATINGS", RatingAgencyGroup.INDIA_RATINGS),
+        Arguments.of("India_Rating", RatingAgencyGroup.INDIA_RATINGS),
+        Arguments.of("India\u00A0Ratings", RatingAgencyGroup.INDIA_RATINGS),
+        Arguments.of("India\u2003\tRatings", RatingAgencyGroup.INDIA_RATINGS),
+        Arguments.of("India - Ratings", RatingAgencyGroup.INDIA_RATINGS),
+        Arguments.of("_CARE_", RatingAgencyGroup.CARE),
+        Arguments.of("I-CRA", RatingAgencyGroup.OTHER),
+        Arguments.of("IndiaRatings", RatingAgencyGroup.OTHER));
+  }
+
+  @ParameterizedTest(name = "{0} -> {1}")
+  @MethodSource("namesWithOtherSeparators")
+  void readsWhitespaceRunsHyphensAndUnderscoresAsOneSpace(
+      String agencyName, RatingAgencyGroup group) {
+    assertThat(RatingAgencyGroup.forAgencyName(agencyName)).isEqualTo(group);
+  }
+
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"   "})
+  @ValueSource(strings = {"   ", "\u00A0", "-_ -"})
   void groupsMissingOrBlankNamesAsOther(@Nullable String agencyName) {
     assertThat(RatingAgencyGroup.forAgencyName(agencyName)).isEqualTo(RatingAgencyGroup.OTHER);
   }

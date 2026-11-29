@@ -1,9 +1,11 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -55,10 +57,25 @@ public enum Notch {
   private static final Pattern BRACKETED_SEGMENT =
       Pattern.compile("\\([^()\\[\\]]*\\)|\\[[^()\\[\\]]*\\]");
 
+  /** Dashes and minus signs read as {@code -}: U+2010 to U+2015, U+2212, U+FE63 and U+FF0D. */
+  private static final Pattern MINUS_VARIANT =
+      Pattern.compile("[\\u2010-\\u2015\\u2212\\uFE63\\uFF0D]");
+
+  /** Plus signs read as {@code +}: U+FE62 and U+FF0B. */
+  private static final Pattern PLUS_VARIANT = Pattern.compile("[\\uFE62\\uFF0B]");
+
+  /** Whitespace and punctuation, ignored when checking for a not-rated text. */
+  private static final Pattern WHITESPACE_OR_PUNCTUATION =
+      Pattern.compile("[\\p{IsWhite_Space}\\p{P}]+");
+
+  /** What remains of a text that says it is not rated, once whitespace and punctuation are gone. */
+  private static final Set<String> NOT_RATED = Set.of("NA", "NR", "NOTRATED");
+
   /**
-   * A run of characters that bound a token: anything but a letter, digit, {@code +} or {@code -}.
+   * A run of characters that bound a token: anything but a letter, combining mark, digit, {@code +}
+   * or {@code -}.
    */
-  private static final Pattern TOKEN_BOUNDARY = Pattern.compile("[^\\p{L}\\p{Nd}+-]+");
+  private static final Pattern TOKEN_BOUNDARY = Pattern.compile("[^\\p{L}\\p{M}\\p{Nd}+-]+");
 
   private static final Map<String, Notch> BY_LABEL =
       Arrays.stream(values())
@@ -77,11 +94,13 @@ public enum Notch {
   /**
    * Reads the notch of a rating's text.
    *
-   * <p>The text is uppercased. Text containing {@code WITHDRAWN} or {@code SUSPENDED} has no notch.
-   * Otherwise every {@code (…)} and {@code […]} segment is removed, and the notch is the first
-   * whole token equal to a notch label, a token being bounded by the start, the end, or a character
-   * other than a letter, digit, {@code +} or {@code -}. Short-term scales such as {@code A1+} have
-   * none.
+   * <p>The text is NFC-normalised and uppercased. Text containing {@code WITHDRAWN} or {@code
+   * SUSPENDED} has no notch. Otherwise every {@code (…)} and {@code […]} segment is replaced by a
+   * space, and dash and plus variants are read as {@code -} and {@code +}. What remains has no
+   * notch when, ignoring whitespace and punctuation, it is {@code NA}, {@code NR} or {@code NOT
+   * RATED}. Otherwise the notch is the first whole token equal to a notch label, a token being
+   * bounded by the start, the end, or a character other than a letter, combining mark, digit,
+   * {@code +} or {@code -}. Short-term scales such as {@code A1+} have none.
    *
    * @param text the rating as stored, possibly {@code null} or blank
    * @return the notch, or empty when the text has none
@@ -90,12 +109,16 @@ public enum Notch {
     if (text == null) {
       return Optional.empty();
     }
-    String uppercased = text.toUpperCase(Locale.ROOT);
+    String uppercased = Normalizer.normalize(text, Normalizer.Form.NFC).toUpperCase(Locale.ROOT);
     if (uppercased.contains("WITHDRAWN") || uppercased.contains("SUSPENDED")) {
       return Optional.empty();
     }
+    String remaining = withPlainSigns(withoutBracketedSegments(uppercased));
+    if (NOT_RATED.contains(WHITESPACE_OR_PUNCTUATION.matcher(remaining).replaceAll(""))) {
+      return Optional.empty();
+    }
     return TOKEN_BOUNDARY
-        .splitAsStream(withoutBracketedSegments(uppercased))
+        .splitAsStream(remaining)
         .map(BY_LABEL::get)
         .filter(notch -> notch != null)
         .findFirst();
@@ -106,9 +129,13 @@ public enum Notch {
     String current = text;
     do {
       previous = current;
-      current = BRACKETED_SEGMENT.matcher(previous).replaceAll("");
+      current = BRACKETED_SEGMENT.matcher(previous).replaceAll(" ");
     } while (!current.equals(previous));
     return current;
+  }
+
+  private static String withPlainSigns(String text) {
+    return PLUS_VARIANT.matcher(MINUS_VARIANT.matcher(text).replaceAll("-")).replaceAll("+");
   }
 
   /** Returns the notch as written in ratings and responses, such as {@code AA+}. */
