@@ -3,7 +3,7 @@ package com.bondplatform.dataprocessing.shared.adapter.database;
 import java.util.List;
 
 /**
- * The first step of the migration function's repair mode (LLD section 22.1): drops each index of
+ * The index step of the migration function's repair mode (LLD section 22.1): drops each index of
  * migrations V12 to V14 that a failed concurrent build left {@code INVALID}, so the next {@code
  * migrate} builds it again. A valid index, and any index outside those three, is never dropped.
  */

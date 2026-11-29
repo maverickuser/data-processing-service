@@ -4,8 +4,8 @@ import java.util.List;
 
 /**
  * The indexes of the {@code securities_data} and {@code data_processing} schemas as the database
- * catalog records them. The migration function reads it after {@code migrate} and changes it only
- * in repair mode (LLD section 22.1).
+ * catalog records them. The migration function reads it before and after {@code migrate} and
+ * changes it only in repair mode (LLD section 22.1).
  */
 public interface IndexCatalog {
 

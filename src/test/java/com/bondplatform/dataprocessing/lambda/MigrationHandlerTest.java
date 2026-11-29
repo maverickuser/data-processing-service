@@ -90,7 +90,7 @@ class MigrationHandlerTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageStartingWith(
             "Migration left an invalid index: " + V12_INDEX + ", data_processing.some_other_index")
-        .hasMessageContaining("repair_screener_indexes");
+        .hasMessageContaining("If no build of it is still running (LLD section 22.1)");
     assertThat(catalog.dropped).isEmpty();
     verify(flyway, never()).repair();
   }
@@ -105,7 +105,9 @@ class MigrationHandlerTest {
             () -> handler.handleRequest(Map.of("repair", false), new FixedLambdaContext()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageStartingWith("Invalid index before migration, nothing migrated: " + V12_INDEX)
-        .hasMessageContaining("repair_screener_indexes");
+        .hasMessageEndingWith(
+            ". If no build of it is still running (LLD section 22.1), rerun the deploy workflow"
+                + " with repair_screener_indexes set");
     verify(flyway, never()).migrate();
     verify(flyway, never()).repair();
     assertThat(catalog.dropped).isEmpty();

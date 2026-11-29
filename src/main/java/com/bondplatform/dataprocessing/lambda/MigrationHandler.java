@@ -111,7 +111,8 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
       throw new IllegalStateException(
           problem
               + String.join(", ", invalid)
-              + ". Rerun the deploy workflow with repair_screener_indexes set (LLD section 22.1)");
+              + ". If no build of it is still running (LLD section 22.1), rerun the deploy"
+              + " workflow with repair_screener_indexes set");
     }
   }
 
