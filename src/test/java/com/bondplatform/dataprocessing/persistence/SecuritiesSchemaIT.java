@@ -14,8 +14,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * Test cases I-DB-01 (securities part), I-DB-02, I-DB-03, and I-DB-04. The expected shapes below
- * are the LLD section 22.1 definitions written out; a migration that drifts from them fails here.
+ * Test cases I-DB-01 (securities part), I-DB-02, I-DB-03, and I-DB-04, and the indexes of
+ * migrations V12 to V14 (I-DB-05 builds them). The expected shapes below are the LLD section 22.1
+ * definitions written out; a migration that drifts from them fails here.
  */
 class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
@@ -111,6 +112,11 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "updated_at timestamp with time zone NOT NULL");
     assertThat(schema.indexes(SCHEMA, "security_daily_market_summaries"))
         .containsExactly(
+            "CREATE INDEX security_daily_market_summaries_bse_by_isin"
+                + " ON securities_data.security_daily_market_summaries"
+                + " USING btree (isin, trade_date DESC)"
+                + " INCLUDE (close_price, face_value, traded_volume, security_code)"
+                + " WHERE (exchange_name = 'BSE'::text)",
             "CREATE INDEX security_daily_market_summaries_by_date"
                 + " ON securities_data.security_daily_market_summaries"
                 + " USING btree (trade_date, exchange_name, isin)",
@@ -166,12 +172,34 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
           """)
   void appendOnlyTableHasOneUniqueIndexTreatingEmptyValuesAsEqual(String table, String columns) {
     assertThat(schema.indexes(SCHEMA, table))
+        .filteredOn(index -> index.startsWith("CREATE UNIQUE INDEX"))
         .containsExactly(
             "CREATE UNIQUE INDEX %s_distinct_entry ON securities_data.%s USING btree (%s)"
                     .formatted(table, table, columns)
                 + " NULLS NOT DISTINCT",
             "CREATE UNIQUE INDEX %s_pkey ON securities_data.%s USING btree (id)"
                 .formatted(table, table));
+  }
+
+  // I-DB-01: the screener's partial indexes on cash flows (V13, V14), beside the unique ones
+  @Test
+  void cashFlowsCarryTheScreenerIndexes() {
+    assertThat(schema.indexes(SCHEMA, "security_cash_flows"))
+        .filteredOn(index -> !index.startsWith("CREATE UNIQUE INDEX"))
+        .containsExactly(
+            "CREATE INDEX security_cash_flows_interest_by_due_date"
+                + " ON securities_data.security_cash_flows USING btree (isin, due_date)"
+                + " WHERE ((upper(btrim(event_type)) = 'INTEREST'::text)"
+                + " AND (due_date IS NOT NULL))",
+            "CREATE INDEX security_cash_flows_partial_redemptions"
+                + " ON securities_data.security_cash_flows USING btree (isin)"
+                + " WHERE (upper(btrim(event_type)) = 'PARTIAL REDEMPTION'::text)");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"security_listings", "security_ratings", "security_collateral_assets"})
+  void otherAppendOnlyTablesHaveOnlyTheirUniqueIndexes(String table) {
+    assertThat(schema.indexes(SCHEMA, table)).allMatch(index -> index.startsWith("CREATE UNIQUE"));
   }
 
   // I-DB-04

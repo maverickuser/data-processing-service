@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      repair_screener_indexes:
+        description: >-
+          Before migrating, drop the V12-V14 screener indexes a failed concurrent build left
+          invalid and run Flyway repair (LLD section 22.1). Use only after a deploy failed with
+          "invalid index".
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -183,6 +191,9 @@ jobs:
           terraform -chdir=infra/application apply -input=false -auto-approve -lock-timeout=10m
           terraform -chdir=infra/application output -json > "$RUNNER_TEMP/application-outputs.json"
       - name: Migrate the database and promote live aliases
+        env:
+          # Repair mode only on a manual run that asks for it; a push never sets it.
+          REPAIR_SCREENER_INDEXES: ${{ github.event_name == 'workflow_dispatch' && inputs.repair_screener_indexes == true }}
         run: bash scripts/migrate_and_promote.sh "$RUNNER_TEMP/application-outputs.json"
       - name: Activate API, queue, and schedules
         env:
