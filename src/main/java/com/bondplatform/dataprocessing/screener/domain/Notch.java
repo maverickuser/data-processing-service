@@ -62,11 +62,15 @@ public enum Notch {
   private static final Pattern MINUS_VARIANT =
       Pattern.compile("[\\u2010-\\u2013\\u2212\\uFE63\\uFF0D]");
 
-  /** A split {@code N/A} or {@code N.A.} standing as a whole token, which reads as {@code NA}. */
+  /**
+   * A split {@code N/A} or {@code N.A.} standing as a whole token, which reads as {@code NA}. A
+   * following {@code +} or {@code -} does not stop the match, so {@code N/A+} reads as {@code NA+},
+   * a token that is no notch.
+   */
   private static final Pattern SPLIT_NOT_APPLICABLE =
       Pattern.compile(
           "(?<![\\p{L}\\p{M}\\p{Nd}+-])N\\p{IsWhite_Space}*[./]\\p{IsWhite_Space}*A\\.?"
-              + "(?![\\p{L}\\p{M}\\p{Nd}+-])");
+              + "(?![\\p{L}\\p{M}\\p{Nd}])");
 
   /** Plus signs read as {@code +}: U+FE62 and U+FF0B. */
   private static final Pattern PLUS_VARIANT = Pattern.compile("[\\uFE62\\uFF0B]");
@@ -137,8 +141,8 @@ public enum Notch {
 
   /**
    * Replaces each closed {@code (…)} or {@code […]} segment, nested ones included, by one space in
-   * a single pass. An unclosed bracket stays, and so does a closing bracket that matches no open
-   * one; no segment spans such a closing bracket.
+   * a single pass. An unclosed bracket stays. A closing bracket that does not match the innermost
+   * open bracket, or has none, stays and clears all open brackets, so no segment spans it.
    */
   private static String withoutBracketedSegments(String text) {
     StringBuilder kept = new StringBuilder(text.length());

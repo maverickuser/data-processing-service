@@ -35,6 +35,7 @@ class ScreenerRowBuilderTest {
   private static final LocalDate LATE = LocalDate.parse("2025-06-01");
   private static final Instant RECORDED = Instant.parse("2026-01-05T10:00:00Z");
   private static final Instant RECORDED_LATER = Instant.parse("2026-02-05T10:00:00Z");
+  private static final LocalDate AS_OF = LocalDate.parse("2026-11-28");
 
   private final ScreenerRowBuilder builder = new ScreenerRowBuilder();
 
@@ -156,9 +157,10 @@ class ScreenerRowBuilderTest {
             RatingGrade.AA,
             Set.of(RatingAgencyGroup.ICRA),
             false),
-        // An agency's earlier D is not its current rating, so the load never passes it here.
+        // The load passes only each agency's current rating (I-SCR-06 shows an earlier D is not
+        // loaded), so this case documents the builder's input contract rather than a rule.
         row(
-            "only the current rating counts, not an earlier D",
+            "input contract: only current ratings are passed, so an earlier D never arrives",
             List.of(rating(ICRA, "ICRA BBB-")),
             ICRA,
             "BBB-",
@@ -191,7 +193,7 @@ class ScreenerRowBuilderTest {
       RatingGrade grade,
       Set<RatingAgencyGroup> ratedBy,
       boolean defaultOnRecord) {
-    ScreenerBond bond = builder.build(security(), currentRatings);
+    ScreenerBond bond = builder.build(security(), currentRatings, AS_OF);
 
     Optional<ScreenerRating> lead = Optional.ofNullable(bond.rating());
     assertThat(lead.map(ScreenerRating::agencyName)).isEqualTo(Optional.ofNullable(leadAgencyName));
@@ -216,7 +218,7 @@ class ScreenerRowBuilderTest {
             rating(ICRA, "WITHDRAWN"),
             rating(CRISIL, "CRISIL AAA"));
 
-    ScreenerBond bond = builder.build(security(), currentRatings);
+    ScreenerBond bond = builder.build(security(), currentRatings, AS_OF);
 
     assertThat(bond.ratings())
         .extracting(ScreenerRating::agencyName)
@@ -239,7 +241,7 @@ class ScreenerRowBuilderTest {
   void carriesTheSecurityLatestTradeAndVolumesAsLoaded() {
     ScreenerSecurityRow security = security();
 
-    ScreenerBond bond = builder.build(security, List.of(rating(CRISIL, "CRISIL AAA")));
+    ScreenerBond bond = builder.build(security, List.of(rating(CRISIL, "CRISIL AAA")), AS_OF);
 
     assertThat(bond.isin()).isEqualTo(security.isin());
     assertThat(bond.issuerName()).isEqualTo("ADITYA BIRLA HOUSING FINANCE LIMITED");
@@ -254,14 +256,35 @@ class ScreenerRowBuilderTest {
   void keepsNullLatestTradeFieldsAndUnknownScalars() {
     LastTrade emptyTrade = new LastTrade(LocalDate.parse("2026-11-27"), null, null, null);
     ScreenerSecurityRow security =
-        new ScreenerSecurityRow(Isin.of("INE000A01010"), null, null, emptyTrade, volumes());
+        new ScreenerSecurityRow(
+            Isin.of("INE000A01010"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            emptyTrade,
+            volumes(),
+            InterestSchedule.NONE,
+            false);
 
-    ScreenerBond bond = builder.build(security, List.of());
+    ScreenerBond bond = builder.build(security, List.of(), AS_OF);
 
     assertThat(bond.issuerName()).isNull();
     assertThat(bond.bseScripCode()).isNull();
     assertThat(bond.lastTrade()).isEqualTo(emptyTrade);
     assertThat(bond.ratings()).isEmpty();
+    assertThat(bond.couponRate()).isNull();
+    assertThat(bond.incomePerLakhFaceValuePerYear()).isNull();
+    assertThat(bond.interestFrequency()).isEqualTo(InterestFrequency.OTHER);
+    assertThat(bond.structure()).isEqualTo(Structure.NOT_KNOWN);
+    assertThat(bond.redemptionDate()).isNull();
+    assertThat(bond.matured()).isFalse();
+    assertThat(bond.backing()).isEqualTo(Backing.NOT_KNOWN);
+    assertThat(bond.repaymentPriority()).isEqualTo(RepaymentPriority.NOT_KNOWN);
+    assertThat(bond.issuerType()).isEqualTo(IssuerType.NOT_KNOWN);
   }
 
   private static Arguments row(
@@ -288,17 +311,33 @@ class ScreenerRowBuilderTest {
     return new CurrentRatingRow(agencyName, text, ratingDate, "Stable", firstRecordedAt);
   }
 
-  private static ScreenerSecurityRow security() {
+  /** Returns the yearly-paying security of the LLD 20.7 response example. */
+  static ScreenerSecurityRow security() {
     return new ScreenerSecurityRow(
         Isin.of("INE831R08076"),
         "ADITYA BIRLA HOUSING FINANCE LIMITED",
         "976009",
+        new BigDecimal("8.94"),
+        LocalDate.parse("2029-06-08"),
+        "Non PSU",
+        "Unsecured",
+        "Subordinate Tier 1",
         new LastTrade(
             LocalDate.parse("2026-11-27"),
             new BigDecimal("114200.00"),
             new BigDecimal("100000.00"),
             BigInteger.valueOf(14)),
-        volumes());
+        volumes(),
+        new InterestSchedule(
+            2,
+            dates("2026-06-08", "2027-06-08", "2028-06-08", "2029-06-08"),
+            dates("2025-06-09", "2026-06-08", "2027-06-08", "2028-06-08", "2029-06-08")),
+        false);
+  }
+
+  /** Returns ISO dates as a list, in the order given. */
+  static List<LocalDate> dates(String... isoDates) {
+    return Stream.of(isoDates).map(LocalDate::parse).toList();
   }
 
   /** Returns sums that grow by one with each longer period: 1 for 1D, 3 for 1M, 14 for 12M. */

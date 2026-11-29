@@ -1,0 +1,100 @@
+package com.bondplatform.dataprocessing.screener.domain;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A row's interest dates as loaded for the screener copy (LLD section 20.9, third load statement):
+ * the distinct {@code due_date}s of its cash flows of either source category whose {@code
+ * event_type}, trimmed and uppercased, is {@code INTEREST}. The load reads only what the interest
+ * frequency rule of LLD section 20.6 needs.
+ *
+ * @param distinctDateCount the number of distinct interest dates in the whole schedule, capped at 2
+ * @param datesFromAsOf up to 5 dates in ascending order: the latest one on or before the as-of
+ *     date, if any, and the dates after it
+ * @param lastDates the last up to 5 dates of the schedule, in ascending order
+ */
+public record InterestSchedule(
+    int distinctDateCount, List<LocalDate> datesFromAsOf, List<LocalDate> lastDates) {
+
+  /** The most dates either list holds. */
+  public static final int MAX_DATES = 5;
+
+  /** The cap on {@link #distinctDateCount()}. */
+  public static final int MAX_COUNTED_DATES = 2;
+
+  /** A schedule without interest dates. */
+  public static final InterestSchedule NONE = new InterestSchedule(0, List.of(), List.of());
+
+  /**
+   * Keeps unmodifiable copies of the dates.
+   *
+   * @throws IllegalArgumentException if a list holds more than 5 dates or is not strictly
+   *     ascending, if the count is not the size of {@code lastDates} capped at 2, or if exactly one
+   *     list is empty
+   */
+  public InterestSchedule {
+    datesFromAsOf = checkedDates(datesFromAsOf);
+    lastDates = checkedDates(lastDates);
+    if (distinctDateCount != Math.min(lastDates.size(), MAX_COUNTED_DATES)) {
+      throw new IllegalArgumentException("The interest date count must match the last dates");
+    }
+    if (datesFromAsOf.isEmpty() != lastDates.isEmpty()) {
+      throw new IllegalArgumentException("Both interest date lists must be empty or neither");
+    }
+  }
+
+  /**
+   * Returns the interest frequency by the rule of LLD section 20.6.
+   *
+   * <p>It is {@link InterestFrequency#AT_MATURITY} when the schedule has exactly one date and it is
+   * the redemption date. Otherwise the dates are {@code lastDates} for a row that is {@linkplain
+   * Maturity#isMatured matured} at the as-of date and {@code datesFromAsOf} for any other; with
+   * fewer than 2 of them it is {@link InterestFrequency#OTHER}. Otherwise it is the periodic
+   * frequency whose window holds strictly more than half of the gaps between consecutive dates, or
+   * {@link InterestFrequency#OTHER} when none does.
+   *
+   * @param redemptionDate the row's redemption date, or {@code null} when not known
+   * @param asOfDate the copy's as-of date, the date {@code datesFromAsOf} was loaded for
+   * @return the frequency; never {@code null}
+   */
+  public InterestFrequency frequency(@Nullable LocalDate redemptionDate, LocalDate asOfDate) {
+    if (distinctDateCount == 1 && lastDates.getFirst().equals(redemptionDate)) {
+      return InterestFrequency.AT_MATURITY;
+    }
+    List<LocalDate> dates =
+        Maturity.isMatured(redemptionDate, asOfDate) ? lastDates : datesFromAsOf;
+    if (dates.size() < 2) {
+      return InterestFrequency.OTHER;
+    }
+    Map<InterestFrequency, Integer> gapsByClass = new EnumMap<>(InterestFrequency.class);
+    for (int index = 1; index < dates.size(); index++) {
+      long gapDays = ChronoUnit.DAYS.between(dates.get(index - 1), dates.get(index));
+      InterestFrequency.forGap(gapDays)
+          .ifPresent(frequency -> gapsByClass.merge(frequency, 1, Integer::sum));
+    }
+    int gapCount = dates.size() - 1;
+    return gapsByClass.entrySet().stream()
+        .filter(entry -> 2 * entry.getValue() > gapCount)
+        .map(Map.Entry::getKey)
+        .findFirst()
+        .orElse(InterestFrequency.OTHER);
+  }
+
+  private static List<LocalDate> checkedDates(List<LocalDate> dates) {
+    List<LocalDate> copy = List.copyOf(dates);
+    if (copy.size() > MAX_DATES) {
+      throw new IllegalArgumentException("At most 5 interest dates may be loaded per list");
+    }
+    for (int index = 1; index < copy.size(); index++) {
+      if (!copy.get(index - 1).isBefore(copy.get(index))) {
+        throw new IllegalArgumentException("Interest dates must be distinct and ascending");
+      }
+    }
+    return copy;
+  }
+}

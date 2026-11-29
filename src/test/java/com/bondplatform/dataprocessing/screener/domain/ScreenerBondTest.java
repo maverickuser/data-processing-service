@@ -64,8 +64,17 @@ class ScreenerBondTest {
         lead,
         ratings,
         ratedBy,
+        null,
+        null,
+        InterestFrequency.OTHER,
+        Structure.NOT_KNOWN,
+        null,
+        false,
         TRADE,
         ScreenerRowBuilderTest.volumes(),
+        Backing.NOT_KNOWN,
+        RepaymentPriority.NOT_KNOWN,
+        IssuerType.NOT_KNOWN,
         false);
   }
 }
