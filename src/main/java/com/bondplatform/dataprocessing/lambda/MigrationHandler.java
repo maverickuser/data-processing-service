@@ -6,6 +6,7 @@ import com.bondplatform.dataprocessing.DataProcessingApplication;
 import com.bondplatform.dataprocessing.shared.adapter.database.IndexCatalog;
 import com.bondplatform.dataprocessing.shared.adapter.database.JdbcIndexCatalog;
 import com.bondplatform.dataprocessing.shared.adapter.database.MasterSecret;
+import com.bondplatform.dataprocessing.shared.adapter.database.RepairableHistory;
 import com.bondplatform.dataprocessing.shared.adapter.database.ScreenerIndexRepair;
 import java.util.List;
 import java.util.Map;
@@ -13,7 +14,6 @@ import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.Configuration;
 import org.flywaydb.core.api.output.MigrateResult;
@@ -35,10 +35,13 @@ import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
  *
  * <ul>
  *   <li>An event without {@code "repair": true}, such as {@code {}}, applies the pending Flyway
- *       migrations, then fails the invocation, naming the index, if any index of the service's two
- *       schemas is {@code INVALID}. A failed concurrent build leaves such an index behind.
- *   <li>{@code {"repair": true}} only repairs: it drops the invalid V12 to V14 indexes concurrently
- *       and runs Flyway {@code repair}. The workflow's {@code migrate} that follows rebuilds them.
+ *       migrations. It fails the invocation, naming the index, if any index of the service's two
+ *       schemas is {@code INVALID}, before migrating (nothing is then migrated) and after. A failed
+ *       concurrent build leaves such an index behind.
+ *   <li>{@code {"repair": true}} only repairs, and only when the schema history needs nothing but
+ *       the removal of failed V12 to V14 entries: it drops the invalid V12 to V14 indexes
+ *       concurrently and runs Flyway {@code repair}. The workflow's {@code migrate} that follows
+ *       rebuilds them.
  * </ul>
  *
  * <p>Any failure propagates, so the invocation fails and the deployment stops before the live
@@ -73,7 +76,8 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
    * Migrates, or repairs when the event holds {@code "repair": true}.
    *
    * @throws IllegalArgumentException if the event's {@code repair} field is not a boolean
-   * @throws IllegalStateException if an index is invalid after the migration
+   * @throws IllegalStateException if an index is invalid before or after the migration, or the
+   *     schema history needs more repair than removing failed V12 to V14 entries
    */
   @Override
   public String handleRequest(Map<String, Object> event, Context context) {
@@ -84,6 +88,10 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
   }
 
   private static String migrate(Flyway flyway, IndexCatalog catalog) {
+    // Checked first too: an index left invalid before Flyway recorded its script would otherwise be
+    // skipped by IF NOT EXISTS and its script recorded as applied, so repair could never rebuild
+    // it.
+    requireNoInvalidIndex(catalog, "Invalid index before migration, nothing migrated: ");
     MigrateResult result = flyway.migrate();
     String version =
         Objects.requireNonNullElse(
@@ -92,30 +100,39 @@ public class MigrationHandler implements RequestHandler<Map<String, Object>, Str
         "Migrations applied, migrationsExecuted={}, schemaVersion={}",
         result.migrationsExecuted,
         version);
-    List<String> invalid = catalog.invalidIndexes();
-    if (!invalid.isEmpty()) {
-      LOG.error("Invalid indexes after migration, indexes={}", invalid);
-      throw new IllegalStateException(
-          "Migration left an invalid index: "
-              + String.join(", ", invalid)
-              + ". Rerun the deploy workflow with repair_screener_indexes set (LLD section 22.1)");
-    }
+    requireNoInvalidIndex(catalog, "Migration left an invalid index: ");
     return "applied migrations=" + result.migrationsExecuted + " schemaVersion=" + version;
   }
 
+  private static void requireNoInvalidIndex(IndexCatalog catalog, String problem) {
+    List<String> invalid = catalog.invalidIndexes();
+    if (!invalid.isEmpty()) {
+      LOG.error("Invalid indexes, indexes={}", invalid);
+      throw new IllegalStateException(
+          problem
+              + String.join(", ", invalid)
+              + ". Rerun the deploy workflow with repair_screener_indexes set (LLD section 22.1)");
+    }
+  }
+
   private static String repair(Flyway flyway, IndexCatalog catalog) {
+    RepairableHistory.requireOnlyFailedScreenerMigrations(flyway.validateWithResult());
     List<String> dropped = new ScreenerIndexRepair(catalog).dropInvalidIndexes();
     RepairResult repaired = flyway.repair();
-    String removed =
-        repaired.migrationsRemoved.stream()
-            .map(migration -> migration.version)
-            .collect(Collectors.joining(","));
+    String removed = RepairableHistory.versions(repaired.migrationsRemoved);
+    String aligned = RepairableHistory.versions(repaired.migrationsAligned);
     LOG.info(
-        "Screener indexes repaired, droppedIndexes={}, removedMigrations={}", dropped, removed);
+        "Screener indexes repaired, droppedIndexes={}, removedMigrations={}, alignedMigrations={}",
+        dropped,
+        removed,
+        aligned);
+    RepairableHistory.requireOnlyScreenerChanges(repaired);
     return "repaired droppedIndexes="
         + (dropped.isEmpty() ? "none" : String.join(",", dropped))
         + " removedMigrations="
-        + (removed.isEmpty() ? "none" : removed);
+        + removed
+        + " alignedMigrations="
+        + aligned;
   }
 
   /**

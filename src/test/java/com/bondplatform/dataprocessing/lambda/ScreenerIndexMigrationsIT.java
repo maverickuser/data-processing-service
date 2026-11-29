@@ -46,6 +46,11 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
   private static final String V14_INDEX = "securities_data.security_cash_flows_partial_redemptions";
   private static final String OTHER_INDEX = "securities_data.security_listings_cancelled_build";
   private static final String ISIN = "INE831R08076";
+  private static final String LISTING_INSERT =
+      "INSERT INTO securities_data.security_listings (id, isin, exchange_name, source_request_id,"
+          + " source_file, source_location, first_recorded_at) VALUES (gen_random_uuid(), '"
+          + ISIN
+          + "', 'NSE', gen_random_uuid(), 'f.json', '$.x', now())";
 
   /** Longer than three builds of near-empty tables take, far shorter than a hang. */
   private static final Duration HARD_TIMEOUT = Duration.ofSeconds(60);
@@ -128,11 +133,12 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     migration.handleRequest(Map.of(), new FixedLambdaContext());
     insertSecurity();
 
-    leaveOtherIndexInvalid();
+    leaveInvalid(OTHER_INDEX, LISTING_INSERT, "security_listings (listing_date)");
 
     assertThatThrownBy(() -> migration.handleRequest(Map.of(), new FixedLambdaContext()))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageStartingWith("Migration left an invalid index: " + OTHER_INDEX);
+        .as("the check before migrating finds it; the one after is unit-tested")
+        .hasMessageStartingWith("Invalid index before migration, nothing migrated: " + OTHER_INDEX);
   }
 
   // I-DB-07
@@ -155,17 +161,23 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
         .as("Flyway records the failed non-transactional script as a failed entry")
         .containsExactly("12 success=false");
     assertThat(invalidIndexes()).containsExactly(V12_INDEX);
+    assertThat(masterFlyway().get().validateWithResult().getAllErrorMessages())
+        .as("Flyway itself refuses to migrate past the failed entry until it is repaired")
+        .contains("Detected failed migration to version 12");
     assertThatThrownBy(() -> migration.handleRequest(Map.of(), new FixedLambdaContext()))
-        .as("until repaired, migrate refuses to run past the failed entry and drops nothing")
-        .isInstanceOf(FlywayException.class)
-        .hasMessageContaining("failed migration to version 12");
+        .as("until repaired, the invocation stops before migrating and drops nothing")
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Invalid index before migration, nothing migrated: " + V12_INDEX);
     assertThat(invalidIndexes()).containsExactly(V12_INDEX);
-    leaveOtherIndexInvalid();
+    leaveInvalid(OTHER_INDEX, LISTING_INSERT, "security_listings (listing_date)");
 
     String repaired = migration.handleRequest(Map.of("repair", true), new FixedLambdaContext());
 
     assertThat(repaired)
-        .isEqualTo("repaired droppedIndexes=" + V12_INDEX + " removedMigrations=12");
+        .isEqualTo(
+            "repaired droppedIndexes="
+                + V12_INDEX
+                + " removedMigrations=12 alignedMigrations=none");
     assertThat(history("12")).as("repair removes the failed entry").isEmpty();
     assertThat(invalidIndexes())
         .as("an index outside V12 to V14 is never dropped")
@@ -180,6 +192,60 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     assertThat(invalidIndexes()).isEmpty();
     assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);
     assertThat(indexId(V13_INDEX)).as("IF NOT EXISTS skipped the built index").isEqualTo(v13Before);
+  }
+
+  // Review R1: an index left invalid before Flyway recorded its script (a timed-out or terminated
+  // invocation) stops the next migration before V12 is applied, so repair can rebuild it
+  @Test
+  void anIndexLeftInvalidBeforeItsScriptWasRecordedIsRebuiltAfterRepair() throws SQLException {
+    migrateTo("11");
+    insertSecurity();
+    leaveInvalid(
+        V12_INDEX,
+        summaryInsert(1),
+        "security_daily_market_summaries (isin, trade_date DESC)"
+            + " INCLUDE (close_price, face_value, traded_volume, security_code)"
+            + " WHERE exchange_name = 'BSE'");
+    assertThat(history("12")).isEmpty();
+
+    assertThatThrownBy(() -> migration.handleRequest(Map.of(), new FixedLambdaContext()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Invalid index before migration, nothing migrated: " + V12_INDEX);
+    assertThat(history("12")).as("V12 stays pending").isEmpty();
+
+    assertThat(migration.handleRequest(Map.of("repair", true), new FixedLambdaContext()))
+        .isEqualTo(
+            "repaired droppedIndexes="
+                + V12_INDEX
+                + " removedMigrations=none alignedMigrations=none");
+    assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
+        .isEqualTo("applied migrations=3 schemaVersion=14");
+    assertThat(history("12")).containsExactly("12 success=true");
+    assertThat(invalidIndexes()).isEmpty();
+    assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);
+  }
+
+  // Review R2: repair never realigns the checksum of an applied migration
+  @Test
+  void repairIsRefusedWhenAnAppliedMigrationNoLongerMatchesItsChecksum() throws SQLException {
+    migrateTo("11");
+    insertSecurity();
+    failV12Build();
+    database
+        .sql(
+            "UPDATE data_processing.flyway_schema_history SET checksum = checksum + 1"
+                + " WHERE version = '3'")
+        .update();
+    final int tampered = v3Checksum();
+
+    assertThatThrownBy(
+            () -> migration.handleRequest(Map.of("repair", true), new FixedLambdaContext()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("Repair refused")
+        .hasMessageContaining("3 CHECKSUM_MISMATCH");
+    assertThat(history("12")).as("nothing was repaired").containsExactly("12 success=false");
+    assertThat(invalidIndexes()).as("nothing was dropped").containsExactly(V12_INDEX);
+    assertThat(v3Checksum()).as("the edited entry is not realigned").isEqualTo(tampered);
   }
 
   /** The migration function's Flyway: the application's configuration, logged in as the master. */
@@ -220,28 +286,31 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     }
   }
 
-  /** Cancels a concurrent build of an index outside V12 to V14 mid-way, leaving it invalid. */
-  private void leaveOtherIndexInvalid() throws SQLException {
+  /**
+   * Cancels a concurrent build mid-way, leaving the index invalid: the build waits for another
+   * session's open write to its table until a 1-second statement timeout cancels it.
+   *
+   * @param index the schema-qualified index to leave invalid
+   * @param write the open write that the build waits for
+   * @param definition the table and columns, as in {@code CREATE INDEX ... ON}
+   */
+  private void leaveInvalid(String index, String write, String definition) throws SQLException {
     try (Connection writer = openTransaction();
         Connection builder = DriverManager.getConnection(url, username, password)) {
-      execute(
-          writer,
-          "INSERT INTO securities_data.security_listings (id, isin, exchange_name,"
-              + " source_request_id, source_file, source_location, first_recorded_at)"
-              + " VALUES (gen_random_uuid(), '"
-              + ISIN
-              + "', 'NSE', gen_random_uuid(), 'f.json', '$.x', now())");
+      execute(writer, write);
       execute(builder, "SET statement_timeout = '1s'");
       assertThatThrownBy(
               () ->
                   execute(
                       builder,
-                      "CREATE INDEX CONCURRENTLY security_listings_cancelled_build"
-                          + " ON securities_data.security_listings (listing_date)"))
+                      "CREATE INDEX CONCURRENTLY "
+                          + index.substring(index.indexOf('.') + 1)
+                          + " ON securities_data."
+                          + definition))
           .hasMessageContaining("statement timeout");
       writer.rollback();
     }
-    assertThat(invalidIndexes()).contains(OTHER_INDEX);
+    assertThat(invalidIndexes()).contains(index);
   }
 
   /** Writes a BSE summary and an interest cash flow at a time, each in its own transaction. */
@@ -323,6 +392,13 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
         .sql("SELECT ?::regclass::oid::bigint")
         .param(qualifiedName)
         .query(Long.class)
+        .single();
+  }
+
+  private int v3Checksum() {
+    return database
+        .sql("SELECT checksum FROM data_processing.flyway_schema_history WHERE version = '3'")
+        .query(Integer.class)
         .single();
   }
 

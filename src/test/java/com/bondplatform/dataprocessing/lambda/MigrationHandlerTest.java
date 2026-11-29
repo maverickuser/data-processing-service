@@ -16,10 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.CoreErrorCode;
+import org.flywaydb.core.api.ErrorDetails;
 import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.flywaydb.core.api.output.RepairOutput;
 import org.flywaydb.core.api.output.RepairResult;
+import org.flywaydb.core.api.output.ValidateOutput;
+import org.flywaydb.core.api.output.ValidateResult;
 import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -69,14 +73,18 @@ class MigrationHandlerTest {
 
     assertThatThrownBy(() -> handler.handleRequest(Map.of(), new FixedLambdaContext()))
         .isInstanceOf(FlywayException.class);
-    assertThat(catalog.reads).isZero();
+    assertThat(catalog.reads).as("only the check before migrating ran").isEqualTo(1);
   }
 
   // I-DB-06 (the check's logic; the IT leaves a real index invalid)
   @Test
   void anInvalidIndexAfterMigrationFailsTheInvocationNamingEveryInvalidIndex() {
-    when(flyway.migrate()).thenReturn(result("11", "14", 3));
-    catalog.invalid.addAll(List.of(V12_INDEX, "data_processing.some_other_index"));
+    when(flyway.migrate())
+        .thenAnswer(
+            invocation -> {
+              catalog.invalid.addAll(List.of(V12_INDEX, "data_processing.some_other_index"));
+              return result("11", "14", 3);
+            });
 
     assertThatThrownBy(() -> handler.handleRequest(Map.of(), new FixedLambdaContext()))
         .isInstanceOf(IllegalStateException.class)
@@ -87,22 +95,28 @@ class MigrationHandlerTest {
     verify(flyway, never()).repair();
   }
 
+  // Review R1: an invalid index found before migrating stops the migration, so its script stays
+  // pending and repair can rebuild it
   @Test
-  void anEventWithRepairFalseOnlyMigrates() {
-    when(flyway.migrate()).thenReturn(result("14", null, 0));
+  void anInvalidIndexBeforeMigrationFailsTheInvocationWithoutMigrating() {
     catalog.invalid.add(V12_INDEX);
 
     assertThatThrownBy(
             () -> handler.handleRequest(Map.of("repair", false), new FixedLambdaContext()))
-        .hasMessageContaining(V12_INDEX);
-    assertThat(catalog.dropped).isEmpty();
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Invalid index before migration, nothing migrated: " + V12_INDEX)
+        .hasMessageContaining("repair_screener_indexes");
+    verify(flyway, never()).migrate();
     verify(flyway, never()).repair();
+    assertThat(catalog.dropped).isEmpty();
   }
 
   // I-DB-07 (the mode's logic; the IT repairs a real failed build)
   @Test
   void repairDropsOnlyInvalidScreenerIndexesThenRepairsTheHistoryWithoutMigrating() {
     catalog.invalid.addAll(List.of("data_processing.some_other_index", V12_INDEX, V13_INDEX));
+    when(flyway.validateWithResult())
+        .thenReturn(validation(finding("12", CoreErrorCode.FAILED_VERSIONED_MIGRATION)));
     RepairResult repaired = new RepairResult("12.4.0", "data_processing");
     repaired.migrationsRemoved =
         List.of(new RepairOutput("12", "index bse summaries by isin", "V12.sql"));
@@ -110,17 +124,55 @@ class MigrationHandlerTest {
 
     assertThat(handler.handleRequest(Map.of("repair", true), new FixedLambdaContext()))
         .isEqualTo(
-            "repaired droppedIndexes=" + V12_INDEX + "," + V13_INDEX + " removedMigrations=12");
+            "repaired droppedIndexes="
+                + V12_INDEX
+                + ","
+                + V13_INDEX
+                + " removedMigrations=12 alignedMigrations=none");
     assertThat(catalog.dropped).containsExactly(V12_INDEX, V13_INDEX);
     verify(flyway, never()).migrate();
   }
 
   @Test
   void repairWithNothingToRepairSaysSo() {
+    when(flyway.validateWithResult()).thenReturn(validation());
     when(flyway.repair()).thenReturn(new RepairResult("12.4.0", "data_processing"));
 
     assertThat(handler.handleRequest(Map.of("repair", true), new FixedLambdaContext()))
-        .isEqualTo("repaired droppedIndexes=none removedMigrations=none");
+        .isEqualTo("repaired droppedIndexes=none removedMigrations=none alignedMigrations=none");
+  }
+
+  // Review R2: repair never realigns an applied migration's checksum
+  @Test
+  void repairIsRefusedBeforeTouchingAnythingWhenAnAppliedMigrationChanged() {
+    catalog.invalid.add(V12_INDEX);
+    when(flyway.validateWithResult())
+        .thenReturn(
+            validation(
+                finding("12", CoreErrorCode.FAILED_VERSIONED_MIGRATION),
+                finding("10", CoreErrorCode.CHECKSUM_MISMATCH)));
+
+    assertThatThrownBy(
+            () -> handler.handleRequest(Map.of("repair", true), new FixedLambdaContext()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("Repair refused")
+        .hasMessageContaining("10 CHECKSUM_MISMATCH");
+    assertThat(catalog.dropped).isEmpty();
+    verify(flyway, never()).repair();
+  }
+
+  // Review R2: should repair still change more than the gate allowed, the deployment stops
+  @Test
+  void repairThatAlignedAnAppliedMigrationFailsTheInvocation() {
+    when(flyway.validateWithResult()).thenReturn(validation());
+    RepairResult repaired = new RepairResult("12.4.0", "data_processing");
+    repaired.migrationsAligned = List.of(new RepairOutput("10", "remove", "V10.sql"));
+    when(flyway.repair()).thenReturn(repaired);
+
+    assertThatThrownBy(
+            () -> handler.handleRequest(Map.of("repair", true), new FixedLambdaContext()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("aligned 10");
   }
 
   @Test
@@ -228,6 +280,16 @@ class MigrationHandlerTest {
     result.targetSchemaVersion = target;
     result.migrationsExecuted = executed;
     return result;
+  }
+
+  private static ValidateResult validation(ValidateOutput... findings) {
+    return new ValidateResult(
+        "12.4.0", "data_processing", null, findings.length == 0, 14, List.of(findings), List.of());
+  }
+
+  private static ValidateOutput finding(String version, CoreErrorCode code) {
+    return new ValidateOutput(
+        version, "migration", "V" + version + ".sql", new ErrorDetails(code, ""));
   }
 
   /** Holds a fixed list of invalid indexes and records what is dropped. */
