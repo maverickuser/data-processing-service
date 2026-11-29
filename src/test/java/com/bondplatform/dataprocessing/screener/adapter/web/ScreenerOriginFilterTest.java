@@ -7,6 +7,7 @@ import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
@@ -53,6 +54,32 @@ class ScreenerOriginFilterTest {
   @ValueSource(strings = {"", "wrong", CURRENT + " ", "x" + NEXT})
   void emptyOrWrongHeaderIsForbiddenAndGoesNoFurther(String header) throws Exception {
     assertRefused(request(BONDS, header));
+  }
+
+  @Test
+  void headerSentTwiceIsForbiddenEvenWhenOneValueIsAccepted() throws Exception {
+    MockHttpServletRequest request = request(BONDS, CURRENT);
+    request.addHeader(ScreenerOriginFilter.HEADER, "anything");
+
+    assertRefused(request);
+    MockHttpServletRequest twiceAccepted = request(BONDS, CURRENT);
+    twiceAccepted.addHeader(ScreenerOriginFilter.HEADER, CURRENT);
+    assertRefused(twiceAccepted);
+  }
+
+  @Test
+  void acceptedValueFollowedByCommaIsForbidden() throws Exception {
+    assertRefused(request(BONDS, CURRENT + ",x"));
+  }
+
+  @Test
+  void onlySingleHeaderValueIsCompared() {
+    assertThat(ScreenerOriginFilter.onlyValue(null)).isNull();
+    assertThat(ScreenerOriginFilter.onlyValue(Collections.emptyEnumeration())).isNull();
+    assertThat(ScreenerOriginFilter.onlyValue(Collections.enumeration(List.of(CURRENT))))
+        .isEqualTo(CURRENT);
+    assertThat(ScreenerOriginFilter.onlyValue(Collections.enumeration(List.of(CURRENT, "x"))))
+        .isNull();
   }
 
   @Test

@@ -79,6 +79,12 @@ class HttpErrorResponsesIT {
             403,
             "FORBIDDEN"),
         error(
+            "screener route with an accepted origin value followed by a comma",
+            HttpApiEvent.get("/v1/screener/bonds")
+                .header(ORIGIN_HEADER, TEST_ORIGIN_SECRET + ",anything"),
+            403,
+            "FORBIDDEN"),
+        error(
             "screener route with a malformed character set and no origin header",
             HttpApiEvent.post("/v1/screener/bonds")
                 .body("application/json; charset=\"x y\"", "{\"value\": 1}"),
@@ -106,6 +112,16 @@ class HttpErrorResponsesIT {
 
     assertThat(response.get("statusCode").asInt()).isEqualTo(404);
     assertThat(response.get("body").asString()).doesNotContain(TEST_ORIGIN_SECRET);
+  }
+
+  @Test
+  void lowerCaseHeaderNameAsApiGatewaySendsItIsAccepted() throws IOException {
+    JsonNode response =
+        send(
+            HttpApiEvent.get("/v1/screener/bonds")
+                .header("x-screener-origin-secret", TEST_ORIGIN_SECRET));
+
+    assertThat(response.get("statusCode").asInt()).isEqualTo(404);
   }
 
   @Test

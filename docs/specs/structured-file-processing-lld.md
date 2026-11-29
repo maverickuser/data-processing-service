@@ -1817,7 +1817,7 @@ Agreed (2026-11-28, decision 0011, revised at G2 review).
 
 **Origin check first.** `ScreenerOriginFilter` runs on `/v1/screener/*` before the controller: before parameter parsing, before the copy is touched, before any database work.
 
-- A missing header, or one equal to no accepted value (compared in constant time against each), gets a `403` problem with `Cache-Control: no-store` and a fixed detail. The problem type is `FORBIDDEN` (`urn:bond-platform:problem:forbidden`), and the detail is "The screener routes are served only through the bond screener site." The comparison is exact, case included; an empty header is refused.
+- A missing header, or one equal to no accepted value (compared in constant time against each), gets a `403` problem with `Cache-Control: no-store` and a fixed detail. The problem type is `FORBIDDEN` (`urn:bond-platform:problem:forbidden`), and the detail is "The screener routes are served only through the bond screener site." The comparison is exact, case included, and with the whole header: the header must arrive as exactly one value, so a repeated header or one containing a comma (which the container splits into several values) is refused, as is an empty one. The header name is matched in any case, since API Gateway's payload 2.0 sends it in lower case.
 - The header's value is never logged.
 - Accepting up to two values allows rotation.
 - **Which paths.** The check applies to `/v1/screener` and every path below it. The raw path is matched after removing `;` parameters, decoding it as UTF-8, merging repeated slashes and ignoring case, so no spelling the router resolves to a screener route skips the check. A path that cannot be decoded is matched as it is.

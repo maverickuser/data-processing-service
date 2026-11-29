@@ -10,8 +10,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Enumeration;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -25,10 +27,10 @@ import org.springframework.web.util.UriUtils;
 
 /**
  * The origin check of the screener routes (LLD section 20.10): a request under {@code /v1/screener}
- * goes further only when its {@value #HEADER} header equals an accepted origin secret. Any other
- * request is a {@code 403} {@link ProblemType#FORBIDDEN} problem with {@code Cache-Control:
- * no-store} and a fixed detail, and nothing after this filter runs: no parsing, no use case, no
- * database work. Requests on other paths pass untouched.
+ * goes further only when its {@value #HEADER} header is sent once, as one value, and equals an
+ * accepted origin secret. Any other request is a {@code 403} {@link ProblemType#FORBIDDEN} problem
+ * with {@code Cache-Control: no-store} and a fixed detail, and nothing after this filter runs: no
+ * parsing, no use case, no database work. Requests on other paths pass untouched.
  *
  * <p>The path is matched after decoding, removing {@code ;} parameters and merging repeated
  * slashes, ignoring case, so no spelling that the router would resolve to a screener route slips
@@ -78,7 +80,7 @@ public class ScreenerOriginFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    if (secrets.accepts(request.getHeader(HEADER))) {
+    if (secrets.accepts(onlyValue(request.getHeaders(HEADER)))) {
       chain.doFilter(request, response);
       return;
     }
@@ -89,6 +91,19 @@ public class ScreenerOriginFilter extends OncePerRequestFilter {
         response,
         null,
         new ApiProblemException(ProblemType.FORBIDDEN, FORBIDDEN_DETAIL));
+  }
+
+  /**
+   * Returns the header's value when it was sent exactly once, otherwise {@code null}. The container
+   * splits a header at commas, so {@code <secret>,anything} arrives as two values and is refused
+   * here, as is a repeated header: the comparison is with the whole header.
+   */
+  static @Nullable String onlyValue(@Nullable Enumeration<String> values) {
+    if (values == null || !values.hasMoreElements()) {
+      return null;
+    }
+    String first = values.nextElement();
+    return values.hasMoreElements() ? null : first;
   }
 
   /**
