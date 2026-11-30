@@ -13,7 +13,8 @@ public interface ScreenerSource {
    *
    * @param asOfDate the copy's as-of date, from which each security's interest dates are chosen
    * @return the raw values of the copy
-   * @throws org.springframework.dao.DataAccessException when a statement fails or times out
+   * @throws org.springframework.dao.DataAccessException when a statement fails or times out, or a
+   *     row cannot be read into its values; every failure of the load is of this type
    */
   ScreenerLoad load(LocalDate asOfDate);
 }

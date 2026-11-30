@@ -4,7 +4,6 @@ import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -44,11 +43,6 @@ public record ScreenerLoad(
         != securities.size()) {
       throw new IllegalArgumentException("A load holds each security once");
     }
-  }
-
-  /** Returns the anchor date, or empty when no BSE summary exists. */
-  public Optional<LocalDate> anchor() {
-    return Optional.ofNullable(anchorDate);
   }
 
   /** Returns a security's current ratings, one per agency, or an empty list when it has none. */

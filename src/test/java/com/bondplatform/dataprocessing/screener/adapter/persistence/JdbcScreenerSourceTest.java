@@ -35,6 +35,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
@@ -184,7 +185,7 @@ class JdbcScreenerSourceTest {
 
     ScreenerLoad load = source.load(AS_OF);
 
-    assertThat(load.anchor()).contains(ANCHOR);
+    assertThat(load.anchorDate()).isEqualTo(ANCHOR);
     ScreenerSecurityRow row = load.securities().getFirst();
     assertThat(row.isin()).isEqualTo(Isin.of(ISIN));
     assertThat(row.issuerName()).isEqualTo("ABHFL");
@@ -248,8 +249,53 @@ class JdbcScreenerSourceTest {
     stubFullLoad();
     when(universeRow.getBigDecimal("volume_1d")).thenReturn(new BigDecimal("1.5"));
 
-    assertThatThrownBy(() -> source.load(AS_OF)).isInstanceOf(ArithmeticException.class);
+    assertMappingFailure(ArithmeticException.class);
+  }
+
+  @Test
+  void interestDatesTheScheduleRefusesFailAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    ResultSet duplicated = cashFlowRow();
+    when(duplicated.getInt("interest_date_count")).thenReturn(1);
+    doAnswer(
+            invocation -> {
+              invocation.<RowCallbackHandler>getArgument(2).processRow(duplicated);
+              return null;
+            })
+        .when(jdbc)
+        .query(
+            eq(ScreenerSql.CASH_FLOWS),
+            any(SqlParameterSource.class),
+            any(RowCallbackHandler.class));
+
+    assertMappingFailure(IllegalArgumentException.class);
+  }
+
+  @Test
+  void blankIsinFailsAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    when(universeRow.getString("isin")).thenReturn(" ");
+
+    assertMappingFailure(IllegalArgumentException.class);
+  }
+
+  @Test
+  void missingLatestTradeDateFailsAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    when(universeRow.getObject("trade_date", LocalDate.class)).thenReturn(null);
+
+    assertMappingFailure(NullPointerException.class);
+  }
+
+  /** The load fails as a retrieval failure naming no value, keeping the cause, rolled back. */
+  private void assertMappingFailure(Class<? extends RuntimeException> cause) {
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage("A screener load row could not be read")
+        .cause()
+        .isInstanceOf(cause);
     verify(transactions).rollback(status);
+    verify(transactions, never()).commit(any());
   }
 
   private void stubFullLoad() throws SQLException {

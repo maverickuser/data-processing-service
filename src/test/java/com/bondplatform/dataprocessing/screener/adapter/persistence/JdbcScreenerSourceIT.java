@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -53,6 +54,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Test cases I-SCR-06, I-SCR-08 and I-SCR-13 (LLD sections 20.6 and 20.9), and AC-2: the screener
@@ -128,7 +130,7 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
 
     ScreenerLoad load = source.load(AS_OF);
 
-    assertThat(load.anchor()).contains(anchor);
+    assertThat(load.anchorDate()).isEqualTo(anchor);
     assertThat(load.securities())
         .as("B's only summary is at the universe's exclusive start")
         .extracting(row -> row.isin().value())
@@ -202,9 +204,11 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
       cashFlow(B, "SCHEDULE", "INTEREST", due, "20");
     }
     cashFlow(B, "INTEREST", " interest ", "2024-09-30", "20");
+    cashFlow(B, "INTEREST", "INTEREST", "2025-12-31", "21");
     cashFlow(B, "SCHEDULE", " Partial Redemption ", "2025-06-30", "500");
     // C: one interest date, at redemption, after the as-of date.
     cashFlow(C, "INTEREST", "Interest", "2027-06-01", "80");
+    cashFlow(C, "SCHEDULE", "Interest", "2027-06-01", "81");
     jdbc.sql(
             "UPDATE securities_data.securities SET redemption_date = DATE '2025-12-31'"
                 + " WHERE isin = :isin")
@@ -264,6 +268,23 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
     rating(A, "CURRENT", "CARE", "BBB", "2025-01-01", "2026-01-01T00:00:00Z");
     rating(A, "CURRENT", "CARE", "BBB+", "2025-01-01", "2026-04-01T00:00:00Z");
     rating(A, "CURRENT", null, "BB", null, "2026-01-01T00:00:00Z");
+    // Equal on rating date and recording time: the lower id wins.
+    rating(
+        UUID.fromString("00000000-0000-0000-0000-000000000001"),
+        A,
+        "CURRENT",
+        "ACUITE",
+        "BBB",
+        "2025-03-01",
+        "2026-01-01T00:00:00Z");
+    rating(
+        UUID.fromString("ffffffff-0000-0000-0000-000000000000"),
+        A,
+        "CURRENT",
+        "ACUITE",
+        "BBB-",
+        "2025-03-01",
+        "2026-01-01T00:00:00Z");
     rating(A, "EARLIER", "INDIA RATINGS", "D", "2026-05-01", "2026-05-01T00:00:00Z");
 
     ScreenerLoad load = source.load(AS_OF);
@@ -284,14 +305,15 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
                 .toList());
     assertThat(load.currentRatingsOf(Isin.of(A)))
         .extracting(CurrentRatingRow::rating)
-        .containsExactlyInAnyOrder("AA+", "A+", "BBB+", "BB")
+        .containsExactlyInAnyOrder("AA+", "A+", "BBB+", "BB", "BBB")
         .doesNotContain("D");
     assertThat(load.currentRatingsOf(Isin.of(B))).isEmpty();
     assertThat(load.currentRatings()).containsOnlyKeys(Isin.of(A));
   }
 
   /**
-   * I-SCR-06: a summary committed while the load runs is seen by none of its statements, and the
+   * I-SCR-06: a summary committed inside the universe window while the load runs is seen by none of
+   * its statements, so the security it adds has no row, rating or cash flow in this load; and the
    * transaction is read-only, repeatable-read, with its local limits.
    */
   @Test
@@ -322,7 +344,7 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
                           + " trade_date, exchange_name, traded_volume, source_request_id,"
                           + " source_file, source_location, created_at, updated_at) VALUES ('"
                           + B
-                          + "', DATE '2026-06-13', 'BSE', 9, gen_random_uuid(), 'f.csv', '1',"
+                          + "', DATE '2026-06-11', 'BSE', 9, gen_random_uuid(), 'f.csv', '1',"
                           + " now(), now())")
                   .update();
               return anchor;
@@ -332,7 +354,7 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
 
     ScreenerLoad load = new JdbcScreenerSource(spied, transactionManager).load(AS_OF);
 
-    assertThat(load.anchor()).contains(LocalDate.parse("2026-06-12"));
+    assertThat(load.anchorDate()).isEqualTo(LocalDate.parse("2026-06-12"));
     assertThat(load.securities()).extracting(row -> row.isin().value()).containsExactly(A);
     assertThat(load.currentRatings()).isEmpty();
     assertThat(settings)
@@ -344,6 +366,36 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
         .as("the next load sees the committed summary")
         .extracting(row -> row.isin().value())
         .containsExactly(A, B);
+  }
+
+  /**
+   * The cash-flow statement can read interest dates on V13 and the partial-redemption flag on V14:
+   * with sequential scans disabled, its plan names both partial indexes, so their predicates match.
+   */
+  @Test
+  void cashFlowStatementReadsTheV13AndV14Indexes() {
+    security(A);
+    summary(A, "2026-06-12", "BSE", "1");
+    cashFlow(A, "SCHEDULE", "Interest", "2026-09-30", "20");
+    TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+    List<String> plan =
+        transaction.execute(
+            status -> {
+              NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(dataSource);
+              named.queryForMap("SELECT set_config('enable_seqscan', 'off', true)", Map.of());
+              return named.queryForList(
+                  "EXPLAIN (FORMAT JSON) " + ScreenerSql.CASH_FLOWS,
+                  Map.of(
+                      "universe_start", LocalDate.parse("2025-06-12"),
+                      "anchor_date", LocalDate.parse("2026-06-12"),
+                      "as_of_date", AS_OF),
+                  String.class);
+            });
+
+    assertThat(String.join("\n", Objects.requireNonNull(plan)))
+        .contains("\"security_cash_flows_interest_by_due_date\"")
+        .contains("\"security_cash_flows_partial_redemptions\"");
   }
 
   /** A statement that cannot finish within 10 seconds fails the load as a timeout. */
@@ -431,6 +483,17 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
       String rating,
       @Nullable String ratingDate,
       String recordedAt) {
+    rating(UUID.randomUUID(), isin, category, agency, rating, ratingDate, recordedAt);
+  }
+
+  private void rating(
+      UUID id,
+      String isin,
+      String category,
+      @Nullable String agency,
+      String rating,
+      @Nullable String ratingDate,
+      String recordedAt) {
     jdbc.sql(
             """
             INSERT INTO securities_data.security_ratings
@@ -439,7 +502,7 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
             VALUES (:id, :isin, :category, :agency, :rating, CAST(:ratingDate AS DATE), :request,
                     'a.json', '$.r', CAST(:recordedAt AS TIMESTAMPTZ))
             """)
-        .param("id", UUID.randomUUID())
+        .param("id", id)
         .param("isin", isin)
         .param("category", category)
         .param("agency", agency)

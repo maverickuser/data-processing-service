@@ -33,8 +33,8 @@ class ScreenerLoadTest {
     assertThat(load.securities()).hasSize(1);
     assertThat(load.currentRatingsOf(ISIN)).containsExactly(RATING);
     assertThat(load.currentRatingsOf(Isin.of("INE000000B01"))).isEmpty();
-    assertThat(load.anchor()).contains(ANCHOR);
-    assertThat(ScreenerLoad.NO_ANCHOR.anchor()).isEmpty();
+    assertThat(load.anchorDate()).isEqualTo(ANCHOR);
+    assertThat(ScreenerLoad.NO_ANCHOR.anchorDate()).isNull();
   }
 
   @Test

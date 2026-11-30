@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.stereotype.Repository;
@@ -59,11 +60,18 @@ public class JdbcScreenerSource implements ScreenerSource {
    * <p>Inside the transaction it first sets {@code work_mem} to 32 MB and {@code statement_timeout}
    * to 10 seconds locally, then reads the anchor date and, when there is one, the cash flows, the
    * current ratings and the universe. A failing statement rolls the transaction back and its {@code
-   * DataAccessException} reaches the caller.
+   * DataAccessException} reaches the caller. A row that cannot be read into its values (a
+   * fractional volume, dates the interest schedule refuses, a blank ISIN, a missing required value)
+   * also rolls back, and fails as a {@link DataRetrievalFailureException} that keeps the cause and
+   * names no stored value.
    */
   @Override
   public ScreenerLoad load(LocalDate asOfDate) {
-    return Objects.requireNonNull(readOnlySnapshot.execute(status -> loadInSnapshot(asOfDate)));
+    try {
+      return Objects.requireNonNull(readOnlySnapshot.execute(status -> loadInSnapshot(asOfDate)));
+    } catch (ArithmeticException | IllegalArgumentException | NullPointerException e) {
+      throw new DataRetrievalFailureException("A screener load row could not be read", e);
+    }
   }
 
   private ScreenerLoad loadInSnapshot(LocalDate asOfDate) {
