@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 public final class CurrentRatingOrder {
 
   private static final Comparator<@Nullable String> AGENCY_NAME =
-      Comparator.nullsLast(CurrentRatingOrder::compareCodePoints);
+      Comparator.nullsLast(CodePointOrder::compare);
 
   private static final Comparator<CurrentRatingRow> BY_PREFERENCE =
       Comparator.comparing(
@@ -43,20 +43,5 @@ public final class CurrentRatingOrder {
    */
   public static Comparator<CurrentRatingRow> forLead() {
     return FOR_LEAD;
-  }
-
-  private static int compareCodePoints(String left, String right) {
-    int leftIndex = 0;
-    int rightIndex = 0;
-    while (leftIndex < left.length() && rightIndex < right.length()) {
-      int leftCodePoint = left.codePointAt(leftIndex);
-      int rightCodePoint = right.codePointAt(rightIndex);
-      if (leftCodePoint != rightCodePoint) {
-        return Integer.compare(leftCodePoint, rightCodePoint);
-      }
-      leftIndex += Character.charCount(leftCodePoint);
-      rightIndex += Character.charCount(rightCodePoint);
-    }
-    return Boolean.compare(leftIndex < left.length(), rightIndex < right.length());
   }
 }
