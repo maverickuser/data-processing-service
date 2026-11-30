@@ -22,6 +22,10 @@ import tools.jackson.databind.json.JsonMapper;
 class HttpErrorResponsesIT {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final String ORIGIN_HEADER = "X-Screener-Origin-Secret";
+
+  /** The test-only value in the test application.yaml. */
+  private static final String TEST_ORIGIN_SECRET = "test-origin-value-not-used-in-any-deployment";
 
   private static ApiGatewayHandler handler;
 
@@ -63,8 +67,68 @@ class HttpErrorResponsesIT {
             HttpApiEvent.post("/test-probe/echo").body("application/json", "{not json"),
             400,
             "INVALID_REQUEST"),
+        error("unexpected failure", HttpApiEvent.get("/test-probe/failing"), 500, "INTERNAL_ERROR"),
         error(
-            "unexpected failure", HttpApiEvent.get("/test-probe/failing"), 500, "INTERNAL_ERROR"));
+            "screener route without origin header",
+            HttpApiEvent.get("/v1/screener/bonds"),
+            403,
+            "FORBIDDEN"),
+        error(
+            "screener route with a wrong origin header",
+            HttpApiEvent.get("/v1/screener/facets").header(ORIGIN_HEADER, "wrong"),
+            403,
+            "FORBIDDEN"),
+        error(
+            "screener route with an accepted origin value followed by a comma",
+            HttpApiEvent.get("/v1/screener/bonds")
+                .header(ORIGIN_HEADER, TEST_ORIGIN_SECRET + ",anything"),
+            403,
+            "FORBIDDEN"),
+        error(
+            "screener route with a malformed character set and no origin header",
+            HttpApiEvent.post("/v1/screener/bonds")
+                .body("application/json; charset=\"x y\"", "{\"value\": 1}"),
+            403,
+            "FORBIDDEN"));
+  }
+
+  // U-SCR-11 through the real filter chain: no screener controller exists yet, so an accepted
+  // request reaches the router and finds no route, while a refused one never gets that far.
+  @Test
+  void screenerRouteWithoutTheOriginSecretIsForbiddenBeforeItsQueryIsRead() throws IOException {
+    JsonNode response =
+        send(HttpApiEvent.get("/v1/screener/bonds").query("ratingGrade=AAA&pageSize=100000"));
+
+    assertThat(response.get("statusCode").asInt()).isEqualTo(403);
+    assertThat(response.get("headers").get("Cache-Control").asString()).isEqualTo("no-store");
+    assertThat(JSON.readTree(response.get("body").asString()).get("detail").asString())
+        .isEqualTo("The screener routes are served only through the bond screener site.");
+  }
+
+  @Test
+  void screenerRouteWithAnAcceptedOriginSecretGoesPastTheCheck() throws IOException {
+    JsonNode response =
+        send(HttpApiEvent.get("/v1/screener/bonds").header(ORIGIN_HEADER, TEST_ORIGIN_SECRET));
+
+    assertThat(response.get("statusCode").asInt()).isEqualTo(404);
+    assertThat(response.get("body").asString()).doesNotContain(TEST_ORIGIN_SECRET);
+  }
+
+  @Test
+  void lowerCaseHeaderNameAsApiGatewaySendsItIsAccepted() throws IOException {
+    JsonNode response =
+        send(
+            HttpApiEvent.get("/v1/screener/bonds")
+                .header("x-screener-origin-secret", TEST_ORIGIN_SECRET));
+
+    assertThat(response.get("statusCode").asInt()).isEqualTo(404);
+  }
+
+  @Test
+  void otherRoutesNeedNoOriginSecret() throws IOException {
+    JsonNode response = send(HttpApiEvent.get("/test-probe/dated").query("tradeDate=2026-01-01"));
+
+    assertThat(response.get("statusCode").asInt()).isEqualTo(200);
   }
 
   @ParameterizedTest

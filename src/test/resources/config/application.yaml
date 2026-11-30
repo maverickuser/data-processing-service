@@ -5,6 +5,9 @@ data-processing:
     # Tests serve every route from one application.
     read-routes: true
     submission-routes: true
+  screener:
+    # A test-only origin secret, so every context with the read routes on starts.
+    origin-secrets: test-origin-value-not-used-in-any-deployment
   sources:
     region: ap-south-1
     endpoint: http://127.0.0.1:1

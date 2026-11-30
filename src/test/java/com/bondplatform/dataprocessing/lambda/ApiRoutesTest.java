@@ -17,10 +17,13 @@ import com.bondplatform.dataprocessing.review.application.GetSecurityMetrics;
 import com.bondplatform.dataprocessing.review.application.ListDailyMarketSummaries;
 import com.bondplatform.dataprocessing.review.application.ListJobErrors;
 import com.bondplatform.dataprocessing.review.application.ListSecurities;
+import com.bondplatform.dataprocessing.screener.adapter.config.ScreenerOriginConfiguration;
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerOriginFilter;
 import com.bondplatform.dataprocessing.shared.adapter.web.PublicApiProperties;
 import java.net.URI;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
  * The read API function and the submission function each serve only their own routes (LLD section
@@ -28,8 +31,16 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
  */
 class ApiRoutesTest {
 
-  private final ApplicationContextRunner runner =
-      new ApplicationContextRunner()
+  /** A test-only origin secret: a context with the read routes on does not start without one. */
+  private static final String ORIGIN_SECRET =
+      "data-processing.screener.origin-secrets=test-origin-value-not-used-in-any-deployment";
+
+  private final WebApplicationContextRunner runner =
+      new WebApplicationContextRunner()
+          .withBean(
+              "handlerExceptionResolver",
+              HandlerExceptionResolver.class,
+              () -> mock(HandlerExceptionResolver.class))
           .withBean(SubmissionValidator.class, () -> mock(SubmissionValidator.class))
           .withBean(AdmitSubmission.class, () -> mock(AdmitSubmission.class))
           .withBean(
@@ -47,16 +58,19 @@ class ApiRoutesTest {
               MetricsController.class,
               DailyMarketSummaryController.class,
               JobStatusController.class,
-              ApiDocumentationController.class);
+              ApiDocumentationController.class,
+              ScreenerOriginConfiguration.class,
+              ScreenerOriginFilter.class);
 
   @Test
   void readFunctionServesOnlyTheReadRoutes() {
     runner
-        .withPropertyValues("data-processing.api.read-routes=true")
+        .withPropertyValues("data-processing.api.read-routes=true", ORIGIN_SECRET)
         .run(
             context -> {
               assertThat(context).doesNotHaveBean(EventIngestionController.class);
               assertThat(context)
+                  .hasSingleBean(ScreenerOriginFilter.class)
                   .hasSingleBean(SecurityController.class)
                   .hasSingleBean(MetricsController.class)
                   .hasSingleBean(DailyMarketSummaryController.class)
@@ -73,6 +87,7 @@ class ApiRoutesTest {
             context -> {
               assertThat(context).hasSingleBean(EventIngestionController.class);
               assertThat(context)
+                  .doesNotHaveBean(ScreenerOriginFilter.class)
                   .doesNotHaveBean(SecurityController.class)
                   .doesNotHaveBean(MetricsController.class)
                   .doesNotHaveBean(DailyMarketSummaryController.class)
@@ -87,6 +102,7 @@ class ApiRoutesTest {
         context ->
             assertThat(context)
                 .doesNotHaveBean(EventIngestionController.class)
+                .doesNotHaveBean(ScreenerOriginFilter.class)
                 .doesNotHaveBean(SecurityController.class)
                 .doesNotHaveBean(MetricsController.class)
                 .doesNotHaveBean(DailyMarketSummaryController.class)
@@ -94,14 +110,25 @@ class ApiRoutesTest {
                 .doesNotHaveBean(ApiDocumentationController.class));
   }
 
+  // U-SCR-11
+  @Test
+  void readFunctionRefusesToStartWithoutAnOriginSecret() {
+    runner
+        .withPropertyValues("data-processing.api.read-routes=true")
+        .run(context -> assertThat(context).hasFailed());
+  }
+
   @Test
   void testsServeEveryRoute() {
     runner
         .withPropertyValues(
-            "data-processing.api.read-routes=true", "data-processing.api.submission-routes=true")
+            "data-processing.api.read-routes=true",
+            "data-processing.api.submission-routes=true",
+            ORIGIN_SECRET)
         .run(
             context ->
                 assertThat(context)
+                    .hasSingleBean(ScreenerOriginFilter.class)
                     .hasSingleBean(EventIngestionController.class)
                     .hasSingleBean(SecurityController.class)
                     .hasSingleBean(MetricsController.class)

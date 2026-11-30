@@ -1817,9 +1817,12 @@ Agreed (2026-11-28, decision 0011, revised at G2 review).
 
 **Origin check first.** `ScreenerOriginFilter` runs on `/v1/screener/*` before the controller: before parameter parsing, before the copy is touched, before any database work.
 
-- A missing header, or one equal to no accepted value (compared in constant time against each), gets a `403` problem with `Cache-Control: no-store` and a fixed detail.
+- A missing header, or one equal to no accepted value (compared in constant time against each), gets a `403` problem with `Cache-Control: no-store` and a fixed detail. The problem type is `FORBIDDEN` (`urn:bond-platform:problem:forbidden`), and the detail is "The screener routes are served only through the bond screener site." The comparison is exact, case included, and with the whole header: the header must arrive as exactly one value, so a repeated header or one containing a comma (which the container splits into several values) is refused, as is an empty one. The header name is matched in any case, since API Gateway's payload 2.0 sends it in lower case.
 - The header's value is never logged.
 - Accepting up to two values allows rotation.
+- **Which paths.** The check applies to `/v1/screener` and every path below it. The raw path is matched after removing `;` parameters, decoding it as UTF-8, merging repeated slashes and ignoring case, so no spelling the router resolves to a screener route skips the check. A path that cannot be decoded is matched as it is.
+- **Filter order.** The filter runs right after `SecurityHeadersFilter`, so a refusal carries the security headers, and before `RequestCharsetFilter`. Because the character set is not yet checked, the filter never decodes with the request's declared character set, and it writes the problem through `RequestWithoutContentType`, as `RequestCharsetFilter` does. `ScreenerRequestObserver` (D15) is placed before it.
+- **Startup check.** With `data-processing.api.read-routes` on, the application refuses to start when `SCREENER_ORIGIN_SECRETS` is missing or empty, has more than two comma-separated values, or has a value under 32 characters (an empty one included). Values are not trimmed. No error message contains a value.
 
 **Rotation runbook.**
 
@@ -1936,13 +1939,15 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.application` | `ScreenerCopyHolder` | `current()`: returns the copy, loading through `ScreenerSource` and `ScreenerRowBuilder` first when there is none or it is older than 60 minutes by the injected `Clock` (55 minutes for a warm-up call); reports whether it loaded; drops a stale copy when a load fails. One per execution environment; called by one invocation at a time |
 | `screener.application` | `ListScreenerBonds`, `GetScreenerFacets`, `ScreenerWarmUp` | Use cases over `ScreenerCopyHolder`. The list decodes and checks the page token against the canonical scope and builds `nextToken`, throwing `InvalidQueryException` for a foreign token. `ScreenerWarmUp.warmUp()` returns whether it loaded |
 | `screener.adapter.persistence` | `JdbcScreenerSource`, `ScreenerSql` | The three statements of section 20.9 with bound parameters only; maps `NUMERIC` to `BigDecimal` and `BigInteger` |
-| `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs |
+| `screener.adapter.config` | `ScreenerOriginConfiguration` | Only when `data-processing.api.read-routes` is on: builds `OriginSecrets` from `data-processing.screener.origin-secrets`, so an invalid setting fails startup |
+| `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs. Exists only when the read routes are on |
 | `screener.adapter.web` | `ScreenerController` | Both routes, only when `data-processing.api.read-routes` is on; sets `Cache-Control` |
 | `screener.adapter.web` | `ScreenerQueryParser` | Turns the raw query map into `ScreenerFilters` and list options; rejects unknown names, values, numbers, lengths and counts with a `400` problem naming at most the parameter |
 | `screener.adapter.web` | `ScreenerRequestObserver` | The request log line and the metrics of section 20.10; a metric failure is logged and ignored (section 23.8) |
 | `lambda` | `ReadApiHandler` | The read function's entry point: a warm-up event goes to `ScreenerWarmUp`, every other event to the API Gateway proxy (section 20.10) |
 | `shared.application` | `Metric` | Gains `SCREENER_REQUEST`, `SCREENER_LATENCY` and `SCREENER_COPY_LOAD` |
-| `shared.adapter.web` | `ProblemType` | Gains `FORBIDDEN` (403) |
+| `shared.adapter.web` | `ProblemType` | Gains `FORBIDDEN` (403); never inferred from a framework status |
+| `shared.adapter.web` | `RequestWithoutContentType` | The request without its content type and character set, for a problem written before `RequestCharsetFilter` has checked them; moved out of `RequestCharsetFilter` |
 
 Configuration:
 

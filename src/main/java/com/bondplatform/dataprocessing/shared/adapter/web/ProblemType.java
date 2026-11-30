@@ -11,6 +11,8 @@ import java.util.Locale;
  */
 public enum ProblemType {
   INVALID_REQUEST(400, "Invalid Request"),
+  /** The request did not come through the route's only permitted origin (LLD section 20.10). */
+  FORBIDDEN(403, "Forbidden"),
   NOT_FOUND(404, "Not Found"),
   METHOD_NOT_ALLOWED(405, "Method Not Allowed"),
   NOT_ACCEPTABLE(406, "Not Acceptable"),
@@ -37,7 +39,8 @@ public enum ProblemType {
    *
    * <p>A status with no dedicated type becomes {@link #INVALID_REQUEST} when it is a client error
    * and {@link #INTERNAL_ERROR} otherwise, so the caller always receives a documented type.
-   * Statuses that only application code decides (conflict, rate limiting) are never inferred here.
+   * Statuses that only application code decides (forbidden, conflict, rate limiting) are never
+   * inferred here.
    */
   public static ProblemType forFrameworkStatus(int status) {
     return switch (status) {
