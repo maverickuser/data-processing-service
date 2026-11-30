@@ -47,7 +47,7 @@ Retail investors need to find Indian corporate bonds and NCDs by rating, coupon,
 
 | Repository | Package / module | Responsibility | New or changed |
 |---|---|---|---|
-| DPS | `screener/domain` | Value types and allow-lists. Comparators. `Notch`, `ScreenerRowBuilder` (all derivations, pure), and `ScreenerCopy` (in-memory page, group and facets). Group key, page position, accepted origin secrets | New feature package |
+| DPS | `screener/domain` | Value types and allow-lists. Comparators. `Notch`, `ScreenerRowBuilder` (all derivations, pure), and `ScreenerCopy` (the in-memory rows). Paging and groups over those rows (`ScreenerPage`, `IssuerGroup`), and facets in a separate type (D12a). Group key, page position, accepted origin secrets | New feature package |
 | DPS | `screener/application` | `ScreenerCopyHolder` (one-hour copy, reload inside an invocation; the warm-up reloads at 55 minutes). Use cases `ListScreenerBonds`, `GetScreenerFacets`, `ScreenerWarmUp`. Port `ScreenerSource` | New |
 | DPS | `screener/adapter/persistence` | `JdbcScreenerSource`: three read-only load statements in one transaction | New |
 | DPS | `screener/adapter/web` | `ScreenerOriginFilter` (first check), `ScreenerController`, strict parsing, `ScreenerRequestObserver` | New |
