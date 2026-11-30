@@ -1726,7 +1726,7 @@ The rows are mapped to `BigDecimal`, `BigInteger` and `LocalDate` without roundi
 - Two copies exist briefly during a refresh, about 40 MB.
 - Per-request working sets, such as an index array of 10⁴ references to sort, are a few hundred kilobytes.
 
-The memory setting does not change. `I-SCR-15a` measures the retained heap of one copy at the worst-case volume, and the PR records it. If it exceeds 200 MB, the memory setting is revisited at the gate.
+The memory setting does not change. `I-SCR-15a` measures the retained heap of one copy at the worst-case volume, and the PR records it. If it exceeds 200 MiB, `I-SCR-15a` fails and the memory setting is revisited at the gate.
 
 **Indexes** (re-evaluated at G2 review). Only what the load statements need is kept, as migrations V12–V14 (section 22.1):
 
@@ -1769,9 +1769,9 @@ The bonds mix is:
 
 Each bonds request is paired with its facets request, plus 10% extra facets-only requests with `issuerSearch`.
 
-`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows or a node that sorts on disk. It also prints the credit model below and the retained heap. `I-SCR-15b` fails when a bonds or facets line exceeds p95 300 ms or p99 800 ms.
+`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows, a node that sorts on disk or any temporary blocks written, or the universe statement's plan does not read `security_daily_market_summaries_bse_by_isin`. It also fails when the credit model below puts 10 loads an hour above half of the baseline, or one copy retains more than 200 MiB, and prints both figures. `I-SCR-15b` fails when a bonds or facets line exceeds p95 300 ms or p99 800 ms.
 
-**Statement 1's shape (D8a, measured 2026-11-30).** The first form of statement 1 grouped every BSE summary in the window in one aggregate. On the worst-case seed the planner read it with a parallel `Seq Scan`, so `I-SCR-15a` failed. Four forms were measured over ten runs each. A run was the four load statements as `processing_reader`, without the Java build of the copy, on a 10-vCPU arm64 machine:
+**Statement 1's shape (D8a, measured 2026-11-30).** The first form of statement 1 grouped every BSE summary in the window in one aggregate. On the worst-case seed the planner read it with a parallel `Seq Scan`, so `I-SCR-15a` failed. Four forms were tried. Two, V0 and V3, were timed over ten runs each and are tabulated below; V1 and V2 were checked for plan shape only, as both kept the `Seq Scan`. A run was the four load statements as `processing_reader`, without the Java build of the copy, on a 10-vCPU arm64 machine:
 
 | Form | Summaries read by | Database CPU-s per run, mean / max | Run wall time, median / max | `I-SCR-15a` |
 |---|---|---|---|---|
@@ -1801,7 +1801,7 @@ database CPU-seconds per hour = loads per hour × 2 × measured CPU-seconds per 
 baseline budget per hour      = 0.2 × 3,600 = 720 CPU-seconds
 ```
 
-`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, implementation stops after the loader PR (D8a, before D11) and a new decision is taken with the owner (decision 0011).
+`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, `I-SCR-15a` fails and implementation stops after the loader PR (D8a, before D11) and a new decision is taken with the owner (decision 0011).
 
 Request volume does not reach the database: rows are computed in memory, so the screener's database load depends on environments, not requests.
 

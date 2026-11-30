@@ -62,10 +62,11 @@ import tools.jackson.databind.json.JsonMapper;
  * each load it records the wall time, the container's cgroup CPU time over the load, and the heap
  * the copy retains: the used heap after a full collection with the copy held, minus the same with
  * none. Then it runs every load statement once under {@code EXPLAIN (ANALYZE, BUFFERS)} in the
- * load's own transaction settings. It fails when a load takes more than 10 seconds, or a plan scans
- * summaries or cash flows sequentially or sorts on disk. It prints its numbers, the credit model
- * and the size of the machine it ran on; the D11 gate on the credit share and the heap is decided
- * from that print, not by this test.
+ * load's own transaction settings. It fails when a load takes more than 10 seconds, when 10 loads
+ * an hour would use more than half of the hourly CPU baseline, when one copy retains more than 200
+ * MiB, or when a plan scans summaries or cash flows sequentially, sorts on disk, writes temporary
+ * blocks, or reads the universe without {@code security_daily_market_summaries_bse_by_isin}. It
+ * prints its numbers, the credit model and the size of the machine it ran on.
  */
 @Tag("load")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -91,6 +92,10 @@ class ScreenerCopyRefreshLoadIT {
   private static final BigDecimal LOADS_PER_HOUR = BigDecimal.TEN;
   private static final BigDecimal SAFETY_FACTOR = new BigDecimal("2");
   private static final BigDecimal HEAP_GATE_MIB = new BigDecimal("200");
+  private static final BigDecimal CREDIT_GATE_PERCENT = new BigDecimal("50");
+
+  /** The V12 index the universe statement must read the summaries through (LLD section 20.9). */
+  private static final String UNIVERSE_INDEX = "security_daily_market_summaries_bse_by_isin";
 
   @Container
   private static final PostgreSQLContainer DATABASE =
@@ -183,11 +188,17 @@ class ScreenerCopyRefreshLoadIT {
       assertThat(copy.anchor()).contains(ANCHOR);
       measurements.add(new Measurement(load, wallTime, cpuMicros, retainedBytes));
     }
-    report(measurements);
+    Gate gate = report(measurements);
 
     assertThat(measurements)
         .as("every load finishes within %s", LOAD_LIMIT)
         .allSatisfy(measurement -> assertThat(measurement.wallTime()).isLessThan(LOAD_LIMIT));
+    assertThat(gate.creditSharePercent())
+        .as("share of the hourly CPU baseline that 10 loads use (D11 gate)")
+        .isLessThanOrEqualTo(CREDIT_GATE_PERCENT);
+    assertThat(gate.heapMib())
+        .as("retained heap of one copy in MiB (D11 gate)")
+        .isLessThanOrEqualTo(HEAP_GATE_MIB);
   }
 
   @Test
@@ -225,8 +236,14 @@ class ScreenerCopyRefreshLoadIT {
                             plan.get("Execution Time").asString(),
                             inspection.scans(),
                             inspection.tempBlocksWritten()));
-                inspection.violations().forEach(violation -> findings.add(name + ": " + violation));
-                if (!inspection.violations().isEmpty()) {
+                List<String> violations = new ArrayList<>(inspection.violations());
+                if (name.equals("universe")
+                    && inspection.scans().stream()
+                        .noneMatch(scan -> scan.endsWith("(" + UNIVERSE_INDEX + ")"))) {
+                  violations.add("no scan reads " + UNIVERSE_INDEX);
+                }
+                violations.forEach(violation -> findings.add(name + ": " + violation));
+                if (!violations.isEmpty()) {
                   report.add("Plan of " + name + ", which breaks a rule:");
                   jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + sql, parameters, String.class)
                       .forEach(line -> report.add("  " + line));
@@ -235,7 +252,10 @@ class ScreenerCopyRefreshLoadIT {
         });
 
     assertThat(findings)
-        .as("no sequential scan of summaries or cash flows and no sort on disk")
+        .as(
+            "no sequential scan of summaries or cash flows, no sort on disk, no temporary blocks"
+                + " written, and the universe read through %s",
+            UNIVERSE_INDEX)
         .isEmpty();
   }
 
@@ -259,7 +279,8 @@ class ScreenerCopyRefreshLoadIT {
     return parameters;
   }
 
-  private void report(List<Measurement> measurements) {
+  /** Prints the measurements and the credit model, and returns the figures the D11 gate checks. */
+  private Gate report(List<Measurement> measurements) {
     measurements.forEach(measurement -> report.add(measurement.line()));
     List<Duration> wallTimes = measurements.stream().map(Measurement::wallTime).sorted().toList();
     List<Long> cpu = measurements.stream().map(Measurement::cpuMicros).sorted().toList();
@@ -306,13 +327,17 @@ class ScreenerCopyRefreshLoadIT {
                 share,
                 sustained));
     report.add("Retained heap of one copy, max of the loads: %s MiB".formatted(heapMib));
-    boolean creditWithinGate = share.compareTo(new BigDecimal("50")) <= 0;
+    boolean creditWithinGate = share.compareTo(CREDIT_GATE_PERCENT) <= 0;
     boolean heapWithinGate = heapMib.compareTo(HEAP_GATE_MIB) <= 0;
     report.add(
         "D11 gate: credit share <= 50%%: %s; heap <= 200 MiB: %s"
             .formatted(creditWithinGate ? "yes" : "NO, stop", heapWithinGate ? "yes" : "NO, stop"));
     report.add(runnerSize());
+    return new Gate(share, heapMib);
   }
+
+  /** The D11 gate's figures: the credit share in percent and one copy's retained heap in MiB. */
+  private record Gate(BigDecimal creditSharePercent, BigDecimal heapMib) {}
 
   private static String runnerSize() {
     var os =
@@ -403,11 +428,16 @@ class ScreenerCopyRefreshLoadIT {
       List<String> scans = new ArrayList<>();
       List<String> violations = new ArrayList<>();
       visit(node, scans, violations);
+      // The root's buffer counts include every node under it, so this is the whole plan's total.
       JsonNode written = node.get("Temp Written Blocks");
+      long tempBlocksWritten = written == null ? 0 : written.asLong();
+      if (tempBlocksWritten > 0) {
+        violations.add("writes " + tempBlocksWritten + " temporary blocks");
+      }
       return new PlanInspection(
           scans.stream().distinct().sorted(Comparator.naturalOrder()).toList(),
           violations,
-          written == null ? 0 : written.asLong());
+          tempBlocksWritten);
     }
 
     private static void visit(JsonNode node, List<String> scans, List<String> violations) {
