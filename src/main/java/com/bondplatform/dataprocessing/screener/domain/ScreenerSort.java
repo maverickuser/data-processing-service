@@ -13,8 +13,10 @@ import org.jspecify.annotations.Nullable;
  * The {@code sort} parameter of LLD section 20.7, declared in the order of its allow-list, with its
  * default order. Each sort builds one {@link Comparator} over the copy's rows: unknown values go
  * last in both orders, and the ISIN, ascending, breaks every remaining tie, so no two rows compare
- * equal. The comparators read stored references and enum ordinals only, so a comparison allocates
- * nothing; sorting {@code n} rows takes {@code O(n log n)} comparisons.
+ * equal. Each sort also orders issuer groups by their group sort value, ties going to the issuer
+ * name with the unnamed group last. The comparators read stored references and enum ordinals only,
+ * so a comparison allocates nothing; sorting {@code n} rows takes {@code O(n log n)} comparisons.
+ * The same comparators place a row or group against a {@link ScreenerPosition}.
  */
 public enum ScreenerSort {
   /** {@code rating}: the lead rating's rank, best first by default; unrated rows have no rank. */
@@ -30,13 +32,17 @@ public enum ScreenerSort {
   /** {@code volume}: the traded volume of the volume period, largest first by default. */
   VOLUME("volume", SortOrder.DESC);
 
-  private static final Comparator<ScreenerBond> BY_ISIN =
-      Comparator.comparing(bond -> bond.isin().value());
+  private static final Comparator<BondSortKey> BY_ISIN =
+      Comparator.comparing(row -> row.isin().value());
 
   /** The rating sort's tie-break, whatever its order: coupon descending, unknown last. */
-  private static final Comparator<ScreenerBond> BY_COUPON_DESCENDING =
+  private static final Comparator<BondSortKey> BY_COUPON_DESCENDING =
       Comparator.comparing(
-          ScreenerBond::couponRate, Comparator.nullsLast(Comparator.<BigDecimal>reverseOrder()));
+          BondSortKey::couponRate, Comparator.nullsLast(Comparator.<BigDecimal>reverseOrder()));
+
+  /** The group sorts' tie-break: issuer name ascending in code-point order, unnamed last. */
+  private static final Comparator<GroupSortKey> BY_ISSUER_NAME =
+      Comparator.comparing(GroupSortKey::issuerName, Comparator.nullsLast(CodePointOrder::compare));
 
   private final String wireName;
   private final SortOrder defaultOrder;
@@ -75,39 +81,74 @@ public enum ScreenerSort {
    *     {@link #RATING} then coupon descending with unknown coupons last; then ISIN ascending
    */
   public Comparator<ScreenerBond> comparator(SortOrder order, VolumePeriod period) {
-    Comparator<ScreenerBond> bySortValue =
+    return keyComparator(order, period)::compare;
+  }
+
+  /**
+   * Builds the group order of this sort (LLD section 20.7): the group sort value in {@code order}
+   * with unknown values last, then the issuer name ascending in code-point order with the unnamed
+   * group last. Groups have distinct issuer names, so no two compare equal.
+   *
+   * @param order the requested order
+   * @return the order of the groups of one page request
+   */
+  public Comparator<IssuerGroup> groupComparator(SortOrder order) {
+    return groupKeyComparator(order)::compare;
+  }
+
+  /** The row order over sort keys, which also places a row against a page position. */
+  Comparator<BondSortKey> keyComparator(SortOrder order, VolumePeriod period) {
+    Comparator<BondSortKey> bySortValue =
         switch (this) {
           case RATING ->
-              unknownLast(ScreenerSort::leadNotch, order.<Notch>apply(Comparator.naturalOrder()))
+              unknownLast(BondSortKey::leadNotch, order.<Notch>apply(Comparator.naturalOrder()))
                   .thenComparing(BY_COUPON_DESCENDING);
           case COUPON ->
               unknownLast(
-                  ScreenerBond::couponRate, order.apply(Comparator.<BigDecimal>naturalOrder()));
+                  BondSortKey::couponRate, order.apply(Comparator.<BigDecimal>naturalOrder()));
           case MATURITY ->
               unknownLast(
-                  ScreenerBond::redemptionDate, order.apply(Comparator.<LocalDate>naturalOrder()));
+                  BondSortKey::redemptionDate, order.apply(Comparator.<LocalDate>naturalOrder()));
           case PRICE ->
               unknownLast(
-                  bond -> bond.lastTrade().closePrice(),
-                  order.apply(Comparator.<BigDecimal>naturalOrder()));
+                  BondSortKey::closePrice, order.apply(Comparator.<BigDecimal>naturalOrder()));
           case ISSUER ->
-              unknownLast(ScreenerBond::issuerName, order.<String>apply(CodePointOrder::compare));
+              unknownLast(BondSortKey::issuerName, order.<String>apply(CodePointOrder::compare));
           case VOLUME ->
               Comparator.comparing(
-                  (ScreenerBond bond) -> bond.tradedVolume(period),
+                  (BondSortKey row) -> row.tradedVolume(period),
                   order.apply(Comparator.<BigInteger>naturalOrder()));
         };
     return bySortValue.thenComparing(BY_ISIN);
   }
 
-  /** Notches are declared best first, so their natural order is the rank. */
-  private static @Nullable Notch leadNotch(ScreenerBond bond) {
-    ScreenerRating lead = bond.rating();
-    return lead == null ? null : lead.notch();
+  /** The group order over sort keys, which also places a group against a page position. */
+  Comparator<GroupSortKey> groupKeyComparator(SortOrder order) {
+    Comparator<GroupSortKey> bySortValue =
+        switch (this) {
+          case RATING ->
+              unknownLast(GroupSortKey::bestRating, order.<Notch>apply(Comparator.naturalOrder()));
+          case COUPON ->
+              unknownLast(
+                  GroupSortKey::couponMax, order.apply(Comparator.<BigDecimal>naturalOrder()));
+          case MATURITY ->
+              unknownLast(
+                  GroupSortKey::earliestRedemption,
+                  order.apply(Comparator.<LocalDate>naturalOrder()));
+          case PRICE ->
+              unknownLast(
+                  GroupSortKey::lowestPrice, order.apply(Comparator.<BigDecimal>naturalOrder()));
+          case ISSUER ->
+              unknownLast(GroupSortKey::issuerName, order.<String>apply(CodePointOrder::compare));
+          case VOLUME ->
+              Comparator.comparing(
+                  GroupSortKey::tradedVolume, order.apply(Comparator.<BigInteger>naturalOrder()));
+        };
+    return bySortValue.thenComparing(BY_ISSUER_NAME);
   }
 
-  private static <T> Comparator<ScreenerBond> unknownLast(
-      Function<ScreenerBond, @Nullable T> sortValue, Comparator<T> knownOrder) {
+  private static <K, T> Comparator<K> unknownLast(
+      Function<K, @Nullable T> sortValue, Comparator<T> knownOrder) {
     return Comparator.comparing(sortValue, Comparator.nullsLast(knownOrder));
   }
 }
