@@ -142,6 +142,26 @@ class JdbcScreenerSourceTest {
         .query(eq(ScreenerSql.CURRENT_RATINGS), eq(parameters), any(RowCallbackHandler.class));
   }
 
+  /**
+   * I-SCR-15a found that grouping the whole window lets the planner scan summaries sequentially;
+   * the universe must read each security's summaries through a lateral range read instead.
+   */
+  @Test
+  void universeReadsSummariesPerSecurityWithLateralRangeReads() {
+    String universe = ScreenerSql.UNIVERSE.strip().replaceAll("\\s+", " ");
+
+    assertThat(universe)
+        .contains(
+            "FROM securities_data.securities s CROSS JOIN LATERAL ( SELECT count(*) AS summaries,")
+        .contains(
+            "FROM securities_data.security_daily_market_summaries d WHERE d.isin = s.isin"
+                + " AND d.exchange_name = 'BSE' AND d.trade_date > :universe_start"
+                + " AND d.trade_date <= :anchor_date ) volumes")
+        .contains("WHERE l.isin = s.isin AND l.exchange_name = 'BSE'")
+        .contains("WHERE volumes.summaries > 0")
+        .doesNotContainIgnoringCase("GROUP BY");
+  }
+
   @Test
   void statementsUseOnlyBoundValuesAndNoDateArithmetic() {
     for (String sql :

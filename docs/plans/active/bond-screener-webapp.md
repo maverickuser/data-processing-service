@@ -59,14 +59,15 @@ This is an owner decision at G3 review (LLD 20.6): `close_price` is the price of
 
 Results: I-SCR-15b _pending (D16)_. I-SCR-15a (D8a, 2026-11-30, local run; the CI runner's figures come from the `load` job on the PR):
 
-- **Machine.** Apple arm64 (aarch64), 10 vCPUs, 32 GiB; Docker VM with 10 vCPUs and 3.8 GiB; database container limited to `cpu.max 200000 100000` (2 CPUs) and 1 GiB, `shared_buffers` 256 MB, PostgreSQL 16.16.
-- **Seed.** 10,000 securities, 2,500,000 BSE summaries, 20,000 current ratings, 249,901 interest cash flows, seeded in 53 s.
-- **Wall time of the ten loads, ms.** 2406, 1983, 2030, 1988, 1828, 1811, 1723, 1690, 1716, 2892. Min 1690, median 1905, mean 2006, max 2892: all under 10 s.
-- **Database CPU-s per load.** Min 2.493, median 2.703, mean 2.707, max 2.926.
-- **Credit model, from the max.** 10 × 2 × 2.926 = 58.5 CPU-s/h, 8.13% of the 720 CPU-s/h baseline (half is the gate); the baseline sustains 123 loads an hour.
-- **Retained heap of one copy.** 22.3–23.1 MiB (gate 200 MiB).
-- **Plans.** No sort on disk and no temp blocks. Statement 1 (universe) fails the rule: its volume aggregate reads summaries with a Parallel Seq Scan, not the V12 index. Only its latest-trade lateral read uses V12 (index-only, no heap fetches). In this seed every summary lies inside the 12-month window, so the planner reads the whole table. With `enable_seqscan` off (investigation only, not committed), it picks a bitmap heap scan on `security_daily_market_summaries_by_date`, which is slower (1.6–2.1 s against 1.2–1.7 s), not the V12 index-only read that LLD 20.9 assumes.
-- **Verdict.** The gate fails on the sequential-scan rule. The credit share and the heap pass. D11 waits for the owner's decision; the thresholds are unchanged.
+- **Machine.** Apple arm64 (aarch64), 10 vCPUs, 32 GiB. Docker VM: 10 vCPUs, 3.8 GiB. Database container: `cpu.max 200000 100000` (2 CPUs), 1 GiB, `shared_buffers` 256 MB, PostgreSQL 16.16.
+- **Seed.** 10,000 securities, 2,500,000 BSE summaries, 20,000 current ratings, 249,901 interest cash flows (54 s).
+- **First run, with the grouped universe statement.** It failed: the volume aggregate read summaries with a parallel `Seq Scan`. The owner chose V3 from the investigation recorded in LLD 20.9, 'Statement 1's shape'. V3 reads each security's summaries through a lateral range read on V12. V1 (filtering on volume) and V2 (an extra covering index) were rejected.
+- **Wall time with V3, ms.** 2266, 1962, 1953, 1907, 1932, 1924, 1922, 1842, 1773, 2201. Min 1773, median 1928, mean 1968, max 2266: all under 10 s.
+- **Database CPU-s per load.** Min 1.589, median 1.677, mean 1.703, max 1.998. With the grouped statement the median was 2.703 and the max 2.926.
+- **Credit model, from the max.** 10 × 2 × 1.998 = 40.0 CPU-s/h, 5.55% of the 720 CPU-s/h baseline (the gate is half). The baseline sustains 180 loads an hour.
+- **Retained heap of one copy.** 22.3–23.1 MiB (the gate is 200 MiB).
+- **Plans.** Every summaries and cash-flows read is an index scan; no sort goes to disk and no temp blocks are written. The universe statement uses index-only scans on V12 plus `securities_pkey`.
+- **Verdict.** The gate passes with normal planner settings and unchanged thresholds. D11 may proceed.
 
 ## Tasks
 
@@ -81,7 +82,7 @@ The DAG was set after G2 and waits for G3. Its source of truth is [tasks.json](b
 | D6 | data-processing-service | SD4 | code | Lead rating, rated-by set, default on record and the ScreenerRowBuilder skeleton (ScreenerBond, raw load rows, volume periods) | 300 | D5 | U-SCR-13 | - | `feat/bond-screener-webapp-lead-rating` | [#98](https://github.com/maverickuser/data-processing-service/pull/98) | merged |
 | D7 | data-processing-service | SD4 | code | Derivations: interest frequency, structure, income per ₹1 lakh face value, issuer type, backing, repayment priority | 260 | D6 | U-SCR-14 | - | `feat/bond-screener-webapp-derivations` | [#101](https://github.com/maverickuser/data-processing-service/pull/101) | merged |
 | D8 | data-processing-service | SD5 | code | Copy loader: ScreenerSource port, JdbcScreenerSource and ScreenerSql (an anchor read and three read-only statements), ScreenerCopy container and as-of date | 340 | D7, D3 | U-SCR-10, U-SCR-06, I-SCR-06, I-SCR-08, I-SCR-13 | reliability, security | `feat/bond-screener-webapp-copy-loader` | [#103](https://github.com/maverickuser/data-processing-service/pull/103) | pr_open |
-| D8a | data-processing-service | SD5 | test | Load gate I-SCR-15a: copy load time, database CPU, retained heap, credit model; test-load target and CI job | 40 | D8 | I-SCR-15a | performance | `feat/bond-screener-webapp-load-gate-refresh` | - | committed; gate failed (Seq Scan), waiting for the owner |
+| D8a | data-processing-service | SD5 | test | Load gate I-SCR-15a: copy load time, database CPU, retained heap, credit model; test-load target and CI job | 40 | D8 | I-SCR-15a | performance | `feat/bond-screener-webapp-load-gate-refresh` | - | committed; gate passed after the V3 statement change |
 | D11 | data-processing-service | SD5 | code | ScreenerCopyHolder (60/55-minute lifetime), ScreenerWarmUp, and ReadApiHandler as the read function's entry point | 225 | D8a | U-SCR-15, I-ADM-07b | reliability, config | `feat/bond-screener-webapp-copy-holder-handler` | - | planned |
 | D9 | data-processing-service | SD6 | code | In-memory filters and sort: ScreenerFilters, CouponRange, MaturityRange, filter evaluation, ScreenerSort comparators | 320 | D7 | U-SCR-02, U-SCR-03 | performance | `feat/bond-screener-webapp-filters-sort` | [#104](https://github.com/maverickuser/data-processing-service/pull/104) | pr_open |
 | D10 | data-processing-service | SD6 | code | Paging and groups over the copy: ScreenerPosition keyset, IssuerGroupKey, IssuerGroup aggregates, ScreenerPage | 360 | D9 | U-SCR-05, U-SCR-03 (group comparators) | reliability | `feat/bond-screener-webapp-paging-groups` | - | planned |
@@ -356,3 +357,4 @@ No task in the DAG tags, releases or deploys.
 - 2026-11-28: G3 approved; design PRs opened (DPS #95, webapp #1).
 - 2026-11-30: D9 in review as [PR #104](https://github.com/maverickuser/data-processing-service/pull/104) (`feat/bond-screener-webapp-filters-sort`): `ScreenerFilters`, `CouponRange`, `MaturityRange`, `ScreenerBondMatcher`, `ScreenerSort` and `SortOrder`; U-SCR-02 and U-SCR-03. The group comparators of U-SCR-03 are left to D10, which adds `IssuerGroup`.
 - 2026-11-30: D8a committed on `feat/bond-screener-webapp-load-gate-refresh`: I-SCR-15a (`ScreenerCopyRefreshLoadIT`, tag `load`), `make test-load`, `load.yml`. Ten loads took 1.7–2.9 s and 2.5–2.9 database CPU-s each. The credit share is 8.13% of the baseline and the copy's heap 23.1 MiB. **The gate failed**: the universe statement's volume aggregate scans summaries sequentially at the worst-case seed (see 'Load gates'). Implementation stops before D11 for the owner's decision.
+- 2026-11-30: owner chose V3 after the D8a investigation (V0 grouped, V1 volume filter, V2 extra index, V3 per-security lateral). D8a was rebased on D8 round 2 (6218e92), and `ScreenerSql.UNIVERSE` now reads per security with lateral range reads on V12; no migration. I-SCR-15a passes: loads 1.77–2.27 s, 1.59–2.00 database CPU-s, credit share 5.55%, heap 23.1 MiB. A unit check in U-SCR-10 pins the lateral form.

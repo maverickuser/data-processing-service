@@ -49,8 +49,12 @@ final class ScreenerSql {
       """;
 
   /**
-   * Statement 1: per universe ISIN, its scalars, its latest BSE summary and the 14 volume sums, one
-   * range read on {@code security_daily_market_summaries_bse_by_isin}. A null volume adds nothing.
+   * Statement 1: per universe ISIN, its scalars, its latest BSE summary and the 14 volume sums. For
+   * each security, one range read on {@code security_daily_market_summaries_bse_by_isin} over the
+   * universe window gives the sums, and a second one the latest summary; a security without a
+   * summary in the window is not in the universe. The per-security form keeps both reads on the
+   * index: grouping the whole window at once lets the planner scan the table sequentially (LLD
+   * section 20.9, I-SCR-15a). A null volume adds nothing.
    */
   static final String UNIVERSE =
       """
@@ -59,22 +63,22 @@ final class ScreenerSql {
              latest.trade_date, latest.close_price, latest.face_value, latest.traded_volume,
              latest.security_code,
              %s
-      FROM (
-        SELECT d.isin,
+      FROM securities_data.securities s
+      CROSS JOIN LATERAL (
+        SELECT count(*) AS summaries,
                %s
         FROM securities_data.security_daily_market_summaries d
-        WHERE d.exchange_name = 'BSE'
+        WHERE d.isin = s.isin AND d.exchange_name = 'BSE'
           AND d.trade_date > :universe_start AND d.trade_date <= :anchor_date
-        GROUP BY d.isin
       ) volumes
       CROSS JOIN LATERAL (
         SELECT l.trade_date, l.close_price, l.face_value, l.traded_volume, l.security_code
         FROM securities_data.security_daily_market_summaries l
-        WHERE l.isin = volumes.isin AND l.exchange_name = 'BSE' AND l.trade_date <= :anchor_date
+        WHERE l.isin = s.isin AND l.exchange_name = 'BSE' AND l.trade_date <= :anchor_date
         ORDER BY l.trade_date DESC
         LIMIT 1
       ) latest
-      JOIN securities_data.securities s ON s.isin = volumes.isin
+      WHERE volumes.summaries > 0
       ORDER BY s.isin
       """
           .formatted(
