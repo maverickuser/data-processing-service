@@ -1,0 +1,286 @@
+package com.bondplatform.dataprocessing.screener.domain;
+
+import static com.bondplatform.dataprocessing.screener.domain.ScreenerBondFixture.bond;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Test case U-SCR-02 and acceptance AC-5 and AC-6: filter evaluation over in-memory rows (LLD
+ * section 20.7). Each group is an OR within itself and an AND with the others.
+ */
+class ScreenerBondMatcherTest {
+
+  private static final LocalDate AS_OF = LocalDate.parse("2026-11-30");
+
+  private static final ScreenerBond CRISIL_AA_ICRA_A =
+      bond("INE000000001")
+          .rated("CRISIL Ratings Limited", "CRISIL AA")
+          .rated("ICRA Limited", "[ICRA]A")
+          .build();
+  private static final ScreenerBond CRISIL_AAA_ICRA_D =
+      bond("INE000000002")
+          .rated("CRISIL Ratings Limited", "CRISIL AAA")
+          .rated("ICRA Limited", "[ICRA]D")
+          .build();
+  private static final ScreenerBond CARE_AA = bond("INE000000003").rated("CARE", "CARE AA").build();
+  private static final ScreenerBond UNRATED =
+      bond("INE000000004").rated("CRISIL", "WITHDRAWN").build();
+
+  @Test
+  void noFiltersKeepsEveryUnmaturedRow() {
+    ScreenerBond undated = bond("INE000000005").redeems(null, AS_OF).build();
+    ScreenerBond today = bond("INE000000006").redeems(AS_OF, AS_OF).build();
+    ScreenerBond matured = bond("INE000000007").redeems(AS_OF.minusDays(1), AS_OF).build();
+
+    assertThat(matching(ScreenerFilters.NONE, CARE_AA, UNRATED, undated, today, matured))
+        .containsExactly(CARE_AA, UNRATED, undated, today);
+    assertThat(matching(filters(b -> b.includeMatured = true), undated, today, matured))
+        .containsExactly(undated, today, matured);
+  }
+
+  @Test
+  void ratingGradeMatchesTheLeadGradeAnyOfTheSelected() {
+    assertThat(
+            matching(
+                filters(b -> b.grades = Set.of(RatingGrade.AA, RatingGrade.UNRATED)),
+                CRISIL_AA_ICRA_A,
+                CRISIL_AAA_ICRA_D,
+                CARE_AA,
+                UNRATED))
+        .containsExactly(CRISIL_AA_ICRA_A, CARE_AA, UNRATED);
+    assertThat(
+            matching(
+                filters(b -> b.grades = Set.of(RatingGrade.DEFAULT)), CRISIL_AAA_ICRA_D, UNRATED))
+        .isEmpty();
+  }
+
+  @Test
+  void ratingAgencyMatchesRowsRatedByAnySelectedAgency() {
+    assertThat(
+            matching(
+                filters(b -> b.agencies = Set.of(RatingAgencyGroup.ICRA)),
+                CRISIL_AA_ICRA_A,
+                CARE_AA,
+                UNRATED))
+        .containsExactly(CRISIL_AA_ICRA_A);
+    assertThat(
+            matching(
+                filters(b -> b.agencies = Set.of(RatingAgencyGroup.CARE, RatingAgencyGroup.OTHER)),
+                CRISIL_AA_ICRA_A,
+                CARE_AA,
+                UNRATED))
+        .containsExactly(CARE_AA);
+  }
+
+  @Test
+  void ratingAgencyIgnoresAnAgencyWhoseRatingHasNoNotch() {
+    ScreenerBond withdrawnIcra =
+        bond("INE000000008")
+            .rated("CRISIL", "CRISIL AA")
+            .rated("ICRA Limited", "WITHDRAWN")
+            .build();
+
+    assertThat(matching(filters(b -> b.agencies = Set.of(RatingAgencyGroup.ICRA)), withdrawnIcra))
+        .isEmpty();
+  }
+
+  @Test
+  void groupsCombineWithAnd() {
+    ScreenerFilters gradeAaRatedByIcra =
+        filters(
+            b -> {
+              b.grades = Set.of(RatingGrade.AA);
+              b.agencies = Set.of(RatingAgencyGroup.ICRA);
+            });
+    ScreenerBond icraAa = bond("INE000000009").rated("ICRA Limited", "[ICRA]AA").build();
+
+    assertThat(matching(gradeAaRatedByIcra, CRISIL_AA_ICRA_A, CARE_AA, icraAa, CRISIL_AAA_ICRA_D))
+        .containsExactly(CRISIL_AA_ICRA_A, icraAa);
+  }
+
+  @Test
+  void hideDefaultsActsOnDefaultOnRecord() {
+    ScreenerBond leadD = bond("INE000000010").rated("CARE", "CARE D").build();
+
+    assertThat(
+            matching(
+                filters(b -> b.hideDefaults = true), CRISIL_AAA_ICRA_D, leadD, CRISIL_AA_ICRA_A))
+        .containsExactly(CRISIL_AA_ICRA_A);
+  }
+
+  @Test
+  void enumGroupsMatchAnySelectedValue() {
+    ScreenerBond psuSecuredSeniorMonthlyRegular =
+        bond("INE000000011")
+            .issuerType(IssuerType.GOVERNMENT_PSU)
+            .backing(Backing.SECURED)
+            .priority(RepaymentPriority.SENIOR)
+            .frequency(InterestFrequency.MONTHLY)
+            .structure(Structure.REGULAR)
+            .build();
+    ScreenerBond unknown = bond("INE000000012").build();
+
+    List<Consumer<ScreenerFiltersTest.Builder>> groups =
+        List.of(
+            b -> b.issuerTypes = Set.of(IssuerType.GOVERNMENT_PSU, IssuerType.NON_PSU),
+            b -> b.backings = Set.of(Backing.SECURED, Backing.UNSECURED),
+            b -> b.priorities = Set.of(RepaymentPriority.SENIOR, RepaymentPriority.SUBORDINATED),
+            b -> b.frequencies = Set.of(InterestFrequency.MONTHLY, InterestFrequency.YEARLY),
+            b -> b.structures = Set.of(Structure.REGULAR, Structure.ZERO_COUPON));
+    for (Consumer<ScreenerFiltersTest.Builder> group : groups) {
+      assertThat(matching(filters(group), psuSecuredSeniorMonthlyRegular, unknown))
+          .containsExactly(psuSecuredSeniorMonthlyRegular);
+    }
+    assertThat(
+            matching(
+                filters(
+                    b -> {
+                      b.issuerTypes = Set.of(IssuerType.NOT_KNOWN);
+                      b.backings = Set.of(Backing.NOT_KNOWN);
+                      b.priorities = Set.of(RepaymentPriority.NOT_KNOWN);
+                      b.frequencies = Set.of(InterestFrequency.OTHER);
+                      b.structures = Set.of(Structure.NOT_KNOWN);
+                    }),
+                psuSecuredSeniorMonthlyRegular,
+                unknown))
+        .containsExactly(unknown);
+  }
+
+  @Test
+  void issuerMatchesAnySelectedNameExactly() {
+    ScreenerBond bank = bond("INE000000013").issuer("STATE BANK OF INDIA").build();
+    ScreenerBond lowercase = bond("INE000000014").issuer("state bank of india").build();
+    ScreenerBond nameless = bond("INE000000015").issuer(null).build();
+    ScreenerBond other = bond("INE000000016").issuer("REC LIMITED").build();
+
+    assertThat(
+            matching(
+                filters(b -> b.issuers = Set.of("STATE BANK OF INDIA", "REC LIMITED")),
+                bank,
+                lowercase,
+                nameless,
+                other))
+        .containsExactly(bank, other);
+  }
+
+  @Test
+  void couponRangeDropsUnknownCouponsOnlyWhenActive() {
+    ScreenerBond seven = bond("INE000000017").coupon("7").build();
+    ScreenerBond twenty = bond("INE000000018").coupon("20.5").build();
+    ScreenerBond unknown = bond("INE000000019").coupon(null).build();
+
+    assertThat(matching(ScreenerFilters.NONE, seven, twenty, unknown))
+        .containsExactly(seven, twenty, unknown);
+    assertThat(
+            matching(
+                filters(b -> b.coupon = new CouponRange(new BigDecimal("7"), new BigDecimal("16"))),
+                seven,
+                twenty,
+                unknown))
+        .containsExactly(seven, twenty);
+    assertThat(
+            matching(
+                filters(b -> b.coupon = new CouponRange(BigDecimal.ZERO, new BigDecimal("15.75"))),
+                seven,
+                twenty,
+                unknown))
+        .containsExactly(seven);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "2026-11-29, false",
+    "2026-11-30, true",
+    "2027-11-30, true",
+    "2027-12-01, false",
+    ", false"
+  })
+  void maturesWithinOneYearPresetIsInclusiveAndNeverMatured(String redemption, boolean matches) {
+    LocalDate date = redemption == null ? null : LocalDate.parse(redemption);
+    ScreenerBond row = bond("INE000000020").redeems(date, AS_OF).build();
+    ScreenerFilters withinOneYear =
+        filters(
+            b -> {
+              b.maturity = new MaturityRange(BigDecimal.ZERO, BigDecimal.ONE);
+              b.includeMatured = true;
+            });
+
+    assertThat(matching(withinOneYear, row)).hasSize(matches ? 1 : 0);
+  }
+
+  @Test
+  void maturityRangeHasAnOpenTopAtTen() {
+    ScreenerBond far = bond("INE000000021").redeems(LocalDate.parse("2060-01-01"), AS_OF).build();
+    ScreenerBond near = bond("INE000000022").redeems(LocalDate.parse("2027-06-01"), AS_OF).build();
+    ScreenerBond undated = bond("INE000000023").redeems(null, AS_OF).build();
+
+    assertThat(
+            matching(
+                filters(b -> b.maturity = new MaturityRange(BigDecimal.ONE, new BigDecimal("10"))),
+                far,
+                near,
+                undated))
+        .containsExactly(far);
+  }
+
+  @Test
+  void queryWordsMatchIssuerIsinOrScripCodeIgnoringCase() {
+    ScreenerBond row =
+        bond("INE831R08076").issuer("Aditya Birla Housing Finance").scripCode("976009").build();
+    ScreenerBond nameless = bond("INE000000024").issuer(null).scripCode(null).build();
+
+    for (String query :
+        List.of(
+            "aditya",
+            "BIRLA housing",
+            "ine831r",
+            "976009 finance",
+            "R08\t976",
+            "ADITYA  birla",
+            "aditya\u00A0birla")) {
+      assertThat(matching(filters(b -> b.query = query), row, nameless))
+          .as(query)
+          .containsExactly(row);
+    }
+    assertThat(matching(filters(b -> b.query = "aditya tata"), row)).isEmpty();
+    assertThat(matching(filters(b -> b.query = "000000024"), row, nameless))
+        .containsExactly(nameless);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"%", "_", "a.ya", ".*", "[a]", "\\Q"})
+  void queryWordsAreLiteralText(String query) {
+    ScreenerBond plain = bond("INE000000025").issuer("Aditya").scripCode("1").build();
+    ScreenerBond literal =
+        bond("INE000000026").issuer("A%B_C a.ya .* [a] \\Q").scripCode("2").build();
+
+    assertThat(matching(filters(b -> b.query = query), plain, literal)).containsExactly(literal);
+  }
+
+  @Test
+  void queryWordLongerThanTheFieldDoesNotMatch() {
+    ScreenerBond row = bond("INE000000027").issuer("AB").scripCode("1").build();
+
+    assertThat(matching(filters(b -> b.query = "ABCDEFGHIJKLMNOPQ"), row)).isEmpty();
+  }
+
+  private static ScreenerFilters filters(Consumer<ScreenerFiltersTest.Builder> set) {
+    ScreenerFiltersTest.Builder builder = new ScreenerFiltersTest.Builder();
+    set.accept(builder);
+    return builder.build();
+  }
+
+  private static List<ScreenerBond> matching(ScreenerFilters filters, ScreenerBond... rows) {
+    ScreenerBondMatcher matcher = new ScreenerBondMatcher(filters, AS_OF);
+    return List.of(rows).stream().filter(matcher).toList();
+  }
+}
