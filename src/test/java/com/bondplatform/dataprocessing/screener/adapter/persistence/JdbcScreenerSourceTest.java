@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -35,6 +36,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -42,9 +44,11 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 /**
@@ -154,9 +158,12 @@ class JdbcScreenerSourceTest {
     }
     assertThat(ScreenerSql.CURRENT_RATINGS)
         .contains("DISTINCT ON (r.isin, r.rating_agency_name)")
-        .contains("r.source_category = 'CURRENT'")
-        .containsIgnoringWhitespaces(
-            "r.rating_date DESC NULLS LAST, r.first_recorded_at DESC, r.id");
+        .contains("r.source_category = 'CURRENT'");
+    assertThat(ScreenerSql.CURRENT_RATINGS.strip().replaceAll("\\s+", " "))
+        .as("the order ends with the ascending id tie-break")
+        .endsWith(
+            "ORDER BY r.isin, r.rating_agency_name, r.rating_date DESC NULLS LAST,"
+                + " r.first_recorded_at DESC, r.id");
     assertThat(ScreenerSql.CASH_FLOWS)
         .contains("upper(btrim(c.event_type)) = 'INTEREST' AND c.due_date IS NOT NULL")
         .contains("upper(btrim(c.event_type)) = 'PARTIAL REDEMPTION'")
@@ -249,7 +256,7 @@ class JdbcScreenerSourceTest {
     stubFullLoad();
     when(universeRow.getBigDecimal("volume_1d")).thenReturn(new BigDecimal("1.5"));
 
-    assertMappingFailure(ArithmeticException.class);
+    assertMappingFailure("Column volume_1d is not a whole number", ArithmeticException.class);
   }
 
   @Test
@@ -268,7 +275,8 @@ class JdbcScreenerSourceTest {
             any(SqlParameterSource.class),
             any(RowCallbackHandler.class));
 
-    assertMappingFailure(IllegalArgumentException.class);
+    assertMappingFailure(
+        "The interest dates of a security were refused", IllegalArgumentException.class);
   }
 
   @Test
@@ -276,7 +284,7 @@ class JdbcScreenerSourceTest {
     stubFullLoad();
     when(universeRow.getString("isin")).thenReturn(" ");
 
-    assertMappingFailure(IllegalArgumentException.class);
+    assertMappingFailure("Column isin is not an ISIN", IllegalArgumentException.class);
   }
 
   @Test
@@ -284,14 +292,127 @@ class JdbcScreenerSourceTest {
     stubFullLoad();
     when(universeRow.getObject("trade_date", LocalDate.class)).thenReturn(null);
 
-    assertMappingFailure(NullPointerException.class);
-  }
-
-  /** The load fails as a retrieval failure naming no value, keeping the cause, rolled back. */
-  private void assertMappingFailure(Class<? extends RuntimeException> cause) {
     assertThatThrownBy(() -> source.load(AS_OF))
         .isInstanceOf(DataRetrievalFailureException.class)
-        .hasMessage("A screener load row could not be read")
+        .hasMessage("Column trade_date has no value")
+        .hasNoCause();
+    verify(transactions).rollback(status);
+  }
+
+  @Test
+  void missingVolumeSumFailsAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    when(universeRow.getBigDecimal("volume_12m")).thenReturn(null);
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage("Column volume_12m has no value");
+  }
+
+  @Test
+  void missingIsinFailsAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    when(universeRow.getString("isin")).thenReturn(null);
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage("Column isin has no value");
+  }
+
+  @Test
+  void programmingErrorsAreNotRelabelledAsBadData() {
+    when(transactions.getTransaction(any())).thenReturn(status);
+    when(jdbc.queryForMap(ScreenerSql.LOCAL_LIMITS, Map.of()))
+        .thenThrow(new NullPointerException("a bug, not a row"));
+
+    assertThatThrownBy(() -> source.load(AS_OF)).isExactlyInstanceOf(NullPointerException.class);
+    verify(transactions).rollback(status);
+  }
+
+  @Test
+  void transactionThatCannotBeginFailsAsResourceFailure() {
+    CannotCreateTransactionException unreachable =
+        new CannotCreateTransactionException("Could not open JDBC Connection");
+    when(transactions.getTransaction(any())).thenThrow(unreachable);
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataAccessResourceFailureException.class)
+        .hasMessage("The screener load transaction failed")
+        .hasCause(unreachable);
+    verifyNoInteractions(jdbc);
+  }
+
+  @Test
+  void failingCommitFailsAsResourceFailure() throws SQLException {
+    stubFullLoad();
+    TransactionSystemException commitFailed = new TransactionSystemException("commit failed");
+    doThrow(commitFailed).when(transactions).commit(status);
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataAccessResourceFailureException.class)
+        .hasCause(commitFailed);
+  }
+
+  @Test
+  void failingRollbackFailsAsResourceFailure() {
+    when(transactions.getTransaction(any())).thenReturn(status);
+    when(jdbc.queryForObject(eq(ScreenerSql.ANCHOR), anyMap(), eq(LocalDate.class)))
+        .thenThrow(new QueryTimeoutException("canceling statement due to statement timeout"));
+    TransactionSystemException rollbackFailed = new TransactionSystemException("rollback failed");
+    doThrow(rollbackFailed).when(transactions).rollback(status);
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataAccessResourceFailureException.class)
+        .hasCause(rollbackFailed);
+  }
+
+  @Test
+  void missingRecordingTimeFailsAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    ResultSet undated = ratingRow();
+    when(undated.getObject("first_recorded_at", OffsetDateTime.class)).thenReturn(null);
+    doAnswer(
+            invocation -> {
+              invocation.<RowCallbackHandler>getArgument(2).processRow(undated);
+              return null;
+            })
+        .when(jdbc)
+        .query(
+            eq(ScreenerSql.CURRENT_RATINGS),
+            any(SqlParameterSource.class),
+            any(RowCallbackHandler.class));
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage("Column first_recorded_at has no value");
+  }
+
+  @Test
+  void missingDateArrayFailsAsRetrievalFailure() throws SQLException {
+    stubFullLoad();
+    ResultSet withoutDates = cashFlowRow();
+    when(withoutDates.getArray("last_dates")).thenReturn(null);
+    doAnswer(
+            invocation -> {
+              invocation.<RowCallbackHandler>getArgument(2).processRow(withoutDates);
+              return null;
+            })
+        .when(jdbc)
+        .query(
+            eq(ScreenerSql.CASH_FLOWS),
+            any(SqlParameterSource.class),
+            any(RowCallbackHandler.class));
+
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage("Column last_dates has no value");
+  }
+
+  /** The load fails as a retrieval failure naming at most the column, keeping the cause. */
+  private void assertMappingFailure(String message, Class<? extends RuntimeException> cause) {
+    assertThatThrownBy(() -> source.load(AS_OF))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage(message)
         .cause()
         .isInstanceOf(cause);
     verify(transactions).rollback(status);

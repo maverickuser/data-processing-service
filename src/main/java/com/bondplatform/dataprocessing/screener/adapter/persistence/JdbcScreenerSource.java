@@ -25,12 +25,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -61,16 +63,17 @@ public class JdbcScreenerSource implements ScreenerSource {
    * to 10 seconds locally, then reads the anchor date and, when there is one, the cash flows, the
    * current ratings and the universe. A failing statement rolls the transaction back and its {@code
    * DataAccessException} reaches the caller. A row that cannot be read into its values (a
-   * fractional volume, dates the interest schedule refuses, a blank ISIN, a missing required value)
-   * also rolls back, and fails as a {@link DataRetrievalFailureException} that keeps the cause and
-   * names no stored value.
+   * fractional volume, interest dates the schedule refuses, a blank ISIN, a required column without
+   * a value) also rolls back, and fails as a {@link DataRetrievalFailureException} that names at
+   * most the column, never a stored value. A transaction that cannot begin, commit or roll back
+   * fails as a {@link DataAccessResourceFailureException} with its cause.
    */
   @Override
   public ScreenerLoad load(LocalDate asOfDate) {
     try {
       return Objects.requireNonNull(readOnlySnapshot.execute(status -> loadInSnapshot(asOfDate)));
-    } catch (ArithmeticException | IllegalArgumentException | NullPointerException e) {
-      throw new DataRetrievalFailureException("A screener load row could not be read", e);
+    } catch (TransactionException e) {
+      throw new DataAccessResourceFailureException("The screener load transaction failed", e);
     }
   }
 
@@ -134,10 +137,10 @@ public class JdbcScreenerSource implements ScreenerSource {
         row.getString("collateral_status"),
         row.getString("seniority_repayment"),
         new LastTrade(
-            Objects.requireNonNull(date(row, "trade_date")),
+            requiredDate(row, "trade_date"),
             row.getBigDecimal("close_price"),
             row.getBigDecimal("face_value"),
-            wholeNumber(row.getBigDecimal("traded_volume"))),
+            wholeNumber(row, "traded_volume")),
         tradedVolumes(row),
         cashFlows.schedule(),
         cashFlows.hasPartialRedemption());
@@ -146,9 +149,12 @@ public class JdbcScreenerSource implements ScreenerSource {
   private static TradedVolumes tradedVolumes(ResultSet row) throws SQLException {
     Map<VolumePeriod, BigInteger> sums = new EnumMap<>(VolumePeriod.class);
     for (VolumePeriod period : VolumePeriod.values()) {
-      sums.put(
-          period,
-          Objects.requireNonNull(wholeNumber(row.getBigDecimal(ScreenerSql.volumeColumn(period)))));
+      String column = ScreenerSql.volumeColumn(period);
+      BigInteger sum = wholeNumber(row, column);
+      if (sum == null) {
+        throw missing(column);
+      }
+      sums.put(period, sum);
     }
     return new TradedVolumes(sums);
   }
@@ -159,20 +165,26 @@ public class JdbcScreenerSource implements ScreenerSource {
         row.getString("rating"),
         date(row, "rating_date"),
         row.getString("outlook"),
-        row.getObject("first_recorded_at", OffsetDateTime.class).toInstant());
+        recordedAt(row).toInstant());
   }
 
   private static CashFlowFacts cashFlowFacts(ResultSet row) throws SQLException {
-    InterestSchedule schedule =
-        new InterestSchedule(
-            row.getInt("interest_date_count"),
-            dates(row, "dates_from_as_of"),
-            dates(row, "last_dates"));
-    return new CashFlowFacts(schedule, row.getBoolean("has_partial_redemption"));
+    int count = row.getInt("interest_date_count");
+    List<LocalDate> fromAsOf = dates(row, "dates_from_as_of");
+    List<LocalDate> last = dates(row, "last_dates");
+    try {
+      InterestSchedule schedule = new InterestSchedule(count, fromAsOf, last);
+      return new CashFlowFacts(schedule, row.getBoolean("has_partial_redemption"));
+    } catch (IllegalArgumentException e) {
+      throw new DataRetrievalFailureException("The interest dates of a security were refused", e);
+    }
   }
 
   private static List<LocalDate> dates(ResultSet row, String column) throws SQLException {
     Array array = row.getArray(column);
+    if (array == null) {
+      throw missing(column);
+    }
     try {
       List<LocalDate> dates = new ArrayList<>();
       for (Object date : (Object[]) array.getArray()) {
@@ -185,16 +197,54 @@ public class JdbcScreenerSource implements ScreenerSource {
   }
 
   private static Isin isin(ResultSet row) throws SQLException {
-    return Isin.of(row.getString("isin"));
+    String isin = row.getString("isin");
+    if (isin == null) {
+      throw missing("isin");
+    }
+    try {
+      return Isin.of(isin);
+    } catch (IllegalArgumentException e) {
+      throw new DataRetrievalFailureException("Column isin is not an ISIN", e);
+    }
+  }
+
+  private static LocalDate requiredDate(ResultSet row, String column) throws SQLException {
+    LocalDate date = date(row, column);
+    if (date == null) {
+      throw missing(column);
+    }
+    return date;
+  }
+
+  private static OffsetDateTime recordedAt(ResultSet row) throws SQLException {
+    OffsetDateTime recordedAt = row.getObject("first_recorded_at", OffsetDateTime.class);
+    if (recordedAt == null) {
+      throw missing("first_recorded_at");
+    }
+    return recordedAt;
   }
 
   private static @Nullable LocalDate date(ResultSet row, String column) throws SQLException {
     return row.getObject(column, LocalDate.class);
   }
 
-  /** A stored volume as an exact whole number; the schema allows no fraction. */
-  private static @Nullable BigInteger wholeNumber(@Nullable BigDecimal volume) {
-    return volume == null ? null : volume.toBigIntegerExact();
+  /** A stored volume as an exact whole number, or null; the schema allows no fraction. */
+  private static @Nullable BigInteger wholeNumber(ResultSet row, String column)
+      throws SQLException {
+    BigDecimal volume = row.getBigDecimal(column);
+    if (volume == null) {
+      return null;
+    }
+    try {
+      return volume.toBigIntegerExact();
+    } catch (ArithmeticException e) {
+      throw new DataRetrievalFailureException("Column " + column + " is not a whole number", e);
+    }
+  }
+
+  /** The failure of a required column without a value; it names the column only. */
+  private static DataRetrievalFailureException missing(String column) {
+    return new DataRetrievalFailureException("Column " + column + " has no value");
   }
 
   /** What statement 3 says about one security's cash flows. */
