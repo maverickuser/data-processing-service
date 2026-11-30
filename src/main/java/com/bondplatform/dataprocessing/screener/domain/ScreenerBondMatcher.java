@@ -1,11 +1,8 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import java.time.LocalDate;
-import java.util.Collections;
-import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,10 +13,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
 
-  private static final Pattern WHITESPACE = Pattern.compile("\\p{IsWhite_Space}+");
-
   private final ScreenerFilters filters;
-  private final List<String> queryWords;
+  private final RatingAgencyGroup[] ratingAgencies;
+  private final String[] queryWords;
   private final boolean maturityActive;
   private final LocalDate earliestRedemption;
   private final @Nullable LocalDate latestRedemption;
@@ -32,8 +28,8 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
    */
   public ScreenerBondMatcher(ScreenerFilters filters, LocalDate asOfDate) {
     this.filters = filters;
-    String query = filters.query();
-    this.queryWords = query == null ? List.of() : List.of(WHITESPACE.split(query));
+    this.ratingAgencies = filters.ratingAgencies().toArray(new RatingAgencyGroup[0]);
+    this.queryWords = filters.queryWords().toArray(new String[0]);
     this.maturityActive = filters.maturityRange().isActive();
     this.earliestRedemption = filters.maturityRange().earliest(asOfDate);
     this.latestRedemption = filters.maturityRange().latest(asOfDate);
@@ -50,8 +46,7 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
     return (filters.includeMatured() || !bond.matured())
         && !(filters.hideDefaults() && bond.defaultOnRecord())
         && allows(filters.ratingGrades(), bond.grade())
-        && (filters.ratingAgencies().isEmpty()
-            || !Collections.disjoint(filters.ratingAgencies(), bond.ratedBy()))
+        && isRatedBySelectedAgency(bond.ratedBy())
         && allows(filters.issuerTypes(), bond.issuerType())
         && allows(filters.backings(), bond.backing())
         && allows(filters.repaymentPriorities(), bond.repaymentPriority())
@@ -65,6 +60,19 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
 
   private static <T> boolean allows(Set<T> selected, T value) {
     return selected.isEmpty() || selected.contains(value);
+  }
+
+  /** Indexed loop over an array, so no iterator is allocated per row. */
+  private boolean isRatedBySelectedAgency(Set<RatingAgencyGroup> ratedBy) {
+    if (ratingAgencies.length == 0) {
+      return true;
+    }
+    for (int index = 0; index < ratingAgencies.length; index++) {
+      if (ratedBy.contains(ratingAgencies[index])) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private boolean matchesMaturity(@Nullable LocalDate redemptionDate) {
@@ -82,7 +90,8 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
   }
 
   private boolean matchesQuery(ScreenerBond bond) {
-    for (String word : queryWords) {
+    for (int index = 0; index < queryWords.length; index++) {
+      String word = queryWords[index];
       if (!containsIgnoringCase(bond.issuerName(), word)
           && !containsIgnoringCase(bond.isin().value(), word)
           && !containsIgnoringCase(bond.bseScripCode(), word)) {

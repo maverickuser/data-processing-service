@@ -68,6 +68,11 @@ class ScreenerFiltersTest {
         "",
         " bank",
         "bank ",
+        "zzz ",
+        "\u00A0",
+        "\u00A0\u2003\u00A0",
+        "\u00A0bank",
+        "bank\u2003",
         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       })
   void rejectsQueryOutsideItsCap(String query) {
@@ -75,6 +80,15 @@ class ScreenerFiltersTest {
     builder.query = query;
 
     assertThatIllegalArgumentException().isThrownBy(builder::build);
+  }
+
+  @Test
+  void splitsQueryWordsAtEveryUnicodeWhitespaceRun() {
+    Builder builder = new Builder();
+    builder.query = "aditya\u00A0 birla\thousing";
+
+    assertThat(builder.build().queryWords()).containsExactly("aditya", "birla", "housing");
+    assertThat(ScreenerFilters.NONE.queryWords()).isEmpty();
   }
 
   @Test

@@ -240,7 +240,13 @@ class ScreenerBondMatcherTest {
 
     for (String query :
         List.of(
-            "aditya", "BIRLA housing", "ine831r", "976009 finance", "R08\t976", "ADITYA  birla")) {
+            "aditya",
+            "BIRLA housing",
+            "ine831r",
+            "976009 finance",
+            "R08\t976",
+            "ADITYA  birla",
+            "aditya\u00A0birla")) {
       assertThat(matching(filters(b -> b.query = query), row, nameless))
           .as(query)
           .containsExactly(row);

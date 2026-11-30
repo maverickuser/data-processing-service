@@ -3,7 +3,9 @@ package com.bondplatform.dataprocessing.screener.domain;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -11,7 +13,9 @@ import org.jspecify.annotations.Nullable;
  * does not restrict; a set is an OR within its group, and the groups combine with AND. Built by the
  * query parser, which applies the same caps; {@link ScreenerBondMatcher} evaluates it.
  *
- * @param query the {@code q} text, trimmed and non-blank, at most 64 characters, or {@code null}
+ * @param query the {@code q} text, at most 64 characters, with no Unicode whitespace ({@code
+ *     \p{IsWhite_Space}}, no-break space included) at either end, so it has at least one word; or
+ *     {@code null}
  * @param issuers the names of the issuer parameter, at most 20, each 1–256 characters, matched
  *     exactly
  * @param ratingGrades the values of the ratingGrade parameter, matched against the lead rating's
@@ -52,6 +56,13 @@ public record ScreenerFilters(
   /** The longest {@code issuer} value, in characters. */
   public static final int MAX_ISSUER_LENGTH = 256;
 
+  /** A run of Unicode whitespace, no-break space included, which separates {@code q} words. */
+  private static final Pattern WORD_SEPARATOR = Pattern.compile("\\p{IsWhite_Space}+");
+
+  /** Text that neither starts nor ends with Unicode whitespace, so it has at least one word. */
+  private static final Pattern TRIMMED_TEXT =
+      Pattern.compile("[^\\p{IsWhite_Space}](?:.*[^\\p{IsWhite_Space}])?", Pattern.DOTALL);
+
   /** No filter set: every row of the universe that is not matured. */
   public static final ScreenerFilters NONE =
       new ScreenerFilters(
@@ -72,12 +83,12 @@ public record ScreenerFilters(
   /**
    * Checks the caps and keeps unmodifiable copies of the sets.
    *
-   * @throws IllegalArgumentException if {@code query} is blank, untrimmed or too long, or the
-   *     issuers are too many or one is empty or too long
+   * @throws IllegalArgumentException if {@code query} is too long, has no word, or starts or ends
+   *     with Unicode whitespace, or the issuers are too many or one is empty or too long
    */
   public ScreenerFilters {
     if (query != null
-        && (query.isEmpty() || !query.strip().equals(query) || query.length() > MAX_QUERY_LENGTH)) {
+        && (query.length() > MAX_QUERY_LENGTH || !TRIMMED_TEXT.matcher(query).matches())) {
       throw new IllegalArgumentException("Query must be trimmed, non-blank and within the cap");
     }
     if (issuers.size() > MAX_ISSUERS
@@ -124,6 +135,15 @@ public record ScreenerFilters(
       }
     }
     return count;
+  }
+
+  /**
+   * Returns the words of the {@code q} text: the text split at every run of Unicode whitespace.
+   *
+   * @return the words in order, never blank; empty without a {@code q} text
+   */
+  public List<String> queryWords() {
+    return query == null ? List.of() : List.of(WORD_SEPARATOR.split(query));
   }
 
   private static <E extends Enum<E>> Set<E> enumSet(Class<E> type, Collection<E> values) {

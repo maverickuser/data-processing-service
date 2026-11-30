@@ -1456,7 +1456,7 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
 
 | Parameter | Values | Matches rows where |
 |---|---|---|
-| `q` | Text, at most 64 characters after trimming; blank is absent | Every whitespace-separated word occurs, ignoring case, in the issuer name, the ISIN, or the BSE scrip code (plain substring match, no pattern characters) |
+| `q` | Text, at most 64 characters after trimming; blank is absent. Whitespace here is Unicode whitespace (`\p{IsWhite_Space}`, no-break space included) for trimming, for blank, and for splitting words, so a value of only no-break spaces is absent, not a filter that matches everything; `ScreenerFilters` refuses a `q` that is untrimmed or has no word | Every whitespace-separated word occurs, ignoring case, in the issuer name, the ISIN, or the BSE scrip code (plain substring match, no pattern characters) |
 | `issuer` | Repeated, at most 20 distinct values, each 1–256 characters | `issuer_name` equals one of them exactly |
 | `ratingGrade` | Repeated: `AAA`, `AA`, `A`, `BBB`, `BELOW_BBB`, `DEFAULT`, `UNRATED` | The lead rating's grade is one of them |
 | `ratingAgency` | Repeated: `CRISIL`, `ICRA`, `INDIA_RATINGS`, `CARE`, `OTHER` | The row is rated by any selected agency: its rated-by set (section 20.6) contains at least one of them. So unrated rows never match, and `ratingGrade=AA&ratingAgency=ICRA` means "lead grade AA and rated by ICRA" |
