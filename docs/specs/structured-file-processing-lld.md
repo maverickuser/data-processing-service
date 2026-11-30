@@ -1693,11 +1693,11 @@ Targets:
 
 **Loading.** One read-only `REPEATABLE READ` transaction as `processing_reader` runs a fixed set of statements, an anchor read and three statements, so all of them see the same moment. Each statement is bounded by the 10-second `statement_timeout`. The transaction first sets `work_mem` to 32 MB and `statement_timeout` to 10 seconds locally (`set_config(…, true)`), so the bounds hold whatever role runs it, then reads the anchor date. Every date the statements compare with is a bound parameter computed in Java from the anchor: the universe start (`VolumePeriod.TWELVE_MONTHS.windowStartExclusive(anchor)`) and each period's exclusive window start (`VolumePeriod.windowStartExclusive(anchor)`), plus the as-of date; no statement does date or interval arithmetic. Statements 2 and 3 select the universe with the same bound window (an `EXISTS` on the V12 index). With no anchor nothing else is read (D8, 2026-11-30).
 
-1. **Universe, latest trade and volumes.** One index-only range read on `security_daily_market_summaries_bse_by_isin` over `(anchor − 12 months, anchor]` gives, per ISIN:
-   - the latest summary's price, face value, volume, scrip code and trade date;
-   - the 14 volume sums, as `sum(traded_volume) FILTER (WHERE trade_date > anchor − P)`.
+1. **Universe, latest trade and volumes.** Per security, read from `securities` with two lateral reads on `security_daily_market_summaries_bse_by_isin`:
+   - an index-only range read of that ISIN's BSE summaries over `(anchor − 12 months, anchor]`. It gives their count and the 14 volume sums, as `sum(traded_volume) FILTER (WHERE trade_date > anchor − P)`. A security with no summary in the window (count 0) is not in the universe;
+   - an index-only read of its latest summary on or before the anchor: price, face value, volume, scrip code and trade date.
 
-   These are joined to `securities` for the scalar fields. The anchor comes first, from the end of the existing `(trade_date, exchange_name, isin)` index, in its own `max(trade_date)` read before statement 1, because the window starts bound in statement 1 are computed from it.
+   The statement is written per security on purpose (D8a, 2026-11-30). Grouping every summary in the window in one aggregate lets the planner choose a parallel `Seq Scan` of the summaries table when the whole table lies in the window, which is the worst-case seed. `I-SCR-15a` forbids that scan. The anchor comes first, from the end of the existing `(trade_date, exchange_name, isin)` index, in its own `max(trade_date)` read before statement 1, because the window starts bound in statement 1 are computed from it.
 2. **Current ratings.** Every agency's current rating for the universe: `DISTINCT ON (isin, rating_agency_name)` over `CURRENT` ratings, ordered by rating date (undated last), then recording time, then `id`, which is the choice of `CurrentRatingSelector` for `GET /v1/securities/{isin}`. This is about 10⁴–10⁵ rows read once per load; the transaction sets `work_mem` locally to 32 MB so the sort stays in memory.
 3. **Cash flows.** Per universe ISIN, read on `security_cash_flows_interest_by_due_date`:
    - the count of distinct interest dates, capped at 2 (for the `AT_MATURITY` rule);
@@ -1726,13 +1726,13 @@ The rows are mapped to `BigDecimal`, `BigInteger` and `LocalDate` without roundi
 - Two copies exist briefly during a refresh, about 40 MB.
 - Per-request working sets, such as an index array of 10⁴ references to sort, are a few hundred kilobytes.
 
-The memory setting does not change. `I-SCR-15a` measures the retained heap of one copy at the worst-case volume, and the PR records it. If it exceeds 200 MB, the memory setting is revisited at the gate.
+The memory setting does not change. `I-SCR-15a` measures the retained heap of one copy at the worst-case volume, and the PR records it. If it exceeds 200 MiB, `I-SCR-15a` fails and the memory setting is revisited at the gate.
 
 **Indexes** (re-evaluated at G2 review). Only what the load statements need is kept, as migrations V12–V14 (section 22.1):
 
 | Migration | Index | Why the load needs it |
 |---|---|---|
-| V12 | `security_daily_market_summaries_bse_by_isin`, covering | Step 1 reads up to 2.5 million summaries per load. With the covering index this is an index-only range read; without it every summary row would be fetched from the table |
+| V12 | `security_daily_market_summaries_bse_by_isin`, covering | Step 1 reads up to 2.5 million summaries per load, one index-only range read per security plus one latest-summary read. Without the covering index every summary row would be fetched from the table |
 | V13 | `security_cash_flows_interest_by_due_date`, partial | Step 3 needs each ISIN's interest dates in order and only a handful of them. Without it each load would scan and sort every cash flow |
 | V14 | `security_cash_flows_partial_redemptions`, partial | Step 3's flag becomes an index-only semi-join over a few rows, instead of a second full scan of cash flows |
 
@@ -1769,7 +1769,22 @@ The bonds mix is:
 
 Each bonds request is paired with its facets request, plus 10% extra facets-only requests with `issuerSearch`.
 
-`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows or a node that sorts on disk. It also prints the credit model below and the retained heap. `I-SCR-15b` fails when a bonds or facets line exceeds p95 300 ms or p99 800 ms.
+`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows, a node that sorts on disk or any temporary blocks written, or the universe statement's plan does not read `security_daily_market_summaries_bse_by_isin`. It also fails when the credit model below puts 10 loads an hour above half of the baseline, or one copy retains more than 200 MiB, and prints both figures. `I-SCR-15b` fails when a bonds or facets line exceeds p95 300 ms or p99 800 ms.
+
+**Statement 1's shape (D8a, measured 2026-11-30).** The first form of statement 1 grouped every BSE summary in the window in one aggregate. On the worst-case seed the planner read it with a parallel `Seq Scan`, so `I-SCR-15a` failed. Four forms were tried. Two, V0 and V3, were timed over ten runs each and are tabulated below; V1 and V2 were checked for plan shape only, as both kept the `Seq Scan`. A run was the four load statements as `processing_reader`, without the Java build of the copy, on a 10-vCPU arm64 machine:
+
+| Form | Summaries read by | Database CPU-s per run, mean / max | Run wall time, median / max | `I-SCR-15a` |
+|---|---|---|---|---|
+| V0, one grouped aggregate (the first form) | parallel `Seq Scan` | 2.585 / 2.957 | 2,546 / 3,055 ms | fails |
+| V3, per-security lateral range reads (adopted) | index-only range reads on V12 | 1.691–2.099 / 2.023–2.191 (two passes) | 1,665–2,090 / 2,193–2,505 ms (two passes) | passes |
+
+With V3's highest CPU time, 10 loads an hour cost 10 × 2 × 2.191 ≈ 43.8 CPU-seconds, about 6.1% of the 720 CPU-second baseline.
+
+Two alternatives were rejected:
+- **V1, filtering at query level** (`traded_volume > 0` in the grouped read). It changes which securities are in the universe: one whose window volumes are all null or 0 would drop out. It also leaves the plan unchanged: a `Seq Scan` that removes 2% of the seed's rows (its null volumes).
+- **V2, a further covering index** `(trade_date, isin) INCLUDE (traded_volume) WHERE exchange_name = 'BSE'`, alone or with V1. The planner ignores it and keeps the `Seq Scan`. It would cost a migration, about 97 MB at the worst case, and about 16 ms more per 10,000-row trade day written.
+
+Forcing the plan with `enable_seqscan` off was measured only for comparison and is not used: the load runs with normal planner settings.
 
 Both print their measurements for the PR description. `I-SCR-15a` runs in the loader PR, as a gate before the code that serves from the copy. `I-SCR-15b` runs after the controller and request observer exist, as a gate before the routes PR.
 
@@ -1786,7 +1801,7 @@ database CPU-seconds per hour = loads per hour × 2 × measured CPU-seconds per 
 baseline budget per hour      = 0.2 × 3,600 = 720 CPU-seconds
 ```
 
-`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, implementation stops after the loader PR (D8a, before D11) and a new decision is taken with the owner (decision 0011).
+`I-SCR-15a` prints the share of the hourly baseline that 10 loads use, and the number of loads per hour the baseline sustains; the plan records both. At this lifetime a shortfall is not expected; if the measured share exceeds half of the baseline, `I-SCR-15a` fails and implementation stops after the loader PR (D8a, before D11) and a new decision is taken with the owner (decision 0011).
 
 Request volume does not reach the database: rows are computed in memory, so the screener's database load depends on environments, not requests.
 

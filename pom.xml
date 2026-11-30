@@ -25,6 +25,10 @@
 
     <!-- `make test-integration` sets this to run the *IT tests alone. -->
     <skipUnitTests>false</skipUnitTests>
+    <!-- Integration tests run every *IT except the load tests (JUnit tag `load`); `make test-load`
+         runs only those, by setting the first property to `load` and the second to nothing. -->
+    <integrationTestGroups></integrationTestGroups>
+    <integrationTestExcludedGroups>load</integrationTestExcludedGroups>
 
     <jspecify.version>1.0.1</jspecify.version>
     <swagger-ui.version>5.33.1</swagger-ui.version>
@@ -374,11 +378,13 @@
         </configuration>
       </plugin>
 
-      <!-- Integration tests: *IT. Run in the verify phase. -->
+      <!-- Integration tests: *IT. Run in the verify phase; the `load` tag only by `make test-load`. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
         <configuration>
+          <groups>${integrationTestGroups}</groups>
+          <excludedGroups>${integrationTestExcludedGroups}</excludedGroups>
           <!-- Tests never reach real AWS: fixed fake credentials, and no instance-metadata lookups. -->
           <systemPropertyVariables>
             <aws.accessKeyId>test</aws.accessKeyId>
