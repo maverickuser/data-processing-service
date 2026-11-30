@@ -1,0 +1,133 @@
+package com.bondplatform.dataprocessing.screener.application;
+
+import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.spi.LoggingEventBuilder;
+import org.springframework.dao.DataAccessException;
+
+/**
+ * Keeps the execution environment's one screener copy and refreshes it inside the invocation that
+ * finds it due (LLD section 20.9). No thread or timer runs in the background, and nothing is loaded
+ * until the first call, so no copy is ever part of a SnapStart snapshot.
+ *
+ * <p>A copy is due when there is none or, by the injected clock, it is older than {@link
+ * #REQUEST_LIFETIME} for a request or {@link #WARM_UP_LIFETIME} for the warm-up; a copy exactly
+ * that old is still served. A load that fails leaves no copy, so a stale one is never served past
+ * its hour and the next call loads again.
+ *
+ * <p>Lambda gives an environment one invocation at a time, so calls never overlap there. The
+ * methods are still synchronized, so that concurrent callers (such as tests) never load twice or
+ * see a half-replaced copy; uncontended, the lock costs nothing measurable.
+ */
+public class ScreenerCopyHolder {
+
+  /** How long a request may serve a copy after it was loaded. */
+  public static final Duration REQUEST_LIFETIME = Duration.ofMinutes(60);
+
+  /** How old a copy may be before the warm-up reloads it, five minutes before its hour ends. */
+  public static final Duration WARM_UP_LIFETIME = Duration.ofMinutes(55);
+
+  private static final Logger LOG = LoggerFactory.getLogger(ScreenerCopyHolder.class);
+
+  private final ScreenerCopyLoader loader;
+  private final Clock clock;
+  private @Nullable ScreenerCopy copy;
+
+  /** Creates an empty holder; nothing is loaded until the first call. */
+  public ScreenerCopyHolder(ScreenerCopyLoader loader, Clock clock) {
+    this.loader = loader;
+    this.clock = clock;
+  }
+
+  /**
+   * Returns the copy a request serves from, loading it first when there is none or it is older than
+   * {@link #REQUEST_LIFETIME}.
+   *
+   * @throws ScreenerCopyUnavailableException when the load fails; no copy is kept
+   */
+  public synchronized HeldScreenerCopy current() {
+    return copyFor(Trigger.REQUEST);
+  }
+
+  /**
+   * Returns the copy after the warm-up's check, loading it first when there is none or it is older
+   * than {@link #WARM_UP_LIFETIME}.
+   *
+   * @throws ScreenerCopyUnavailableException when the load fails; no copy is kept
+   */
+  public synchronized HeldScreenerCopy currentForWarmUp() {
+    return copyFor(Trigger.WARM_UP);
+  }
+
+  private HeldScreenerCopy copyFor(Trigger trigger) {
+    Instant now = clock.instant();
+    ScreenerCopy held = copy;
+    if (held != null && !ageAt(held, now).minus(trigger.lifetime).isPositive()) {
+      return new HeldScreenerCopy(held, false);
+    }
+    // Dropped before loading, so a failed load of any kind leaves no copy to serve.
+    copy = null;
+    ScreenerCopy loaded = load(trigger);
+    copy = loaded;
+    logLoaded(trigger, loaded, now, held);
+    return new HeldScreenerCopy(loaded, true);
+  }
+
+  private ScreenerCopy load(Trigger trigger) {
+    try {
+      return loader.load();
+    } catch (RuntimeException e) {
+      // The exception's message can quote the database, so only its type is logged.
+      LOG.atWarn()
+          .addKeyValue("trigger", trigger.wireName)
+          .addKeyValue("exceptionClass", e.getClass().getName())
+          .log("Screener copy load failed");
+      if (e instanceof DataAccessException failure) {
+        throw new ScreenerCopyUnavailableException(failure);
+      }
+      throw e;
+    }
+  }
+
+  private void logLoaded(
+      Trigger trigger, ScreenerCopy loaded, Instant startedAt, @Nullable ScreenerCopy replaced) {
+    LoggingEventBuilder line =
+        LOG.atInfo()
+            .addKeyValue("trigger", trigger.wireName)
+            .addKeyValue("rows", loaded.rows().size())
+            .addKeyValue("durationMs", Duration.between(startedAt, clock.instant()).toMillis());
+    // Without any BSE summary the copy has no latest trade date; without an earlier copy, no age.
+    LocalDate latestTradeDate = loaded.anchorDate();
+    if (latestTradeDate != null) {
+      line = line.addKeyValue("latestTradeDate", latestTradeDate.toString());
+    }
+    if (replaced != null) {
+      line = line.addKeyValue("replacedAgeSeconds", ageAt(replaced, startedAt).toSeconds());
+    }
+    line.log("Screener copy loaded");
+  }
+
+  private static Duration ageAt(ScreenerCopy held, Instant now) {
+    return Duration.between(held.loadedAt(), now);
+  }
+
+  /** Why a copy is checked: each trigger has its own lifetime and log name (LLD section 20.10). */
+  private enum Trigger {
+    REQUEST("request", REQUEST_LIFETIME),
+    WARM_UP("warmUp", WARM_UP_LIFETIME);
+
+    private final String wireName;
+    private final Duration lifetime;
+
+    Trigger(String wireName, Duration lifetime) {
+      this.wireName = wireName;
+      this.lifetime = lifetime;
+    }
+  }
+}

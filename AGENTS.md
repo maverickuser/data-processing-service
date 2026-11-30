@@ -50,9 +50,9 @@ src/main/java/com/bondplatform/dataprocessing/
   outbox/                       outbox table, dispatcher, SQS publishers
   pipeline/                     dataset handlers joining source, both stages, and publication for a job
   review/                       public read APIs
-  screener/                     bond screener: rating values, derived row attributes, origin check of /v1/screener, the copy loader (no route yet)
+  screener/                     bond screener: rating values, derived row attributes, origin check of /v1/screener, the copy loader, holder and warm-up (no route yet)
   operations/                   retention cleanup, failing of stuck jobs
-  lambda/                       thin Lambda entry points: API, queue, sweeper, retention, migration
+  lambda/                       thin Lambda entry points: read API (with the screener warm-up), submission API, queue, sweeper, retention, migration
   shared/                       value types (Isin, Percent), clock and ID suppliers, problem details
 src/main/resources/db/migration Flyway migrations for securities_data and data_processing
 src/test/java                   unit tests (*Test) and integration tests (*IT)
