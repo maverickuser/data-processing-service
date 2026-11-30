@@ -53,7 +53,8 @@ public record ScreenerBond(
     Backing backing,
     RepaymentPriority repaymentPriority,
     IssuerType issuerType,
-    boolean defaultOnRecord) {
+    boolean defaultOnRecord)
+    implements BondSortKey {
 
   /**
    * Keeps unmodifiable copies of the collections.
@@ -75,7 +76,20 @@ public record ScreenerBond(
     return rating == null ? RatingGrade.UNRATED : rating.grade();
   }
 
+  /** Returns the lead rating's notch, or {@code null} when the row is unrated. */
+  @Override
+  public @Nullable Notch leadNotch() {
+    return rating == null ? null : rating.notch();
+  }
+
+  /** Returns the latest summary's close price, or {@code null} when not stored. */
+  @Override
+  public @Nullable BigDecimal closePrice() {
+    return lastTrade.closePrice();
+  }
+
   /** Returns the traded volume of one period, in bond units. */
+  @Override
   public BigInteger tradedVolume(VolumePeriod period) {
     return tradedVolumes.forPeriod(period);
   }

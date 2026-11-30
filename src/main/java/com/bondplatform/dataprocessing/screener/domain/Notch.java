@@ -179,6 +179,16 @@ public enum Notch {
     return PLUS_VARIANT.matcher(MINUS_VARIANT.matcher(text).replaceAll("-")).replaceAll("+");
   }
 
+  /**
+   * Returns the notch whose label is exactly a text.
+   *
+   * @param label a label such as {@code AA+}
+   * @return the notch, or empty when no notch has that label
+   */
+  static Optional<Notch> forLabel(String label) {
+    return Optional.ofNullable(BY_LABEL.get(label));
+  }
+
   /** Returns the notch as written in ratings and responses, such as {@code AA+}. */
   public String label() {
     return label;
