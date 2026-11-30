@@ -1,0 +1,56 @@
+name: load
+
+# The load tests (JUnit tag `load`, `make test-load`; LLD section 20.9) at the design's worst-case
+# volume, on pull requests that change the screener or a migration. Nothing here deploys or uses
+# AWS credentials: each test starts its own resource-limited PostgreSQL container on the runner.
+# Not part of `ci passed`: the reviewer requires it green on the PR that adds a load case, and it is
+# informational afterwards.
+on:
+  pull_request:
+    # `edited` reruns the check when a stacked PR is retargeted after its parent merges.
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - 'src/main/java/com/bondplatform/dataprocessing/screener/**'
+      - 'src/test/java/com/bondplatform/dataprocessing/screener/**'
+      - 'src/main/resources/db/migration/**'
+      - '.github/workflows/load.yml'
+
+permissions:
+  contents: read
+
+# As in ci.yml: a newer push cancels the run it replaces, and an `edited` event that only changes the
+# title or description gets its own group, so it never cancels a newer commit's run.
+concurrency:
+  group: load-${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edited' || '' }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '25'
+  JAVA_DISTRIBUTION: temurin
+
+jobs:
+  load-test:
+    name: load tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Load tests (the measurements and the runner's size are printed in this step's log)
+        env:
+          # Makes a load test fail rather than skip when Docker is missing.
+          CI: 'true'
+        run: make test-load
+      - name: Upload load test reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: load-test-reports
+          if-no-files-found: ignore
+          path: target/failsafe-reports/

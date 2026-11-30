@@ -5,7 +5,7 @@ TERRAFORM ?= terraform
 # Every Terraform directory, each checked on its own with its committed provider lock file
 INFRA_DIRS := infra/modules/network infra/bootstrap infra/persistent infra/application
 
-.PHONY: compile package check-package fmt lint build test-unit coverage-check test-integration check-contracts check-docs check-infra
+.PHONY: compile package check-package fmt lint build test-unit coverage-check test-integration test-load check-contracts check-docs check-infra
 
 ## compile: compile main and test sources; Error Prone and NullAway findings fail it
 compile:
@@ -43,9 +43,14 @@ coverage-check: test-unit
 	python3 scripts/test_check_coverage.py
 	python3 scripts/check_coverage.py $(COVERAGE_REPORT)
 
-## test-integration: run integration tests only (*IT); needs Docker once tests use Testcontainers
+## test-integration: run integration tests only (*IT), except those tagged `load`; needs Docker once tests use Testcontainers
 test-integration:
 	$(MVN) verify -DskipUnitTests=true -Dassembly.skipAssembly=true
+
+## test-load: run only the load tests (*IT tagged `load`, such as I-SCR-15a) on a resource-limited PostgreSQL 16 in Docker;
+## each prints its measurements and the machine's size. Never against production: each starts its own container
+test-load:
+	$(MVN) verify -DskipUnitTests=true -Dassembly.skipAssembly=true -DintegrationTestGroups=load -DintegrationTestExcludedGroups=
 
 ## check-contracts: the four processing contracts are present and well formed; each OpenAPI document is equal in YAML and JSON
 check-contracts:

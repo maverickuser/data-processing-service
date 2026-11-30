@@ -31,7 +31,7 @@ Do not resolve a contradiction between documents by inventing behaviour. Name th
 ## Repository map
 
 ```text
-.github/workflows/              ci, package, deploy, destroy-application, smoke
+.github/workflows/              ci, load, package, deploy, destroy-application, smoke
 contracts/                      four YAML processing contracts, packaged as classpath resources
 docs/                           specs, plans, engineering standards, decision records
 scripts/                        contract, docs, coverage, and package checks; release and smoke scripts, with tests
@@ -74,7 +74,8 @@ A documented command must never be a placeholder that returns success. All need 
 | `make lint` | Checkstyle, Error Prone with NullAway, ArchUnit rules |
 | `make test-unit` | Unit tests only, no Docker, with a unit-only coverage report |
 | `make coverage-check` | Fail unless unit line coverage is strictly greater than 95% |
-| `make test-integration` | Integration tests only (`*IT`). Database tests use Testcontainers PostgreSQL 16 and are skipped on a machine without Docker; CI requires Docker |
+| `make test-integration` | Integration tests only (`*IT`), except those tagged `load`. Database tests use Testcontainers PostgreSQL 16 and are skipped on a machine without Docker; CI requires Docker |
+| `make test-load` | Load tests only (`*IT` tagged `load`, such as I-SCR-15a): the design's worst-case volume in their own resource-limited PostgreSQL 16 container, never production; each prints its measurements and the machine's size. Needs Docker; `load.yml` runs it on PRs that touch the screener or a migration, outside `ci passed` |
 | `make build` | Compile, run all tests, and package the Lambda artifact `target/data-processing-service-lambda.zip` |
 | `make check-contracts` | Validate the four YAML contracts and both OpenAPI documents (YAML and JSON equivalent) |
 | `make check-docs` | Check documentation against the checkout: relative links, paths and the repository map in this file, `make` targets named in any document, and the decision-record index |
@@ -129,7 +130,7 @@ The planned build (nine stacks, plan PRs 00–48) is complete. New work is one P
 
 ## CI and CD
 
-GitHub Actions only. `ci.yml` runs on every pull request, whatever its base branch, without AWS credentials, as staged jobs: compile, then static analysis, unit tests and coverage, and contracts and documentation; integration tests after unit tests; package last. The `ci passed` job succeeds only when every stage did and is the check required on `main`. **Every merge to `main` deploys to production** (`deploy.yml`, also runnable by hand), so a PR must be safe to release as it stands. Deployment and the manual application teardown (`destroy-application.yml`) assume an AWS role through OIDC using the `AWS_ROLE_TO_ASSUME` secret. Teardown removes only `infra/application`; it never removes the database or any S3 bucket. It does delete the SQS queues (dead-letter messages included) and the function log groups. Smoke tests (`smoke.yml`) run after each successful deployment, send only unsigned requests, and need no AWS credentials. Pull requests never touch real AWS.
+GitHub Actions only. `ci.yml` runs on every pull request, whatever its base branch, without AWS credentials, as staged jobs: compile, then static analysis, unit tests and coverage, and contracts and documentation; integration tests after unit tests; package last. The `ci passed` job succeeds only when every stage did and is the check required on `main`. `load.yml` runs `make test-load`, also without AWS credentials, on pull requests that touch `screener/**` or `db/migration/**`; it is not part of `ci passed` (LLD 20.9). **Every merge to `main` deploys to production** (`deploy.yml`, also runnable by hand), so a PR must be safe to release as it stands. Deployment and the manual application teardown (`destroy-application.yml`) assume an AWS role through OIDC using the `AWS_ROLE_TO_ASSUME` secret. Teardown removes only `infra/application`; it never removes the database or any S3 bucket. It does delete the SQS queues (dead-letter messages included) and the function log groups. Smoke tests (`smoke.yml`) run after each successful deployment, send only unsigned requests, and need no AWS credentials. Pull requests never touch real AWS.
 
 ## Context management
 

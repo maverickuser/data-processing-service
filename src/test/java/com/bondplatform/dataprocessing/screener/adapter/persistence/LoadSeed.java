@@ -1,0 +1,108 @@
+package com.bondplatform.dataprocessing.screener.adapter.persistence;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * The SQL that seeds the screener's design worst case (LLD section 20.9) set-wise, with {@code
+ * generate_series}, so millions of rows take one statement each. Every value is derived from the
+ * security's number and the day, so a run is repeatable. Summaries are inserted in trade-date
+ * order, as daily bhavcopy files write them. After the inserts the tables are vacuumed and
+ * analysed, as autovacuum keeps them in production, and a checkpoint is taken so no write-back runs
+ * during the loads.
+ */
+final class LoadSeed {
+
+  private static final String REQUEST = "'00000000-0000-4000-8000-000000000001'";
+
+  private LoadSeed() {}
+
+  /**
+   * Returns the seed statements.
+   *
+   * @param securities the number of securities, each traded on every trade day
+   * @param tradeDays the number of weekday trade days, ending on the anchor
+   * @param anchor the latest trade date
+   */
+  static List<String> statements(int securities, int tradeDays, LocalDate anchor) {
+    return List.of(
+        """
+        INSERT INTO securities_data.securities
+          (isin, issuer_name, issuer_ownership_type, redemption_date, collateral_status,
+           coupon_rate_value, coupon_rate_unit, seniority_repayment, created_at, updated_at)
+        SELECT 'INE' || lpad(n::text, 7, '0') || '01',
+               'Issuer ' || (n %% 1500),
+               CASE WHEN n %% 7 = 0 THEN 'PSU' ELSE 'Private' END,
+               DATE '%2$s' + (n %% 3650) - 180,
+               CASE WHEN n %% 3 = 0 THEN 'Unsecured' ELSE 'Secured' END,
+               6 + (n %% 600) / 100.0, 'PERCENT',
+               CASE WHEN n %% 2 = 0 THEN 'Senior' ELSE 'Subordinated' END,
+               now(), now()
+        FROM generate_series(1, %1$d) n
+        """
+            .formatted(securities, anchor),
+        """
+        INSERT INTO securities_data.security_daily_market_summaries
+          (isin, trade_date, exchange_name, security_code, close_price, traded_volume,
+           face_value, source_request_id, source_file, source_location, created_at, updated_at)
+        SELECT 'INE' || lpad(s.n::text, 7, '0') || '01', d.trade_date, 'BSE',
+               (900000 + s.n)::text,
+               95 + ((s.n * 7 + d.day) %% 1000) / 100.0,
+               CASE WHEN (s.n + d.day) %% 50 = 0 THEN NULL
+                    ELSE 10 + (s.n * 31 + d.day * 17) %% 5000 END,
+               CASE WHEN s.n %% 5 = 0 THEN 100000 ELSE 1000 END,
+               %3$s, 'load.csv', '1', now(), now()
+        FROM (
+          SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS day
+          FROM (
+            SELECT g::date AS trade_date
+            FROM generate_series(DATE '%2$s' - 400, DATE '%2$s', INTERVAL '1 day') g
+            WHERE extract(isodow FROM g) < 6
+            ORDER BY g DESC
+            LIMIT %1$d) last_days
+        ) d
+        CROSS JOIN generate_series(1, %4$d) AS s(n)
+        ORDER BY d.trade_date, s.n
+        """
+            .formatted(tradeDays, anchor, REQUEST, securities),
+        """
+        INSERT INTO securities_data.security_ratings
+          (id, isin, source_category, rating_agency_name, rating, outlook, rating_date,
+           source_request_id, source_file, source_location, first_recorded_at)
+        SELECT gen_random_uuid(), 'INE' || lpad(n::text, 7, '0') || '01', 'CURRENT',
+               (ARRAY['CRISIL', 'ICRA', 'CARE'])[a],
+               (ARRAY['AAA', 'AA+', 'AA', 'AA-', 'A+', 'A', 'BBB+', 'BBB', 'D'])[1 + (n + a) %% 9],
+               'Stable', DATE '%2$s' - (n %% 700), %3$s, 'load.json', '$.r', now()
+        FROM generate_series(1, %1$d) n
+        CROSS JOIN LATERAL generate_series(1, 1 + n %% 3) a
+        """
+            .formatted(securities, anchor, REQUEST),
+        """
+        INSERT INTO securities_data.security_cash_flows
+          (id, isin, source_category, event_type, due_date, amount_payable,
+           source_request_id, source_file, source_location, first_recorded_at)
+        SELECT gen_random_uuid(), 'INE' || lpad(n::text, 7, '0') || '01',
+               CASE WHEN n %% 2 = 0 THEN 'INTEREST' ELSE 'SCHEDULE' END, 'Interest',
+               (DATE '%2$s' - INTERVAL '3 years'
+                 + make_interval(months => (n %% 24) + i * (ARRAY[1, 3, 6, 12])[1 + n %% 4]))::date,
+               1000 + n %% 100, %3$s, 'load.json', '$.c', now()
+        FROM generate_series(1, %1$d) n
+        CROSS JOIN LATERAL generate_series(1, 10 + n %% 31) i
+        """
+            .formatted(securities, anchor, REQUEST),
+        """
+        INSERT INTO securities_data.security_cash_flows
+          (id, isin, source_category, event_type, due_date, amount_payable,
+           source_request_id, source_file, source_location, first_recorded_at)
+        SELECT gen_random_uuid(), 'INE' || lpad(n::text, 7, '0') || '01', 'SCHEDULE',
+               'Partial Redemption', DATE '%2$s' + 400, 250, %3$s, 'load.json', '$.c', now()
+        FROM generate_series(25, %1$d, 25) n
+        """
+            .formatted(securities, anchor, REQUEST),
+        "VACUUM (ANALYZE) securities_data.securities",
+        "VACUUM (ANALYZE) securities_data.security_daily_market_summaries",
+        "VACUUM (ANALYZE) securities_data.security_ratings",
+        "VACUUM (ANALYZE) securities_data.security_cash_flows",
+        "CHECKPOINT");
+  }
+}

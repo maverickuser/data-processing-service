@@ -1,0 +1,445 @@
+package com.bondplatform.dataprocessing.screener.adapter.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.github.dockerjava.api.model.Info;
+import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import org.flywaydb.core.Flyway;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.Container.ExecResult;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Test case I-SCR-15a (LLD section 20.9): ten screener copy loads at the design's worst-case
+ * volume, as a gate before the code that serves from the copy.
+ *
+ * <p>It seeds 10,000 securities, 250 BSE trade days of summaries for each (2.5 million rows), one
+ * to three current ratings and 10 to 40 interest cash flows per security into its own PostgreSQL 16
+ * container, limited to 2 CPUs and 1 GiB with {@code shared_buffers} at 256 MB. It never reads the
+ * application's datasource settings, so it cannot reach any other database. After the seed the
+ * tables are vacuumed and analysed, as autovacuum keeps them in production, so the plans are those
+ * of a settled table.
+ *
+ * <p>The loads run as {@code processing_reader} on one connection, as a read function does. For
+ * each load it records the wall time, the container's cgroup CPU time over the load, and the heap
+ * the copy retains: the used heap after a full collection with the copy held, minus the same with
+ * none. Then it runs every load statement once under {@code EXPLAIN (ANALYZE, BUFFERS)} in the
+ * load's own transaction settings. It fails when a load takes more than 10 seconds, or a plan scans
+ * summaries or cash flows sequentially or sorts on disk. It prints its numbers, the credit model
+ * and the size of the machine it ran on; the D11 gate on the credit share and the heap is decided
+ * from that print, not by this test.
+ */
+@Tag("load")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Testcontainers
+@EnabledIf("dockerAvailableOrRequired")
+class ScreenerCopyRefreshLoadIT {
+
+  private static final long MIB = 1024L * 1024L;
+  private static final long DATABASE_MEMORY = 1024L * MIB;
+  private static final long DATABASE_NANO_CPUS = 2_000_000_000L;
+  private static final int SECURITIES = 10_000;
+  private static final int TRADE_DAYS = 250;
+  private static final int LOADS = 10;
+  private static final LocalDate ANCHOR = LocalDate.parse("2026-11-27");
+  private static final Instant LOADED_AT = Instant.parse("2026-11-30T04:00:00Z");
+  private static final Duration LOAD_LIMIT = Duration.ofSeconds(10);
+  private static final String READER = "processing_reader";
+  private static final String READER_PASSWORD = "load-test-reader";
+
+  /** The design's credit model (LLD section 20.9). */
+  private static final BigDecimal BASELINE_CPU_SECONDS_PER_HOUR = new BigDecimal("720");
+
+  private static final BigDecimal LOADS_PER_HOUR = BigDecimal.TEN;
+  private static final BigDecimal SAFETY_FACTOR = new BigDecimal("2");
+  private static final BigDecimal HEAP_GATE_MIB = new BigDecimal("200");
+
+  @Container
+  private static final PostgreSQLContainer DATABASE =
+      new PostgreSQLContainer("postgres:16-alpine")
+          .withCommand("postgres", "-c", "shared_buffers=256MB", "-c", "fsync=off")
+          .withSharedMemorySize(256L * MIB)
+          .withCreateContainerCmdModifier(
+              command ->
+                  Objects.requireNonNull(command.getHostConfig())
+                      .withNanoCPUs(DATABASE_NANO_CPUS)
+                      .withMemory(DATABASE_MEMORY)
+                      .withMemorySwap(DATABASE_MEMORY));
+
+  private final List<String> report = new ArrayList<>();
+  private @Nullable SingleConnectionDataSource readerConnection;
+
+  /** Docker is there, or the run is in CI, where a missing Docker must fail rather than skip. */
+  static boolean dockerAvailableOrRequired() {
+    return "true".equals(System.getenv("CI")) || DockerClientFactory.instance().isDockerAvailable();
+  }
+
+  @BeforeAll
+  void seedTheWorstCase() {
+    Flyway.configure()
+        .dataSource(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword())
+        .defaultSchema("data_processing")
+        .schemas("data_processing", "securities_data")
+        .locations("classpath:db/migration")
+        .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+        .load()
+        .migrate();
+    JdbcTemplate master =
+        new JdbcTemplate(
+            new DriverManagerDataSource(
+                DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword()));
+    long seedStart = System.nanoTime();
+    LoadSeed.statements(SECURITIES, TRADE_DAYS, ANCHOR).forEach(master::execute);
+    master.execute("ALTER ROLE " + READER + " PASSWORD '" + READER_PASSWORD + "'");
+    report.add(
+        "Seed: %d securities, %d summaries, %d current ratings, %d interest cash flows (%d s)"
+            .formatted(
+                count(master, "securities WHERE true"),
+                count(master, "security_daily_market_summaries WHERE exchange_name = 'BSE'"),
+                count(master, "security_ratings WHERE source_category = 'CURRENT'"),
+                count(master, "security_cash_flows WHERE upper(btrim(event_type)) = 'INTEREST'"),
+                Duration.ofNanos(System.nanoTime() - seedStart).toSeconds()));
+    report.add(
+        "Database: PostgreSQL %s, shared_buffers %s, container cpu.max '%s', memory.max '%s'"
+            .formatted(
+                master.queryForObject("SHOW server_version", String.class),
+                master.queryForObject("SHOW shared_buffers", String.class),
+                containerFile("/sys/fs/cgroup/cpu.max"),
+                containerFile("/sys/fs/cgroup/memory.max")));
+    assertThat(master.queryForObject("SHOW shared_buffers", String.class)).isEqualTo("256MB");
+    readerConnection =
+        new SingleConnectionDataSource(DATABASE.getJdbcUrl(), READER, READER_PASSWORD, true);
+  }
+
+  @AfterAll
+  void printTheReport() {
+    if (readerConnection != null) {
+      readerConnection.destroy();
+    }
+    System.out.println(
+        String.join(System.lineSeparator(), List.of("", "=== I-SCR-15a (LLD 20.9) ===")));
+    report.forEach(System.out::println);
+  }
+
+  @Test
+  void tenLoadsEachFinishWithinTenSeconds() {
+    SingleConnectionDataSource readerConnection = reader();
+    ScreenerCopyLoader loader =
+        new ScreenerCopyLoader(
+            new JdbcScreenerSource(
+                new NamedParameterJdbcTemplate(readerConnection),
+                new DataSourceTransactionManager(readerConnection)),
+            new ScreenerRowBuilder(),
+            Clock.fixed(LOADED_AT, ZoneOffset.UTC));
+    List<Measurement> measurements = new ArrayList<>();
+    for (int load = 1; load <= LOADS; load++) {
+      long heapWithoutCopy = settledHeapBytes();
+      long cpuBefore = databaseCpuMicros();
+      long start = System.nanoTime();
+      ScreenerCopy copy = loader.load();
+      Duration wallTime = Duration.ofNanos(System.nanoTime() - start);
+      long cpuMicros = databaseCpuMicros() - cpuBefore;
+      long retainedBytes = settledHeapBytes() - heapWithoutCopy;
+      // Used after the second measurement, so the copy is reachable while it is taken.
+      assertThat(copy.rows()).hasSize(SECURITIES);
+      assertThat(copy.anchor()).contains(ANCHOR);
+      measurements.add(new Measurement(load, wallTime, cpuMicros, retainedBytes));
+    }
+    report(measurements);
+
+    assertThat(measurements)
+        .as("every load finishes within %s", LOAD_LIMIT)
+        .allSatisfy(measurement -> assertThat(measurement.wallTime()).isLessThan(LOAD_LIMIT));
+  }
+
+  @Test
+  void loadStatementsScanByIndexAndSortInMemory() {
+    SingleConnectionDataSource readerConnection = reader();
+    TransactionTemplate snapshot =
+        new TransactionTemplate(new DataSourceTransactionManager(readerConnection));
+    snapshot.setReadOnly(true);
+    snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    Map<String, String> statements = new LinkedHashMap<>();
+    statements.put("anchor", ScreenerSql.ANCHOR);
+    statements.put("cash flows", ScreenerSql.CASH_FLOWS);
+    statements.put("current ratings", ScreenerSql.CURRENT_RATINGS);
+    statements.put("universe", ScreenerSql.UNIVERSE);
+    MapSqlParameterSource parameters = loadParameters();
+    List<String> findings = new ArrayList<>();
+    NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(readerConnection);
+    snapshot.executeWithoutResult(
+        status -> {
+          jdbc.queryForMap(ScreenerSql.LOCAL_LIMITS, Map.of());
+          statements.forEach(
+              (name, sql) -> {
+                String json =
+                    Objects.requireNonNull(
+                        jdbc.queryForObject(
+                            "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql,
+                            parameters,
+                            String.class));
+                JsonNode plan = JsonMapper.builder().build().readTree(json).get(0);
+                PlanInspection inspection = PlanInspection.of(plan.get("Plan"));
+                report.add(
+                    "Plan %-15s %s ms; scans %s; temp blocks written %d"
+                        .formatted(
+                            name,
+                            plan.get("Execution Time").asString(),
+                            inspection.scans(),
+                            inspection.tempBlocksWritten()));
+                inspection.violations().forEach(violation -> findings.add(name + ": " + violation));
+                if (!inspection.violations().isEmpty()) {
+                  report.add("Plan of " + name + ", which breaks a rule:");
+                  jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + sql, parameters, String.class)
+                      .forEach(line -> report.add("  " + line));
+                }
+              });
+        });
+
+    assertThat(findings)
+        .as("no sequential scan of summaries or cash flows and no sort on disk")
+        .isEmpty();
+  }
+
+  /** The one reader connection every load uses, as a read function's pool of one. */
+  private SingleConnectionDataSource reader() {
+    return Objects.requireNonNull(readerConnection, "the seed did not finish");
+  }
+
+  /** The statements' parameters, bound as {@link JdbcScreenerSource} binds them for the load. */
+  private static MapSqlParameterSource loadParameters() {
+    MapSqlParameterSource parameters =
+        new MapSqlParameterSource()
+            .addValue(ScreenerSql.ANCHOR_DATE, ANCHOR)
+            .addValue(
+                ScreenerSql.UNIVERSE_START, VolumePeriod.TWELVE_MONTHS.windowStartExclusive(ANCHOR))
+            .addValue(ScreenerSql.AS_OF_DATE, ScreenerCopy.asOfDateAt(LOADED_AT));
+    for (VolumePeriod period : VolumePeriod.values()) {
+      parameters.addValue(
+          ScreenerSql.windowStartParameter(period), period.windowStartExclusive(ANCHOR));
+    }
+    return parameters;
+  }
+
+  private void report(List<Measurement> measurements) {
+    measurements.forEach(measurement -> report.add(measurement.line()));
+    List<Duration> wallTimes = measurements.stream().map(Measurement::wallTime).sorted().toList();
+    List<Long> cpu = measurements.stream().map(Measurement::cpuMicros).sorted().toList();
+    long maxRetained =
+        measurements.stream().mapToLong(Measurement::retainedBytes).max().orElseThrow();
+    long cpuSum = cpu.stream().mapToLong(Long::longValue).sum();
+    long wallSum = wallTimes.stream().mapToLong(Duration::toMillis).sum();
+    report.add(
+        "Wall time ms: min %d, median %d, mean %d, max %d"
+            .formatted(
+                wallTimes.getFirst().toMillis(),
+                (wallTimes.get(LOADS / 2 - 1).toMillis() + wallTimes.get(LOADS / 2).toMillis()) / 2,
+                wallSum / LOADS,
+                wallTimes.getLast().toMillis()));
+    report.add(
+        "Database CPU-s per load: min %s, median %s, mean %s, max %s"
+            .formatted(
+                seconds(cpu.getFirst()),
+                seconds((cpu.get(LOADS / 2 - 1) + cpu.get(LOADS / 2)) / 2),
+                seconds(cpuSum / LOADS),
+                seconds(cpu.getLast())));
+    BigDecimal cpuPerLoad = new BigDecimal(cpu.getLast()).movePointLeft(6);
+    BigDecimal hourly = LOADS_PER_HOUR.multiply(SAFETY_FACTOR).multiply(cpuPerLoad);
+    BigDecimal share =
+        hourly
+            .multiply(new BigDecimal("100"))
+            .divide(BASELINE_CPU_SECONDS_PER_HOUR, 2, RoundingMode.HALF_UP);
+    BigDecimal sustained =
+        cpuPerLoad.signum() == 0
+            ? BigDecimal.ZERO
+            : BASELINE_CPU_SECONDS_PER_HOUR.divide(
+                SAFETY_FACTOR.multiply(cpuPerLoad), 0, RoundingMode.DOWN);
+    BigDecimal heapMib =
+        new BigDecimal(maxRetained).divide(new BigDecimal(MIB), 1, RoundingMode.HALF_UP);
+    report.add(
+        ("Credit model: %s loads/h x %s x %s CPU-s (max per load) = %s CPU-s/h of the %s CPU-s/h"
+                + " baseline (0.2 x 3,600): %s%%; the baseline sustains %s loads/h")
+            .formatted(
+                LOADS_PER_HOUR,
+                SAFETY_FACTOR,
+                cpuPerLoad.setScale(3, RoundingMode.HALF_UP),
+                hourly.setScale(3, RoundingMode.HALF_UP),
+                BASELINE_CPU_SECONDS_PER_HOUR,
+                share,
+                sustained));
+    report.add("Retained heap of one copy, max of the loads: %s MiB".formatted(heapMib));
+    boolean creditWithinGate = share.compareTo(new BigDecimal("50")) <= 0;
+    boolean heapWithinGate = heapMib.compareTo(HEAP_GATE_MIB) <= 0;
+    report.add(
+        "D11 gate: credit share <= 50%%: %s; heap <= 200 MiB: %s"
+            .formatted(creditWithinGate ? "yes" : "NO, stop", heapWithinGate ? "yes" : "NO, stop"));
+    report.add(runnerSize());
+  }
+
+  private static String runnerSize() {
+    var os =
+        (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+    Info docker = DockerClientFactory.instance().getInfo();
+    return ("Runner: %d vCPUs, %d MiB memory, %s, %s %s; Docker host: %d vCPUs, %d MiB memory, %s;"
+            + " test JVM max heap %d MiB")
+        .formatted(
+            Runtime.getRuntime().availableProcessors(),
+            os.getTotalMemorySize() / MIB,
+            System.getProperty("os.arch"),
+            System.getProperty("os.name"),
+            System.getProperty("os.version"),
+            docker.getNCPU(),
+            Objects.requireNonNullElse(docker.getMemTotal(), 0L) / MIB,
+            docker.getArchitecture(),
+            Runtime.getRuntime().maxMemory() / MIB);
+  }
+
+  /** The used heap after full collections, so only reachable objects count. */
+  @SuppressWarnings("ExplicitGc") // The retained-heap measurement needs a settled heap.
+  private static long settledHeapBytes() {
+    for (int collection = 0; collection < 3; collection++) {
+      System.gc();
+    }
+    return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+  }
+
+  /** The database container's total CPU time, from its cgroup (v2, or v1 as a fallback). */
+  private static long databaseCpuMicros() {
+    String stat = containerFile("/sys/fs/cgroup/cpu.stat");
+    for (String line : stat.lines().toList()) {
+      if (line.startsWith("usage_usec ")) {
+        return Long.parseLong(line.substring("usage_usec ".length()).strip());
+      }
+    }
+    return Long.parseLong(containerFile("/sys/fs/cgroup/cpuacct/cpuacct.usage").strip()) / 1000L;
+  }
+
+  private static String containerFile(String path) {
+    try {
+      ExecResult result = DATABASE.execInContainer("cat", path);
+      return result.getExitCode() == 0 ? result.getStdout().strip() : "";
+    } catch (IOException e) {
+      throw new IllegalStateException("Cannot read " + path + " in the database container", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted reading " + path, e);
+    }
+  }
+
+  private static long count(JdbcTemplate master, String tableAndCondition) {
+    return Objects.requireNonNull(
+        master.queryForObject(
+            "SELECT count(*) FROM securities_data." + tableAndCondition, Long.class));
+  }
+
+  private static String seconds(long micros) {
+    return new BigDecimal(micros)
+        .movePointLeft(6)
+        .setScale(3, RoundingMode.HALF_UP)
+        .toPlainString();
+  }
+
+  /** One load's numbers. */
+  private record Measurement(int load, Duration wallTime, long cpuMicros, long retainedBytes) {
+
+    String line() {
+      return "Load %2d: wall %5d ms, database CPU %s s, retained heap %s MiB"
+          .formatted(
+              load,
+              wallTime.toMillis(),
+              seconds(cpuMicros),
+              new BigDecimal(retainedBytes)
+                  .divide(new BigDecimal(MIB), 1, RoundingMode.HALF_UP)
+                  .toPlainString());
+    }
+  }
+
+  /** What one {@code EXPLAIN (FORMAT JSON)} plan scans and whether it breaks the load's rules. */
+  record PlanInspection(List<String> scans, List<String> violations, long tempBlocksWritten) {
+
+    private static final List<String> NEVER_SCANNED_SEQUENTIALLY =
+        List.of("security_daily_market_summaries", "security_cash_flows");
+
+    /** Inspects the plan tree under {@code node}. */
+    static PlanInspection of(JsonNode node) {
+      List<String> scans = new ArrayList<>();
+      List<String> violations = new ArrayList<>();
+      visit(node, scans, violations);
+      JsonNode written = node.get("Temp Written Blocks");
+      return new PlanInspection(
+          scans.stream().distinct().sorted(Comparator.naturalOrder()).toList(),
+          violations,
+          written == null ? 0 : written.asLong());
+    }
+
+    private static void visit(JsonNode node, List<String> scans, List<String> violations) {
+      if (node.isArray()) {
+        node.forEach(child -> visit(child, scans, violations));
+        return;
+      }
+      if (!node.isObject()) {
+        return;
+      }
+      String nodeType = text(node, "Node Type");
+      String relation = text(node, "Relation Name");
+      if (!relation.isEmpty()) {
+        String index = text(node, "Index Name");
+        scans.add(
+            nodeType.toLowerCase(Locale.ROOT)
+                + " "
+                + relation
+                + (index.isEmpty() ? "" : " (" + index + ")"));
+        if (nodeType.equals("Seq Scan") && NEVER_SCANNED_SEQUENTIALLY.contains(relation)) {
+          violations.add("Seq Scan on " + relation);
+        }
+      }
+      if (text(node, "Sort Space Type").equals("Disk")) {
+        violations.add(nodeType + " sorts on disk (" + text(node, "Sort Method") + ")");
+      }
+      node.properties().forEach(entry -> visit(entry.getValue(), scans, violations));
+    }
+
+    private static String text(JsonNode node, String field) {
+      JsonNode value = node.get(field);
+      return value == null ? "" : value.asString();
+    }
+  }
+}
