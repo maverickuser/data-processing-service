@@ -1,0 +1,472 @@
+package com.bondplatform.dataprocessing.screener.adapter.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
+
+import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
+import com.bondplatform.dataprocessing.review.application.GetSecurity;
+import com.bondplatform.dataprocessing.review.domain.RatingObservation;
+import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
+import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
+import com.bondplatform.dataprocessing.screener.domain.CurrentRatingRow;
+import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
+import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
+import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/**
+ * Test cases I-SCR-06, I-SCR-08 and I-SCR-13 (LLD sections 20.6 and 20.9), and AC-2: the screener
+ * load statements against the real schema and the V12 to V14 indexes.
+ */
+class JdbcScreenerSourceIT extends PostgresIntegrationTest {
+
+  private static final String A = "INE000000A01";
+  private static final String B = "INE000000B01";
+  private static final String C = "INE000000C01";
+  private static final LocalDate AS_OF = LocalDate.parse("2026-06-15");
+
+  @Autowired private ScreenerSource source;
+  @Autowired private GetSecurity getSecurity;
+  @Autowired private DataSource dataSource;
+  @Autowired private PlatformTransactionManager transactionManager;
+
+  @Value("${spring.datasource.url}")
+  private String databaseUrl;
+
+  @Value("${spring.datasource.username}")
+  private String databaseUser;
+
+  @Value("${spring.datasource.password}")
+  private String databasePassword;
+
+  @Test
+  void withoutABseSummaryTheAnchorIsNullAndTheCopyEmpty() {
+    security(A);
+    summary(A, "2026-03-31", "NSE", "10");
+    rating(A, "CURRENT", "CRISIL", "AAA", null, "2026-01-01T00:00:00Z");
+
+    ScreenerCopy copy = loader(Instant.parse("2026-06-15T06:00:00Z")).load();
+
+    assertThat(copy.anchor()).isEmpty();
+    assertThat(copy.rows()).isEmpty();
+    assertThat(copy.asOfDate()).isEqualTo(AS_OF);
+  }
+
+  /** I-SCR-13 at a month-end anchor and at a leap-day anchor. */
+  @ParameterizedTest(name = "anchor {0}")
+  @CsvSource({"2026-03-31, 2026-02-28, 2025-03-31", "2028-02-29, 2028-01-29, 2027-02-28"})
+  void volumesCoverEachPeriodWindowExactly(
+      LocalDate anchor, LocalDate oneMonthStart, LocalDate universeStart) {
+    assertThat(VolumePeriod.ONE_MONTH.windowStartExclusive(anchor)).isEqualTo(oneMonthStart);
+    assertThat(VolumePeriod.TWELVE_MONTHS.windowStartExclusive(anchor)).isEqualTo(universeStart);
+    security(A);
+    security(B);
+    security(C);
+    // Each period's exclusive start and the day after it, each with its own power of two.
+    SortedMap<LocalDate, BigInteger> volumes = new TreeMap<>();
+    for (VolumePeriod period : VolumePeriod.values()) {
+      LocalDate start = period.windowStartExclusive(anchor);
+      volumes.putIfAbsent(start, BigInteger.ONE.shiftLeft(volumes.size()));
+      volumes.putIfAbsent(start.plusDays(1), BigInteger.ONE.shiftLeft(volumes.size()));
+    }
+    volumes.putIfAbsent(anchor, BigInteger.ONE.shiftLeft(volumes.size()));
+    volumes.forEach((date, volume) -> summary(A, date.toString(), "BSE", volume.toString()));
+    LocalDate nullVolumeDay = anchor.minusDays(2);
+    assertThat(volumes).doesNotContainKey(nullVolumeDay);
+    summary(A, nullVolumeDay.toString(), "BSE", null);
+    // The latest summary keeps its nulls; an earlier price never fills them.
+    jdbc.sql(
+            "UPDATE securities_data.security_daily_market_summaries SET close_price = NULL,"
+                + " face_value = 1000.00, security_code = '975321'"
+                + " WHERE isin = :isin AND trade_date = :anchor")
+        .param("isin", A)
+        .param("anchor", anchor)
+        .update();
+    summary(A, anchor.plusDays(1).toString(), "NSE", "999");
+    summary(B, universeStart.toString(), "BSE", "5");
+    summary(C, anchor.minusDays(40).toString(), "BSE", "7");
+
+    ScreenerLoad load = source.load(AS_OF);
+
+    assertThat(load.anchor()).contains(anchor);
+    assertThat(load.securities())
+        .as("B's only summary is at the universe's exclusive start")
+        .extracting(row -> row.isin().value())
+        .containsExactly(A, C);
+    ScreenerSecurityRow a = load.securities().getFirst();
+    for (VolumePeriod period : VolumePeriod.values()) {
+      LocalDate start = period.windowStartExclusive(anchor);
+      BigInteger expected =
+          volumes.entrySet().stream()
+              .filter(entry -> entry.getKey().isAfter(start) && !entry.getKey().isAfter(anchor))
+              .map(Map.Entry::getValue)
+              .reduce(BigInteger.ZERO, BigInteger::add);
+      assertThat(a.tradedVolumes().forPeriod(period)).as(period.wireName()).isEqualTo(expected);
+    }
+    assertThat(a.lastTrade().tradeDate()).isEqualTo(anchor);
+    assertThat(a.lastTrade().closePrice()).isNull();
+    assertThat(a.lastTrade().faceValue()).isEqualTo(new BigDecimal("1000.00"));
+    assertThat(a.lastTrade().tradedVolume()).isEqualTo(volumes.get(anchor));
+    assertThat(a.bseScripCode()).isEqualTo("975321");
+    ScreenerSecurityRow c = load.securities().get(1);
+    assertThat(c.tradedVolumes().forPeriod(VolumePeriod.ONE_MONTH)).isEqualTo(BigInteger.ZERO);
+    assertThat(c.tradedVolumes().forPeriod(VolumePeriod.TWO_MONTHS)).isEqualTo(7);
+    assertThat(c.lastTrade().closePrice()).isEqualTo(new BigDecimal("101.2500"));
+  }
+
+  @Test
+  void scalarsKeepTheirStoredValuesAndScale() {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.securities
+              (isin, issuer_name, issuer_ownership_type, redemption_date, collateral_status,
+               coupon_rate_value, coupon_rate_unit, seniority_repayment, created_at, updated_at)
+            VALUES (:isin, 'ABHFL', 'Non PSU', DATE '2029-06-08', 'Secured', 8.9400, 'PERCENT',
+                    'Senior', now(), now())
+            """)
+        .param("isin", A)
+        .update();
+    summary(A, "2026-06-12", "BSE", "3");
+
+    ScreenerSecurityRow row = source.load(AS_OF).securities().getFirst();
+
+    assertThat(row.isin()).isEqualTo(Isin.of(A));
+    assertThat(row.issuerName()).isEqualTo("ABHFL");
+    assertThat(row.issuerOwnershipType()).isEqualTo("Non PSU");
+    assertThat(row.redemptionDate()).isEqualTo(LocalDate.parse("2029-06-08"));
+    assertThat(row.collateralStatus()).isEqualTo("Secured");
+    assertThat(row.couponRate()).isEqualTo(new BigDecimal("8.9400"));
+    assertThat(row.seniorityRepayment()).isEqualTo("Senior");
+    assertThat(row.interestSchedule()).isEqualTo(InterestSchedule.NONE);
+    assertThat(row.hasPartialRedemption()).isFalse();
+  }
+
+  /** I-SCR-08: the interest windows and the partial-redemption flag from the database. */
+  @Test
+  void interestWindowsAndPartialRedemptionComeFromTheirIndexes() {
+    List.of(A, B, C).forEach(JdbcScreenerSourceIT.this::security);
+    List.of(A, B, C).forEach(isin -> summary(isin, "2026-06-12", "BSE", "1"));
+    // A: an irregular early date, then quarterly to 2030; one date twice, once per category.
+    cashFlow(A, "SCHEDULE", "Interest", "2020-01-03", "1");
+    for (LocalDate due = LocalDate.parse("2020-03-31");
+        due.isBefore(LocalDate.parse("2031-01-01"));
+        due = due.plusMonths(3).withDayOfMonth(due.plusMonths(3).lengthOfMonth())) {
+      cashFlow(A, "SCHEDULE", "Interest", due.toString(), "20");
+    }
+    cashFlow(A, "INTEREST", "Interest", "2026-03-31", "21");
+    cashFlow(A, "SCHEDULE", "Redemption", "2026-04-15", "1000");
+    cashFlow(A, "SCHEDULE", " interest ", null, "20");
+    // B: matured, quarterly to 2025-12-31, with a partial redemption.
+    for (String due :
+        List.of("2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31")) {
+      cashFlow(B, "SCHEDULE", "INTEREST", due, "20");
+    }
+    cashFlow(B, "INTEREST", " interest ", "2024-09-30", "20");
+    cashFlow(B, "SCHEDULE", " Partial Redemption ", "2025-06-30", "500");
+    // C: one interest date, at redemption, after the as-of date.
+    cashFlow(C, "INTEREST", "Interest", "2027-06-01", "80");
+    jdbc.sql(
+            "UPDATE securities_data.securities SET redemption_date = DATE '2025-12-31'"
+                + " WHERE isin = :isin")
+        .param("isin", B)
+        .update();
+    jdbc.sql(
+            "UPDATE securities_data.securities SET redemption_date = DATE '2027-06-01'"
+                + " WHERE isin = :isin")
+        .param("isin", C)
+        .update();
+
+    ScreenerLoad load = source.load(AS_OF);
+
+    InterestSchedule a = row(load, A).interestSchedule();
+    assertThat(a.distinctDateCount()).isEqualTo(2);
+    assertThat(a.datesFromAsOf())
+        .containsExactlyElementsOf(
+            dates("2026-03-31", "2026-06-30", "2026-09-30", "2026-12-31", "2027-03-31"));
+    assertThat(a.lastDates())
+        .containsExactlyElementsOf(
+            dates("2029-12-31", "2030-03-31", "2030-06-30", "2030-09-30", "2030-12-31"));
+    assertThat(row(load, A).hasPartialRedemption()).isFalse();
+    InterestSchedule b = row(load, B).interestSchedule();
+    assertThat(b.datesFromAsOf()).containsExactlyElementsOf(dates("2025-12-31"));
+    assertThat(b.lastDates())
+        .containsExactlyElementsOf(
+            dates("2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"));
+    assertThat(row(load, B).hasPartialRedemption()).isTrue();
+    InterestSchedule c = row(load, C).interestSchedule();
+    assertThat(c.distinctDateCount()).isEqualTo(1);
+    assertThat(c.datesFromAsOf()).containsExactlyElementsOf(dates("2027-06-01"));
+
+    ScreenerCopy copy = loader(Instant.parse("2026-06-15T06:00:00Z")).load();
+    assertThat(bond(copy, A).interestFrequency()).isEqualTo(InterestFrequency.QUARTERLY);
+    assertThat(bond(copy, B).matured()).isTrue();
+    assertThat(bond(copy, B).interestFrequency())
+        .as("a matured bond reads its last 5 dates")
+        .isEqualTo(InterestFrequency.QUARTERLY);
+    assertThat(bond(copy, B).structure()).isEqualTo(Structure.PART_REPAYMENT);
+    assertThat(bond(copy, C).interestFrequency()).isEqualTo(InterestFrequency.AT_MATURITY);
+  }
+
+  /** I-SCR-06: each agency's loaded rating is the one the security API shows as current. */
+  @Test
+  void currentRatingsMatchTheSecurityApi() {
+    security(A);
+    security(B);
+    security(C);
+    summary(A, "2026-06-12", "BSE", "1");
+    summary(B, "2026-06-12", "BSE", "1");
+    // C is outside the universe: its ratings are not loaded.
+    rating(C, "CURRENT", "CRISIL", "AAA", "2026-01-01", "2026-01-01T00:00:00Z");
+    rating(A, "CURRENT", "ICRA", "AA", "2025-01-10", "2026-02-01T00:00:00Z");
+    rating(A, "CURRENT", "ICRA", "AA+", "2025-06-01", "2026-01-01T00:00:00Z");
+    rating(A, "CURRENT", "CRISIL", "A", null, "2026-03-01T00:00:00Z");
+    rating(A, "CURRENT", "CRISIL", "A+", "2024-01-01", "2026-01-01T00:00:00Z");
+    rating(A, "CURRENT", "CARE", "BBB", "2025-01-01", "2026-01-01T00:00:00Z");
+    rating(A, "CURRENT", "CARE", "BBB+", "2025-01-01", "2026-04-01T00:00:00Z");
+    rating(A, "CURRENT", null, "BB", null, "2026-01-01T00:00:00Z");
+    rating(A, "EARLIER", "INDIA RATINGS", "D", "2026-05-01", "2026-05-01T00:00:00Z");
+
+    ScreenerLoad load = source.load(AS_OF);
+
+    List<RatingObservation> shown = getSecurity.find(Isin.of(A)).orElseThrow().currentRatings();
+    assertThat(load.currentRatingsOf(Isin.of(A)))
+        .extracting(
+            rating -> rating.agencyName() + " " + rating.rating() + " " + rating.ratingDate())
+        .containsExactlyInAnyOrderElementsOf(
+            shown.stream()
+                .map(
+                    rating ->
+                        rating.ratingAgencyName()
+                            + " "
+                            + rating.rating()
+                            + " "
+                            + rating.ratingDate())
+                .toList());
+    assertThat(load.currentRatingsOf(Isin.of(A)))
+        .extracting(CurrentRatingRow::rating)
+        .containsExactlyInAnyOrder("AA+", "A+", "BBB+", "BB")
+        .doesNotContain("D");
+    assertThat(load.currentRatingsOf(Isin.of(B))).isEmpty();
+    assertThat(load.currentRatings()).containsOnlyKeys(Isin.of(A));
+  }
+
+  /**
+   * I-SCR-06: a summary committed while the load runs is seen by none of its statements, and the
+   * transaction is read-only, repeatable-read, with its local limits.
+   */
+  @Test
+  void everyStatementSeesTheMomentTheLoadStarted() {
+    security(A);
+    security(B);
+    summary(A, "2026-06-12", "BSE", "1");
+    rating(B, "CURRENT", "CRISIL", "AAA", "2026-01-01", "2026-01-01T00:00:00Z");
+    cashFlow(B, "SCHEDULE", "Interest", "2026-09-30", "20");
+    NamedParameterJdbcTemplate spied = spy(new NamedParameterJdbcTemplate(dataSource));
+    JdbcClient other = otherConnection();
+    Map<String, Object> settings = new HashMap<>();
+    doAnswer(
+            invocation -> {
+              Object anchor = invocation.callRealMethod();
+              settings.putAll(
+                  spied.queryForMap(
+                      """
+                      SELECT current_setting('work_mem') AS work_mem,
+                             current_setting('statement_timeout') AS statement_timeout,
+                             current_setting('transaction_isolation') AS isolation,
+                             current_setting('transaction_read_only') AS read_only
+                      """,
+                      Map.of()));
+              other
+                  .sql(
+                      "INSERT INTO securities_data.security_daily_market_summaries (isin,"
+                          + " trade_date, exchange_name, traded_volume, source_request_id,"
+                          + " source_file, source_location, created_at, updated_at) VALUES ('"
+                          + B
+                          + "', DATE '2026-06-13', 'BSE', 9, gen_random_uuid(), 'f.csv', '1',"
+                          + " now(), now())")
+                  .update();
+              return anchor;
+            })
+        .when(spied)
+        .queryForObject(eq(ScreenerSql.ANCHOR), anyMap(), eq(LocalDate.class));
+
+    ScreenerLoad load = new JdbcScreenerSource(spied, transactionManager).load(AS_OF);
+
+    assertThat(load.anchor()).contains(LocalDate.parse("2026-06-12"));
+    assertThat(load.securities()).extracting(row -> row.isin().value()).containsExactly(A);
+    assertThat(load.currentRatings()).isEmpty();
+    assertThat(settings)
+        .containsEntry("work_mem", "32MB")
+        .containsEntry("statement_timeout", "10s")
+        .containsEntry("isolation", "repeatable read")
+        .containsEntry("read_only", "on");
+    assertThat(source.load(AS_OF).securities())
+        .as("the next load sees the committed summary")
+        .extracting(row -> row.isin().value())
+        .containsExactly(A, B);
+  }
+
+  /** A statement that cannot finish within 10 seconds fails the load as a timeout. */
+  @Test
+  void statementOverTheTimeoutFailsTheLoad() throws SQLException {
+    security(A);
+    summary(A, "2026-06-12", "BSE", "1");
+    try (Connection locker =
+        new DriverManagerDataSource(databaseUrl, databaseUser, databasePassword).getConnection()) {
+      locker.setAutoCommit(false);
+      try (Statement lock = locker.createStatement()) {
+        lock.execute("LOCK TABLE securities_data.security_ratings IN ACCESS EXCLUSIVE MODE");
+      }
+      long started = System.nanoTime();
+
+      assertThatThrownBy(() -> source.load(AS_OF))
+          .isInstanceOf(DataAccessException.class)
+          .isInstanceOf(QueryTimeoutException.class);
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isBetween(Duration.ofSeconds(9), Duration.ofSeconds(20));
+      locker.rollback();
+    }
+    assertThat(source.load(AS_OF).securities()).hasSize(1);
+  }
+
+  private static ScreenerSecurityRow row(ScreenerLoad load, String isin) {
+    return load.securities().stream()
+        .filter(row -> row.isin().value().equals(isin))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static ScreenerBond bond(ScreenerCopy copy, String isin) {
+    return copy.rows().stream()
+        .filter(bond -> bond.isin().value().equals(isin))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private ScreenerCopyLoader loader(Instant at) {
+    return new ScreenerCopyLoader(
+        source, new ScreenerRowBuilder(), Clock.fixed(at, ZoneOffset.UTC));
+  }
+
+  private JdbcClient otherConnection() {
+    return JdbcClient.create(
+        new DriverManagerDataSource(databaseUrl, databaseUser, databasePassword));
+  }
+
+  private static List<LocalDate> dates(String... values) {
+    return Arrays.stream(values).map(LocalDate::parse).toList();
+  }
+
+  private void security(String isin) {
+    jdbc.sql(
+            "INSERT INTO securities_data.securities (isin, created_at, updated_at)"
+                + " VALUES (:isin, now(), now())")
+        .param("isin", isin)
+        .update();
+  }
+
+  /** A summary priced at 101.2500 for face value 1000, with a volume or none. */
+  private void summary(String isin, String tradeDate, String exchange, @Nullable String volume) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_daily_market_summaries
+              (isin, trade_date, exchange_name, security_code, close_price, traded_volume,
+               face_value, source_request_id, source_file, source_location, created_at,
+               updated_at)
+            VALUES (:isin, CAST(:tradeDate AS DATE), :exchange, '974000', 101.2500,
+                    CAST(:volume AS NUMERIC), 1000, :request, 'f.csv', '1', now(), now())
+            """)
+        .param("isin", isin)
+        .param("tradeDate", tradeDate)
+        .param("exchange", exchange)
+        .param("volume", volume)
+        .param("request", UUID.randomUUID())
+        .update();
+  }
+
+  private void rating(
+      String isin,
+      String category,
+      @Nullable String agency,
+      String rating,
+      @Nullable String ratingDate,
+      String recordedAt) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_ratings
+              (id, isin, source_category, rating_agency_name, rating, rating_date,
+               source_request_id, source_file, source_location, first_recorded_at)
+            VALUES (:id, :isin, :category, :agency, :rating, CAST(:ratingDate AS DATE), :request,
+                    'a.json', '$.r', CAST(:recordedAt AS TIMESTAMPTZ))
+            """)
+        .param("id", UUID.randomUUID())
+        .param("isin", isin)
+        .param("category", category)
+        .param("agency", agency)
+        .param("rating", rating)
+        .param("ratingDate", ratingDate)
+        .param("request", UUID.randomUUID())
+        .param("recordedAt", recordedAt)
+        .update();
+  }
+
+  private void cashFlow(
+      String isin, String category, String eventType, @Nullable String dueDate, String amount) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_cash_flows
+              (id, isin, source_category, event_type, due_date, amount_payable,
+               source_request_id, source_file, source_location, first_recorded_at)
+            VALUES (:id, :isin, :category, :eventType, CAST(:dueDate AS DATE),
+                    CAST(:amount AS NUMERIC), :request, 'a.json', '$.c', now())
+            """)
+        .param("id", UUID.randomUUID())
+        .param("isin", isin)
+        .param("category", category)
+        .param("eventType", eventType)
+        .param("dueDate", dueDate)
+        .param("amount", amount)
+        .param("request", UUID.randomUUID())
+        .update();
+  }
+}

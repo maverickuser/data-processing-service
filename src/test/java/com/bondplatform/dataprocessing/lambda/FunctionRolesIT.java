@@ -19,12 +19,15 @@ import com.bondplatform.dataprocessing.review.application.GetSecurityMetrics;
 import com.bondplatform.dataprocessing.review.application.ListDailyMarketSummaries;
 import com.bondplatform.dataprocessing.review.application.ListJobErrors;
 import com.bondplatform.dataprocessing.review.application.ListSecurities;
+import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
 import com.bondplatform.dataprocessing.source.adapter.aws.S3Mock;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -205,6 +208,11 @@ class FunctionRolesIT extends PostgresIntegrationTest {
     assertThat(reader.getBean(GetJobStatus.class).find(bhavcopy)).isPresent();
     assertThat(reader.getBean(GetSecurityMetrics.class).current().securities()).isPositive();
     assertThat(reader.getBean(ListJobErrors.class).list(bhavcopy, null, null)).isPresent();
+    ScreenerCopy copy = reader.getBean(ScreenerCopyLoader.class).load();
+    assertThat(copy.anchor())
+        .as("the screener load statements run as processing_reader")
+        .contains(LocalDate.parse("2026-01-01"));
+    assertThat(copy.rows()).isNotEmpty();
   }
 
   @Test
