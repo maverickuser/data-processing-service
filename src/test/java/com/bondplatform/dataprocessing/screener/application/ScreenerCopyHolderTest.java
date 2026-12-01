@@ -210,11 +210,13 @@ class ScreenerCopyHolderTest {
     assertThat(next.refreshed()).isTrue();
     assertThat(next.copy().loadedAt()).isEqualTo(START.plus(Duration.ofMinutes(62)));
     assertThat(source.loads).hasValue(3);
+    // The stale copy was dropped: the load that follows replaces nothing.
+    assertThat(fields(lastLoadedLine())).doesNotContainKey("replacedAgeSeconds");
   }
 
   @Test
-  void failedWarmUpLoadDropsTheCopySoTheNextRequestLoadsInsteadOfServingIt() {
-    holder.current();
+  void failedWarmUpKeepsCopyWithinItsHourSoRequestsServeItUntilItIsDue() {
+    final HeldScreenerCopy loaded = holder.current();
     clock.moveTo(START.plus(Duration.ofMinutes(56)));
     source.failNextWith(new QueryTimeoutException("canceling statement due to statement timeout"));
 
@@ -222,21 +224,55 @@ class ScreenerCopyHolderTest {
         .isInstanceOf(ScreenerCopyUnavailableException.class);
 
     clock.moveTo(START.plus(Duration.ofMinutes(57)));
-    HeldScreenerCopy next = holder.current();
-    assertThat(next.refreshed()).isTrue();
-    assertThat(next.copy().loadedAt()).isEqualTo(START.plus(Duration.ofMinutes(57)));
+    HeldScreenerCopy served = holder.current();
+    assertThat(served.refreshed()).isFalse();
+    assertThat(served.copy()).isSameAs(loaded.copy());
+    assertThat(source.loads).hasValue(2);
+
+    clock.moveTo(START.plus(Duration.ofMinutes(60)).plusMillis(1));
+    HeldScreenerCopy reloaded = holder.current();
+    assertThat(reloaded.refreshed()).isTrue();
+    assertThat(reloaded.copy().loadedAt()).isEqualTo(clock.instant().minus(LOAD_TIME));
+    assertThat(source.loads).hasValue(3);
+    assertThat(fields(lastLoadedLine())).containsEntry("replacedAgeSeconds", "3600");
   }
 
   @Test
-  void programmingErrorIsNotRelabelledButStillLeavesNoCopy() {
+  void failedWarmUpDropsCopyPastItsHour() {
     holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    source.failNextWith(new QueryTimeoutException("canceling statement due to statement timeout"));
+
+    assertThatThrownBy(holder::currentForWarmUp)
+        .isInstanceOf(ScreenerCopyUnavailableException.class);
+
+    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(fields(lastLoadedLine())).doesNotContainKey("replacedAgeSeconds");
+  }
+
+  @Test
+  void programmingErrorIsNotRelabelledAndTheStaleCopyIsStillDropped() {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    IllegalStateException bug = new IllegalStateException("bug");
+    source.failNextWith(bug);
+
+    assertThatThrownBy(holder::current).isSameAs(bug);
+
+    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(fields(lastLoadedLine())).doesNotContainKey("replacedAgeSeconds");
+  }
+
+  @Test
+  void programmingErrorInWarmUpKeepsCopyWithinItsHour() {
+    final HeldScreenerCopy loaded = holder.current();
     clock.moveTo(START.plus(Duration.ofMinutes(56)));
     IllegalStateException bug = new IllegalStateException("bug");
     source.failNextWith(bug);
 
     assertThatThrownBy(holder::currentForWarmUp).isSameAs(bug);
 
-    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(holder.current().copy()).isSameAs(loaded.copy());
   }
 
   @Test
@@ -332,6 +368,13 @@ class ScreenerCopyHolderTest {
     ResponseEntity<ProblemDetail> response = handler.storageUnavailable(exception);
     assertThat(response.getStatusCode().value()).isEqualTo(503);
     assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("5");
+  }
+
+  private ILoggingEvent lastLoadedLine() {
+    return log.list.stream()
+        .filter(event -> event.getFormattedMessage().equals("Screener copy loaded"))
+        .reduce((first, second) -> second)
+        .orElseThrow();
   }
 
   private static Map<String, String> fields(ILoggingEvent event) {

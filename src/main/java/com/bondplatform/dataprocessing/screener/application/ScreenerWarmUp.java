@@ -23,7 +23,8 @@ public class ScreenerWarmUp {
    * Reloads the copy if it is due and logs {@code Screener warm-up} with {@code refreshed}.
    *
    * @return whether this call loaded the copy
-   * @throws ScreenerCopyUnavailableException when the load fails; the holder then keeps no copy
+   * @throws ScreenerCopyUnavailableException when the load fails; the holder keeps a copy still
+   *     within its hour
    */
   public boolean warmUp() {
     boolean refreshed = holder.currentForWarmUp().refreshed();

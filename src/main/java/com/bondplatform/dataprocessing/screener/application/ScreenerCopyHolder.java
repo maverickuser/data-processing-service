@@ -18,8 +18,9 @@ import org.springframework.dao.DataAccessException;
  *
  * <p>A copy is due when there is none or, by the injected clock, it is older than {@link
  * #REQUEST_LIFETIME} for a request or {@link #WARM_UP_LIFETIME} for the warm-up; a copy exactly
- * that old is still served. A load that fails leaves no copy, so a stale one is never served past
- * its hour and the next call loads again.
+ * that old is still served. When a load fails, a copy past its hour is dropped, so it is never
+ * served and the next call loads again; a failed warm-up keeps a copy still within its hour, which
+ * requests go on serving until it is due.
  *
  * <p>Lambda gives an environment one invocation at a time, so calls never overlap there. The
  * methods are still synchronized, so that concurrent callers (such as tests) never load twice or
@@ -49,7 +50,7 @@ public class ScreenerCopyHolder {
    * Returns the copy a request serves from, loading it first when there is none or it is older than
    * {@link #REQUEST_LIFETIME}.
    *
-   * @throws ScreenerCopyUnavailableException when the load fails; no copy is kept
+   * @throws ScreenerCopyUnavailableException when the load fails; the stale copy is dropped
    */
   public synchronized HeldScreenerCopy current() {
     return copyFor(Trigger.REQUEST);
@@ -59,7 +60,8 @@ public class ScreenerCopyHolder {
    * Returns the copy after the warm-up's check, loading it first when there is none or it is older
    * than {@link #WARM_UP_LIFETIME}.
    *
-   * @throws ScreenerCopyUnavailableException when the load fails; no copy is kept
+   * @throws ScreenerCopyUnavailableException when the load fails; a copy within {@link
+   *     #REQUEST_LIFETIME} is kept, an older one dropped
    */
   public synchronized HeldScreenerCopy currentForWarmUp() {
     return copyFor(Trigger.WARM_UP);
@@ -68,11 +70,11 @@ public class ScreenerCopyHolder {
   private HeldScreenerCopy copyFor(Trigger trigger) {
     Instant now = clock.instant();
     ScreenerCopy held = copy;
-    if (held != null && !ageAt(held, now).minus(trigger.lifetime).isPositive()) {
+    if (held != null && isWithin(held, now, trigger.lifetime)) {
       return new HeldScreenerCopy(held, false);
     }
-    // Dropped before loading, so a failed load of any kind leaves no copy to serve.
-    copy = null;
+    // A failed load keeps only a copy requests may still serve; a stale one is dropped.
+    copy = held != null && isWithin(held, now, REQUEST_LIFETIME) ? held : null;
     ScreenerCopy loaded = load(trigger);
     copy = loaded;
     logLoaded(trigger, loaded, now, held);
@@ -111,6 +113,11 @@ public class ScreenerCopyHolder {
       line = line.addKeyValue("replacedAgeSeconds", ageAt(replaced, startedAt).toSeconds());
     }
     line.log("Screener copy loaded");
+  }
+
+  /** Returns whether the copy is at most {@code lifetime} old at {@code now}. */
+  private static boolean isWithin(ScreenerCopy held, Instant now, Duration lifetime) {
+    return !ageAt(held, now).minus(lifetime).isPositive();
   }
 
   private static Duration ageAt(ScreenerCopy held, Instant now) {
