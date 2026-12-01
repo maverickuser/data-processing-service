@@ -13,6 +13,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
 
+  /** What {@link #failedFacetGroups} returns for a row that no facet counts. */
+  static final int EXCLUDED = -1;
+
   private final ScreenerFilters filters;
   private final RatingAgencyGroup[] ratingAgencies;
   private final String[] queryWords;
@@ -43,19 +46,40 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
    */
   @Override
   public boolean test(ScreenerBond bond) {
-    return (filters.includeMatured() || !bond.matured())
-        && !(filters.hideDefaults() && bond.defaultOnRecord())
-        && allows(filters.ratingGrades(), bond.grade())
-        && isRatedBySelectedAgency(bond.ratedBy())
-        && allows(filters.issuerTypes(), bond.issuerType())
-        && allows(filters.backings(), bond.backing())
-        && allows(filters.repaymentPriorities(), bond.repaymentPriority())
-        && allows(filters.interestFrequencies(), bond.interestFrequency())
-        && allows(filters.structures(), bond.structure())
-        && filters.couponRange().matches(bond.couponRate())
-        && matchesMaturity(bond.redemptionDate())
-        && matchesIssuer(bond.issuerName())
-        && matchesQuery(bond);
+    return failedFacetGroups(bond) == 0;
+  }
+
+  /**
+   * Returns which of the filter groups that a facet leaves out (LLD section 20.8) the row fails, so
+   * one pass can count every facet. Allocates nothing.
+   *
+   * @param bond a row of the copy
+   * @return {@link #EXCLUDED} when the row fails a filter that no facet leaves out ({@code q},
+   *     {@code includeMatured}, {@code hideDefaults}); otherwise the bits of the {@link
+   *     FacetGroup}s it fails, {@code 0} when it passes every filter
+   */
+  int failedFacetGroups(ScreenerBond bond) {
+    if ((!filters.includeMatured() && bond.matured())
+        || (filters.hideDefaults() && bond.defaultOnRecord())
+        || !matchesQuery(bond)) {
+      return EXCLUDED;
+    }
+    return bit(FacetGroup.RATING_GRADE, allows(filters.ratingGrades(), bond.grade()))
+        | bit(FacetGroup.RATING_AGENCY, isRatedBySelectedAgency(bond.ratedBy()))
+        | bit(FacetGroup.ISSUER_TYPE, allows(filters.issuerTypes(), bond.issuerType()))
+        | bit(FacetGroup.SECURITY, allows(filters.backings(), bond.backing()))
+        | bit(FacetGroup.SENIORITY, allows(filters.repaymentPriorities(), bond.repaymentPriority()))
+        | bit(
+            FacetGroup.INTEREST_FREQUENCY,
+            allows(filters.interestFrequencies(), bond.interestFrequency()))
+        | bit(FacetGroup.STRUCTURE, allows(filters.structures(), bond.structure()))
+        | bit(FacetGroup.COUPON, filters.couponRange().matches(bond.couponRate()))
+        | bit(FacetGroup.MATURITY, matchesMaturity(bond.redemptionDate()))
+        | bit(FacetGroup.ISSUER, matchesIssuer(bond.issuerName()));
+  }
+
+  private static int bit(FacetGroup group, boolean passes) {
+    return passes ? 0 : group.bit();
   }
 
   private static <T> boolean allows(Set<T> selected, T value) {
@@ -101,8 +125,11 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
     return true;
   }
 
-  /** Plain substring search ignoring case, character by character; no pattern characters. */
-  private static boolean containsIgnoringCase(@Nullable String text, String word) {
+  /**
+   * Returns whether text contains a word, ignoring case character by character, as plain text with
+   * no pattern characters; {@code null} text contains nothing.
+   */
+  static boolean containsIgnoringCase(@Nullable String text, String word) {
     if (text == null) {
       return false;
     }

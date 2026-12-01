@@ -273,6 +273,63 @@ class ScreenerBondMatcherTest {
     assertThat(matching(filters(b -> b.query = "ABCDEFGHIJKLMNOPQ"), row)).isEmpty();
   }
 
+  @Test
+  void failedFacetGroupsNamesEachLeftOutGroupTheRowFails() {
+    ScreenerBond row =
+        bond("INE000000009")
+            .issuer("Named")
+            .rated("CARE", "CARE BBB")
+            .coupon("3")
+            .redeems(AS_OF.plusYears(5), AS_OF)
+            .build();
+    ScreenerFilters every =
+        filters(
+            b -> {
+              b.grades = Set.of(RatingGrade.AAA);
+              b.agencies = Set.of(RatingAgencyGroup.ICRA);
+              b.issuerTypes = Set.of(IssuerType.GOVERNMENT_PSU);
+              b.backings = Set.of(Backing.SECURED);
+              b.priorities = Set.of(RepaymentPriority.SENIOR);
+              b.frequencies = Set.of(InterestFrequency.MONTHLY);
+              b.structures = Set.of(Structure.REGULAR);
+              b.issuers = Set.of("Other");
+              b.coupon = new CouponRange(new BigDecimal("8"), new BigDecimal("16"));
+              b.maturity = new MaturityRange(BigDecimal.ZERO, BigDecimal.ONE);
+            });
+    int allGroups = 0;
+    for (FacetGroup group : FacetGroup.values()) {
+      assertThat(Integer.bitCount(group.bit())).isEqualTo(1);
+      assertThat(allGroups & group.bit()).isZero();
+      allGroups |= group.bit();
+    }
+
+    assertThat(new ScreenerBondMatcher(every, AS_OF).failedFacetGroups(row)).isEqualTo(allGroups);
+    assertThat(new ScreenerBondMatcher(ScreenerFilters.NONE, AS_OF).failedFacetGroups(row))
+        .isZero();
+    assertThat(
+            new ScreenerBondMatcher(filters(b -> b.grades = Set.of(RatingGrade.AA)), AS_OF)
+                .failedFacetGroups(row))
+        .isEqualTo(FacetGroup.RATING_GRADE.bit());
+  }
+
+  @Test
+  void failedFacetGroupsExcludesRowsFailingFiltersNoFacetLeavesOut() {
+    ScreenerBond matured = bond("INE000000010").redeems(AS_OF.minusDays(1), AS_OF).build();
+    ScreenerBond defaulted = bond("INE000000011").rated("ICRA", "[ICRA]D").build();
+    ScreenerBond named = bond("INE000000012").issuer("Named").build();
+
+    assertThat(new ScreenerBondMatcher(ScreenerFilters.NONE, AS_OF).failedFacetGroups(matured))
+        .isEqualTo(ScreenerBondMatcher.EXCLUDED);
+    assertThat(
+            new ScreenerBondMatcher(filters(b -> b.hideDefaults = true), AS_OF)
+                .failedFacetGroups(defaulted))
+        .isEqualTo(ScreenerBondMatcher.EXCLUDED);
+    assertThat(
+            new ScreenerBondMatcher(filters(b -> b.query = "absent"), AS_OF)
+                .failedFacetGroups(named))
+        .isEqualTo(ScreenerBondMatcher.EXCLUDED);
+  }
+
   private static ScreenerFilters filters(Consumer<ScreenerFiltersTest.Builder> set) {
     ScreenerFiltersTest.Builder builder = new ScreenerFiltersTest.Builder();
     set.accept(builder);
