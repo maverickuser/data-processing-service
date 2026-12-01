@@ -244,6 +244,38 @@ class ScreenerFacetsTest {
   }
 
   @Test
+  void selectedIssuersMissingFromTheFortyFollowThemByCountThenName() {
+    List<ScreenerBond> rows = new ArrayList<>();
+    int serial = 0;
+    for (int issuer = 0; issuer < 40; issuer++) {
+      for (int bond = 0; bond < 3; bond++) {
+        rows.add(bond(isin(serial++)).issuer(String.format("T%02d", issuer)).build());
+      }
+    }
+    for (String name : List.of("Zulu", "Zulu", "Bravo", "Alpha", "Charlie")) {
+      rows.add(bond(isin(serial++)).issuer(name).build());
+    }
+    ScreenerFilters filters =
+        filters(
+            b ->
+                b.issuers =
+                    Set.of("Absent B", "Charlie", "Absent A", "Bravo", "Zulu", "Alpha", "T05"));
+
+    List<IssuerCount> issuers = ScreenerFacets.of(rows, filters, AS_OF, null).issuers();
+
+    assertThat(issuers).hasSize(46);
+    assertThat(issuers.subList(0, 40)).allMatch(issuer -> issuer.count() == 3);
+    assertThat(issuers.subList(40, 46))
+        .containsExactly(
+            new IssuerCount("Zulu", 2),
+            new IssuerCount("Alpha", 1),
+            new IssuerCount("Bravo", 1),
+            new IssuerCount("Charlie", 1),
+            new IssuerCount("Absent A", 0),
+            new IssuerCount("Absent B", 0));
+  }
+
+  @Test
   void selectedIssuerAlreadyListedIsNotRepeated() {
     List<ScreenerBond> rows = List.of(bond("INE000000001").issuer("Alpha").build());
 

@@ -1667,7 +1667,7 @@ The webapp computes "% rated A or better" from the two counts for display; the A
 
 **`maturityHistogram`** applies every filter except the maturity range.
 
-- 20 bins of 6 months. Bin `k` holds rows whose whole months from the as-of date to the redemption date are in `[6k, 6k+6)`. The whole months are the largest `m` for which the as-of date plus `m` calendar months (section 20.6) is on or before the redemption date, so bin `k` holds the redemption dates from as-of + `6k` months up to the day before as-of + `6k+6` months, the same bounds the maturity filter uses. From 31 August, 28 February is 6 whole months.
+- 20 bins of 6 months. Bin `k` holds rows whose whole months from the as-of date to the redemption date are in `[6k, 6k+6)`. The whole months are the largest `m` for which the as-of date plus `m` calendar months (section 20.6) is on or before the redemption date, so bin `k` holds the redemption dates from as-of + `6k` months up to the day before as-of + `6k+6` months, on the same calendar-month dates the maturity filter computes (as-of + `12·y` months). The filter's maximum date is inclusive, while a bin's upper edge is exclusive. A row counts in `maturedCount` by its `matured` flag (section 20.6), the value that `includeMatured` reads. From 31 August, 28 February is 6 whole months.
 - The last bin is open-ended from 114 months.
 - `unknownCount` counts rows without a redemption date.
 - `maturedCount` counts matured rows, which are present only with `includeMatured=true`.

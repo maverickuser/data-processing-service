@@ -84,7 +84,9 @@ public record ScreenerFacets(
    *
    * @param rows the copy's rows, in any order
    * @param filters the request's filters
-   * @param asOfDate the copy's as-of date, from which maturity ranges and bins are measured
+   * @param asOfDate the as-of date of the copy that holds {@code rows}, the one their {@code
+   *     matured} flags were derived with; the maturity range and the maturity bins are measured
+   *     from it
    * @param issuerSearch text the listed issuer names contain, ignoring case, or {@code null} for
    *     all
    * @return the totals, the seven chip groups, the issuers and both histograms
@@ -158,7 +160,7 @@ public record ScreenerFacets(
         LocalDate redemption = row.redemptionDate();
         if (redemption == null) {
           maturityUnknown++;
-        } else if (Maturity.isMatured(redemption, asOfDate)) {
+        } else if (row.matured()) {
           matured++;
         } else {
           maturityBins[lastEdgeAtOrBelow(maturityEdges, redemption)]++;
