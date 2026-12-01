@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.lambda;
 
+import com.amazonaws.services.lambda.runtime.RequestStreamHandler;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +14,7 @@ record HttpApiResponse(int status, JsonNode headers, String body) {
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   /** Sends the event through the handler and reads the API Gateway response. */
-  static HttpApiResponse of(ApiGatewayHandler handler, HttpApiEvent event) throws IOException {
+  static HttpApiResponse of(RequestStreamHandler handler, HttpApiEvent event) throws IOException {
     ByteArrayOutputStream output = new ByteArrayOutputStream();
     handler.handleRequest(event.toStream(), output, new FixedLambdaContext());
     JsonNode response = JSON.readTree(output.toString(StandardCharsets.UTF_8));

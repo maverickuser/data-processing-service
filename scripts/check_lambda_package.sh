@@ -10,6 +10,7 @@ trap 'rm -rf "$work"' EXIT
 unzip -q "$artifact" -d "$work/task"
 java -cp "$work/task:$work/task/lib/*" "$(dirname "$0")/LoadHandlers.java" \
   com.bondplatform.dataprocessing.lambda.ApiGatewayHandler \
+  com.bondplatform.dataprocessing.lambda.ReadApiHandler \
   com.bondplatform.dataprocessing.lambda.ProcessingQueueHandler \
   com.bondplatform.dataprocessing.lambda.OutboxSweeperHandler \
   com.bondplatform.dataprocessing.lambda.RetentionHandler \

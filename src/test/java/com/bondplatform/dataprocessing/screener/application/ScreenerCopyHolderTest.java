@@ -1,0 +1,468 @@
+package com.bondplatform.dataprocessing.screener.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
+import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
+import java.lang.reflect.Method;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
+import org.slf4j.event.KeyValuePair;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataRetrievalFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
+
+/**
+ * Test case U-SCR-15, holder part: the copy's lifetime of 60 minutes for a request and 55 for the
+ * warm-up by the injected clock, and what a failed load leaves behind (LLD section 20.9).
+ */
+class ScreenerCopyHolderTest {
+
+  private static final Instant START = Instant.parse("2026-11-30T03:00:00Z");
+  private static final LocalDate ANCHOR = LocalDate.parse("2026-11-27");
+  private static final Duration LOAD_TIME = Duration.ofMillis(1_500);
+
+  private final MovableClock clock = new MovableClock();
+  private final FakeSource source = new FakeSource(clock);
+  private final ScreenerCopyHolder holder =
+      new ScreenerCopyHolder(
+          new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock), clock);
+  private final ListAppender<ILoggingEvent> log = new ListAppender<>();
+  private final Logger holderLogger = (Logger) LoggerFactory.getLogger(ScreenerCopyHolder.class);
+
+  @BeforeEach
+  void captureLog() {
+    log.start();
+    holderLogger.addAppender(log);
+  }
+
+  @AfterEach
+  void releaseLog() {
+    holderLogger.detachAppender(log);
+  }
+
+  @Test
+  void theLifetimesAreTheRequirementValues() {
+    assertThat(ScreenerCopyHolder.REQUEST_LIFETIME).isEqualTo(Duration.ofMinutes(60));
+    assertThat(ScreenerCopyHolder.WARM_UP_LIFETIME).isEqualTo(Duration.ofMinutes(55));
+  }
+
+  @Test
+  void nothingIsLoadedUntilTheFirstCall() {
+    assertThat(source.loads).hasValue(0);
+
+    HeldScreenerCopy first = holder.current();
+
+    assertThat(first.refreshed()).isTrue();
+    assertThat(first.copy().loadedAt()).isEqualTo(START);
+    assertThat(source.loads).hasValue(1);
+  }
+
+  @Test
+  void withoutCopyTheWarmUpLoadsOne() {
+    HeldScreenerCopy first = holder.currentForWarmUp();
+
+    assertThat(first.refreshed()).isTrue();
+    assertThat(source.loads).hasValue(1);
+  }
+
+  @Test
+  void requestServesCopyExactlySixtyMinutesOld() {
+    HeldScreenerCopy loaded = holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(60)));
+
+    HeldScreenerCopy served = holder.current();
+
+    assertThat(served.refreshed()).isFalse();
+    assertThat(served.copy()).isSameAs(loaded.copy());
+    assertThat(source.loads).hasValue(1);
+  }
+
+  @Test
+  void requestReloadsCopyOneMillisecondPastTheHourThenServesTheNewOne() {
+    HeldScreenerCopy loaded = holder.current();
+    Instant due = START.plus(Duration.ofMinutes(60)).plusMillis(1);
+    clock.moveTo(due);
+
+    HeldScreenerCopy reloaded = holder.current();
+    HeldScreenerCopy servedAfter = holder.current();
+
+    assertThat(reloaded.refreshed()).isTrue();
+    assertThat(reloaded.copy()).isNotSameAs(loaded.copy());
+    assertThat(reloaded.copy().loadedAt()).isEqualTo(due);
+    assertThat(servedAfter.refreshed()).isFalse();
+    assertThat(servedAfter.copy()).isSameAs(reloaded.copy());
+    assertThat(source.loads).hasValue(2);
+  }
+
+  @Test
+  void requestServesCopyTheWarmUpWouldReload() {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(58)));
+
+    assertThat(holder.current().refreshed()).isFalse();
+    assertThat(source.loads).hasValue(1);
+  }
+
+  @Test
+  void warmUpKeepsCopyExactlyFiftyFiveMinutesOld() {
+    HeldScreenerCopy loaded = holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(55)));
+
+    HeldScreenerCopy kept = holder.currentForWarmUp();
+
+    assertThat(kept.refreshed()).isFalse();
+    assertThat(kept.copy()).isSameAs(loaded.copy());
+    assertThat(source.loads).hasValue(1);
+  }
+
+  @Test
+  void warmUpReloadsCopyOneMillisecondOlderThanFiftyFiveMinutes() {
+    HeldScreenerCopy loaded = holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(55)).plusMillis(1));
+
+    HeldScreenerCopy reloaded = holder.currentForWarmUp();
+
+    assertThat(reloaded.refreshed()).isTrue();
+    assertThat(reloaded.copy()).isNotSameAs(loaded.copy());
+    assertThat(source.loads).hasValue(2);
+  }
+
+  @Test
+  void withWarmUpEveryFiveMinutesNoRequestMeetsCopyPastItsHourOrWaitsForLoad() {
+    holder.currentForWarmUp();
+    Instant end = START.plus(Duration.ofHours(4));
+    int requests = 0;
+    for (Instant now = START; now.isBefore(end); now = now.plus(Duration.ofMinutes(1))) {
+      clock.moveTo(now);
+      if (Duration.between(START, now).toMinutes() % 5 == 0) {
+        holder.currentForWarmUp();
+      }
+      clock.moveTo(now.plusSeconds(30));
+      HeldScreenerCopy served = holder.current();
+      requests++;
+
+      assertThat(served.refreshed()).as("request at %s", clock.instant()).isFalse();
+      assertThat(Duration.between(served.copy().loadedAt(), clock.instant()))
+          .isLessThanOrEqualTo(ScreenerCopyHolder.REQUEST_LIFETIME);
+    }
+    assertThat(requests).isEqualTo(240);
+    assertThat(source.loads).hasValue(4);
+  }
+
+  static Stream<DataAccessException> loadFailures() {
+    return Stream.of(
+        new QueryTimeoutException("canceling statement due to statement timeout"),
+        new DataAccessResourceFailureException("The screener load transaction failed"),
+        new DataRetrievalFailureException("Column traded_volume_1d is not a whole number"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("loadFailures")
+  void failedLoadDropsTheStaleCopySurfacesAs503AndTheNextCallLoadsAgain(DataAccessException failure)
+      throws Exception {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    source.failNextWith(failure);
+
+    assertThatThrownBy(holder::current)
+        .isInstanceOf(ScreenerCopyUnavailableException.class)
+        .hasCause(failure)
+        .satisfies(ScreenerCopyHolderTest::answersServiceUnavailableWithRetryAfter);
+
+    clock.moveTo(START.plus(Duration.ofMinutes(62)));
+    HeldScreenerCopy next = holder.current();
+    assertThat(next.refreshed()).isTrue();
+    assertThat(next.copy().loadedAt()).isEqualTo(START.plus(Duration.ofMinutes(62)));
+    assertThat(source.loads).hasValue(3);
+    // The stale copy was dropped: the load that follows replaces nothing.
+    assertThat(fields(lastLoadedLine())).doesNotContainKey("replacedAgeSeconds");
+  }
+
+  @Test
+  void failedWarmUpKeepsCopyWithinItsHourSoRequestsServeItUntilItIsDue() {
+    final HeldScreenerCopy loaded = holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(56)));
+    source.failNextWith(new QueryTimeoutException("canceling statement due to statement timeout"));
+
+    assertThatThrownBy(holder::currentForWarmUp)
+        .isInstanceOf(ScreenerCopyUnavailableException.class);
+
+    clock.moveTo(START.plus(Duration.ofMinutes(57)));
+    HeldScreenerCopy served = holder.current();
+    assertThat(served.refreshed()).isFalse();
+    assertThat(served.copy()).isSameAs(loaded.copy());
+    assertThat(source.loads).hasValue(2);
+
+    clock.moveTo(START.plus(Duration.ofMinutes(60)).plusMillis(1));
+    HeldScreenerCopy reloaded = holder.current();
+    assertThat(reloaded.refreshed()).isTrue();
+    assertThat(reloaded.copy().loadedAt()).isEqualTo(clock.instant().minus(LOAD_TIME));
+    assertThat(source.loads).hasValue(3);
+    assertThat(fields(lastLoadedLine())).containsEntry("replacedAgeSeconds", "3600");
+  }
+
+  @Test
+  void failedWarmUpDropsCopyPastItsHour() {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    source.failNextWith(new QueryTimeoutException("canceling statement due to statement timeout"));
+
+    assertThatThrownBy(holder::currentForWarmUp)
+        .isInstanceOf(ScreenerCopyUnavailableException.class);
+
+    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(fields(lastLoadedLine())).doesNotContainKey("replacedAgeSeconds");
+  }
+
+  @Test
+  void programmingErrorIsNotRelabelledAndTheStaleCopyIsStillDropped() {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    IllegalStateException bug = new IllegalStateException("bug");
+    source.failNextWith(bug);
+
+    assertThatThrownBy(holder::current).isSameAs(bug);
+
+    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(fields(lastLoadedLine())).doesNotContainKey("replacedAgeSeconds");
+  }
+
+  @Test
+  void programmingErrorInWarmUpKeepsCopyWithinItsHour() {
+    final HeldScreenerCopy loaded = holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(56)));
+    IllegalStateException bug = new IllegalStateException("bug");
+    source.failNextWith(bug);
+
+    assertThatThrownBy(holder::currentForWarmUp).isSameAs(bug);
+
+    assertThat(holder.current().copy()).isSameAs(loaded.copy());
+  }
+
+  @Test
+  void loadLogsItsTriggerRowsDurationLatestTradeDateAndTheReplacedCopysAge() {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(56)));
+    holder.currentForWarmUp();
+
+    List<ILoggingEvent> loaded =
+        log.list.stream()
+            .filter(event -> event.getFormattedMessage().equals("Screener copy loaded"))
+            .toList();
+    assertThat(loaded).hasSize(2).allSatisfy(e -> assertThat(e.getLevel()).isEqualTo(Level.INFO));
+    assertThat(fields(loaded.get(0)))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "trigger", "request",
+                "rows", "0",
+                "durationMs", "1500",
+                "latestTradeDate", "2026-11-27"));
+    assertThat(fields(loaded.get(1)))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "trigger", "warmUp",
+                "rows", "0",
+                "durationMs", "1500",
+                "latestTradeDate", "2026-11-27",
+                "replacedAgeSeconds", "3360"));
+  }
+
+  @Test
+  void loadWithoutAnyTradeLogsNoLatestTradeDate() {
+    source.loadsNoAnchor();
+
+    holder.current();
+
+    assertThat(fields(log.list.get(0))).doesNotContainKey("latestTradeDate").containsKey("rows");
+  }
+
+  @Test
+  void failedLoadLogsItsTriggerAndExceptionClassOnly() {
+    source.failNextWith(new QueryTimeoutException("isin=INE000000A01 password=secret"));
+
+    assertThatThrownBy(holder::currentForWarmUp)
+        .isInstanceOf(ScreenerCopyUnavailableException.class);
+
+    ILoggingEvent failed = log.list.get(0);
+    assertThat(failed.getLevel()).isEqualTo(Level.WARN);
+    assertThat(failed.getFormattedMessage()).isEqualTo("Screener copy load failed");
+    assertThat(failed.getThrowableProxy()).isNull();
+    assertThat(fields(failed))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of("trigger", "warmUp", "exceptionClass", QueryTimeoutException.class.getName()));
+    assertThat(log.list).hasSize(1);
+  }
+
+  @Test
+  void concurrentCallersShareOneLoad() throws InterruptedException {
+    CountDownLatch loading = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    source.blockNextLoad(loading, release);
+    AtomicReference<HeldScreenerCopy> first = new AtomicReference<>();
+    AtomicReference<HeldScreenerCopy> second = new AtomicReference<>();
+    Thread loader = new Thread(() -> first.set(holder.current()));
+    Thread waiter = new Thread(() -> second.set(holder.current()));
+
+    loader.start();
+    assertThat(loading.await(5, TimeUnit.SECONDS)).isTrue();
+    waiter.start();
+    awaitBlocked(waiter);
+    release.countDown();
+    loader.join(5_000);
+    waiter.join(5_000);
+
+    HeldScreenerCopy loaded = Objects.requireNonNull(first.get());
+    HeldScreenerCopy shared = Objects.requireNonNull(second.get());
+    assertThat(source.loads).hasValue(1);
+    assertThat(loaded.refreshed()).isTrue();
+    assertThat(shared.refreshed()).isFalse();
+    assertThat(shared.copy()).isSameAs(loaded.copy());
+  }
+
+  /** Checks that Spring dispatches the failure to the {@code 503} handler with Retry-After. */
+  private static void answersServiceUnavailableWithRetryAfter(Throwable thrown) {
+    Exception exception = (Exception) thrown;
+    GlobalExceptionHandler handler =
+        new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID));
+    Method method =
+        Objects.requireNonNull(
+            new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class)
+                .resolveMethod(exception));
+    assertThat(method.getName()).isEqualTo("storageUnavailable");
+    ResponseEntity<ProblemDetail> response = handler.storageUnavailable(exception);
+    assertThat(response.getStatusCode().value()).isEqualTo(503);
+    assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("5");
+  }
+
+  private ILoggingEvent lastLoadedLine() {
+    return log.list.stream()
+        .filter(event -> event.getFormattedMessage().equals("Screener copy loaded"))
+        .reduce((first, second) -> second)
+        .orElseThrow();
+  }
+
+  private static Map<String, String> fields(ILoggingEvent event) {
+    List<KeyValuePair> pairs = Objects.requireNonNullElse(event.getKeyValuePairs(), List.of());
+    return pairs.stream()
+        .collect(Collectors.toMap(pair -> pair.key, pair -> String.valueOf(pair.value)));
+  }
+
+  private static void awaitBlocked(Thread thread) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (thread.getState() != Thread.State.BLOCKED) {
+      assertThat(System.nanoTime()).as("waiting thread blocked").isLessThan(deadline);
+      Thread.sleep(1);
+    }
+  }
+
+  /** A source that counts its loads, takes {@link #LOAD_TIME} on the clock, and can fail. */
+  private static final class FakeSource implements ScreenerSource {
+
+    private final MovableClock clock;
+    private final Deque<Function<LocalDate, ScreenerLoad>> next = new ArrayDeque<>();
+    private ScreenerLoad load = new ScreenerLoad(ANCHOR, List.of(), Map.of());
+    private final AtomicInteger loads = new AtomicInteger();
+
+    FakeSource(MovableClock clock) {
+      this.clock = clock;
+    }
+
+    @Override
+    public ScreenerLoad load(LocalDate asOfDate) {
+      loads.incrementAndGet();
+      Function<LocalDate, ScreenerLoad> behaviour = next.poll();
+      ScreenerLoad result = behaviour == null ? load : behaviour.apply(asOfDate);
+      clock.advance(LOAD_TIME);
+      return result;
+    }
+
+    void loadsNoAnchor() {
+      load = ScreenerLoad.NO_ANCHOR;
+    }
+
+    void failNextWith(RuntimeException failure) {
+      next.add(
+          asOfDate -> {
+            throw failure;
+          });
+    }
+
+    void blockNextLoad(CountDownLatch loading, CountDownLatch release) {
+      next.add(
+          asOfDate -> {
+            loading.countDown();
+            try {
+              release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            return load;
+          });
+    }
+  }
+
+  /** A clock a test moves by hand; it starts at {@link #START}. */
+  private static final class MovableClock extends Clock {
+
+    private volatile Instant now = START;
+
+    void moveTo(Instant instant) {
+      now = instant;
+    }
+
+    void advance(Duration duration) {
+      now = now.plus(duration);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+  }
+}

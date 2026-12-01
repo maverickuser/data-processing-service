@@ -10,7 +10,7 @@ import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
-/** Creating the screener beans loads nothing (LLD sections 20.9 and 23.1). */
+/** Creating the screener beans loads nothing (LLD sections 20.9 and 23.1, SnapStart). */
 class ScreenerConfigurationTest {
 
   @Test
@@ -31,6 +31,28 @@ class ScreenerConfigurationTest {
 
     assertThat(loads).hasValue(0);
     assertThat(loader.load().rows()).isEmpty();
+    assertThat(loads).hasValue(1);
+  }
+
+  @Test
+  void creatingTheHolderAndWarmUpLoadsNothingUntilTheWarmUpRuns() {
+    AtomicInteger loads = new AtomicInteger();
+    ScreenerSource source =
+        asOfDate -> {
+          loads.incrementAndGet();
+          return ScreenerLoad.NO_ANCHOR;
+        };
+    Clock clock = Clock.fixed(Instant.parse("2026-11-28T06:00:00Z"), ZoneOffset.UTC);
+    ScreenerConfiguration configuration = new ScreenerConfiguration();
+
+    var warmUp =
+        configuration.screenerWarmUp(
+            configuration.screenerCopyHolder(
+                configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
+                clock));
+
+    assertThat(loads).hasValue(0);
+    assertThat(warmUp.warmUp()).isTrue();
     assertThat(loads).hasValue(1);
   }
 }

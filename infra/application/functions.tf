@@ -5,8 +5,10 @@ locals {
   handler_package = "com.bondplatform.dataprocessing.lambda"
 
   functions = {
+    # ReadApiHandler sends the screener warm-up event to the warm-up and every other event to the
+    # same API Gateway proxy as ApiGatewayHandler (LLD section 20.10).
     read-api = {
-      handler  = "ApiGatewayHandler"
+      handler  = "ReadApiHandler"
       timeout  = 29
       reserved = var.reserved_concurrency.read_api
       db_role  = "processing_reader"

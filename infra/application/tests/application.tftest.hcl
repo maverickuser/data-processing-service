@@ -144,7 +144,7 @@ run "six_snapstart_functions_in_the_shared_private_subnets" {
 
   assert {
     condition = (
-      aws_lambda_function.function["read-api"].handler == "com.bondplatform.dataprocessing.lambda.ApiGatewayHandler" &&
+      aws_lambda_function.function["read-api"].handler == "com.bondplatform.dataprocessing.lambda.ReadApiHandler" &&
       aws_lambda_function.function["submission-api"].handler == "com.bondplatform.dataprocessing.lambda.ApiGatewayHandler" &&
       aws_lambda_function.function["worker"].handler == "com.bondplatform.dataprocessing.lambda.ProcessingQueueHandler" &&
       aws_lambda_function.function["outbox-sweeper"].handler == "com.bondplatform.dataprocessing.lambda.OutboxSweeperHandler" &&
@@ -215,6 +215,22 @@ run "each_function_serves_only_its_routes_and_logs_in_as_its_own_role" {
       one(f.environment).variables["PUBLIC_BASE_URL"] == "https://processing.kagent.app"
     )])
     error_message = "Every function gets the settings its application context needs to start."
+  }
+}
+
+# I-ADM-07b (decision 0011, LLD sections 20.10 and 23.1). Only the read function's entry point
+# changes; its routes, role and settings are those asserted elsewhere in this file.
+run "the_read_function_runs_read_api_handler_and_submission_keeps_api_gateway_handler" {
+  command = plan
+
+  assert {
+    condition     = aws_lambda_function.function["read-api"].handler == "com.bondplatform.dataprocessing.lambda.ReadApiHandler"
+    error_message = "The read function's entry point is ReadApiHandler, which also takes the screener warm-up event."
+  }
+
+  assert {
+    condition     = aws_lambda_function.function["submission-api"].handler == "com.bondplatform.dataprocessing.lambda.ApiGatewayHandler"
+    error_message = "The submission function keeps ApiGatewayHandler."
   }
 }
 
