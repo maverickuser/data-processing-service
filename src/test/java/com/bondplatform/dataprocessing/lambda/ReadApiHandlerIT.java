@@ -3,8 +3,10 @@ package com.bondplatform.dataprocessing.lambda;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.amazonaws.serverless.proxy.spring.SpringBootLambdaContainerHandler;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyUnavailableException;
+import jakarta.servlet.ServletContext;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -24,9 +26,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.web.context.support.WebApplicationContextUtils;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Test case U-SCR-15 through the real entry point: {@link ReadApiHandler} starts its own
@@ -38,6 +43,7 @@ import tools.jackson.databind.JsonNode;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ReadApiHandlerIT extends PostgresIntegrationTest {
 
+  private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final String WARM_UP = "{\"screenerWarmUp\": true}";
   private static final List<String> DATABASE_PROPERTIES =
       List.of("spring.datasource.url", "spring.datasource.username", "spring.datasource.password");
@@ -57,8 +63,19 @@ class ReadApiHandlerIT extends PostgresIntegrationTest {
     }
   }
 
+  /**
+   * Closes the context the handler started, so its connection pool does not outlive this class, and
+   * forgets the database settings.
+   */
   @AfterAll
-  static void forgetTheDatabase() {
+  static void closeTheApplication() {
+    if (handler != null) {
+      ServletContext servletContext =
+          SpringBootLambdaContainerHandler.getInstance().getServletContext();
+      ((ConfigurableApplicationContext)
+              WebApplicationContextUtils.getRequiredWebApplicationContext(servletContext))
+          .close();
+    }
     DATABASE_PROPERTIES.forEach(System::clearProperty);
     handler = null;
   }
@@ -115,7 +132,9 @@ class ReadApiHandlerIT extends PostgresIntegrationTest {
   void warmUpEventWithAnotherMemberIsNotWarmUp() throws IOException {
     String response = invoke("{\"screenerWarmUp\": true, \"rawPath\": \"/v1/securities\"}");
 
-    assertThat(response).doesNotContain("refreshed");
+    JsonNode answer = JSON.readTree(response);
+    assertThat(answer.has("refreshed")).isFalse();
+    assertThat(answer.path("statusCode").isInt()).isTrue();
   }
 
   private static String invoke(String event) throws IOException {

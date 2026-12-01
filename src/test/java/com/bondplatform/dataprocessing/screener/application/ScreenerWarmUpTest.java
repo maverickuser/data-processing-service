@@ -10,7 +10,9 @@ import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -57,6 +59,26 @@ class ScreenerWarmUpTest {
   }
 
   @Test
+  void warmUpUsesTheFiftyFiveMinuteLifetime() {
+    MovableClock clock = new MovableClock(Instant.parse("2026-11-30T03:00:00Z"));
+    ScreenerWarmUp warmUp =
+        new ScreenerWarmUp(
+            new ScreenerCopyHolder(
+                new ScreenerCopyLoader(asOfDate -> countedLoad(), new ScreenerRowBuilder(), clock),
+                clock));
+    Instant loadedAt = clock.instant();
+    assertThat(warmUp.warmUp()).isTrue();
+
+    clock.moveTo(loadedAt.plus(Duration.ofMinutes(55)));
+    assertThat(warmUp.warmUp()).isFalse();
+    assertThat(loads).hasValue(1);
+
+    clock.moveTo(loadedAt.plus(Duration.ofMinutes(55)).plusMillis(1));
+    assertThat(warmUp.warmUp()).isTrue();
+    assertThat(loads).hasValue(2);
+  }
+
+  @Test
   void failedLoadReachesTheCallerAndLogsNoWarmUp() {
     ScreenerWarmUp warmUp =
         warmUp(
@@ -78,5 +100,34 @@ class ScreenerWarmUpTest {
     return new ScreenerWarmUp(
         new ScreenerCopyHolder(
             new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock), clock));
+  }
+
+  /** A clock a test moves by hand. */
+  private static final class MovableClock extends Clock {
+
+    private Instant now;
+
+    MovableClock(Instant start) {
+      this.now = start;
+    }
+
+    void moveTo(Instant instant) {
+      now = instant;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
   }
 }
