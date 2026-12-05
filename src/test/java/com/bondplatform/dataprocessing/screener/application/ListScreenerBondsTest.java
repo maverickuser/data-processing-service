@@ -254,6 +254,124 @@ class ListScreenerBondsTest {
   }
 
   @Test
+  void endsFullPageAfterItsFirstGroupWhenOnlyThatOneFits() {
+    List<ScreenerBond> named = new ArrayList<>();
+    named.add(row(isin(0), "A", null, null, null, null, 0));
+    for (int i = 1; i < 50; i++) {
+      named.add(
+          row(isin(i), "B" + (100 + i) + DEVANAGARI_256.substring(4), null, null, null, null, 0));
+    }
+    for (int i = 50; i < 60; i++) {
+      // Short names after the long ones, so the second page can end
+      named.add(row(isin(i), "C" + i, null, null, null, null, 0));
+    }
+    holder.serve(copy(named));
+
+    ScreenerBondList first =
+        useCase.list(
+            ScreenerFilters.NONE, ScreenerSort.ISSUER, SortOrder.ASC, PERIOD, true, null, null);
+    ScreenerBondList second =
+        useCase.list(
+            ScreenerFilters.NONE,
+            ScreenerSort.ISSUER,
+            SortOrder.ASC,
+            PERIOD,
+            true,
+            null,
+            first.nextToken());
+
+    assertThat(groupsOf(first)).extracting(IssuerGroup::issuerName).containsExactly("A");
+    assertThat(first.nextToken()).isNotNull().hasSizeLessThanOrEqualTo(PageToken.MAX_LENGTH);
+    assertThat(groupsOf(second)).hasSize(ScreenerPage.SIZE);
+    assertThat(groupsOf(second).getFirst().issuerName()).startsWith("B101");
+  }
+
+  @Test
+  void collisionShapedParametersHaveDifferentScopes() {
+    ScreenerFilters joined = withIssuers(Set.of("a,b"));
+    ScreenerFilters split = withIssuers(Set.of("a", "b"));
+    ScreenerFilters smuggled = withIssuers(Set.of("a&ratingGrade=1,2:AA"));
+    ScreenerFilters real =
+        new ScreenerFilters(
+            null,
+            Set.of("a"),
+            Set.of(RatingGrade.AA),
+            Set.of(),
+            CouponRange.WHOLE,
+            MaturityRange.WHOLE,
+            false,
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            false);
+
+    assertThat(scopeOf(joined)).isNotEqualTo(scopeOf(split));
+    assertThat(scopeOf(smuggled)).isNotEqualTo(scopeOf(real));
+    assertThat(scopeOf(withQuery("a b"))).isNotEqualTo(scopeOf(withQuery("ab")));
+  }
+
+  @Test
+  void queriesWithTheSameSearchWordsShareTheScope() {
+    assertThat(scopeOf(withQuery("Foo"))).isEqualTo(scopeOf(withQuery("foo")));
+    assertThat(scopeOf(withQuery("a  b"))).isEqualTo(scopeOf(withQuery("a b")));
+    assertThat(scopeOf(withQuery("b" + Character.toString(0x00A0) + "A a")))
+        .isEqualTo(scopeOf(withQuery("a b")));
+    // Folded as regionMatches compares ignoring case: upper case, then lower case
+    assertThat(scopeOf(withQuery("İΣ"))).isEqualTo(scopeOf(withQuery("iς")));
+    assertThat(scopeOf(withQuery("foo"))).isNotEqualTo(scopeOf(withQuery("fooo")));
+    assertThat(scopeOf(withQuery("foo"))).isNotEqualTo(scopeOf(ScreenerFilters.NONE));
+  }
+
+  @Test
+  void tokenIssuedForOneSpellingOfTheQueryPagesAnother() {
+    holder.serve(
+        copy(
+            IntStream.range(0, 120)
+                .mapToObj(i -> row(isin(i), "Big Bank", null, "9", null, null, 0))
+                .toList()));
+    String token =
+        useCase
+            .list(
+                withQuery("BANK  big"),
+                ScreenerSort.RATING,
+                SortOrder.ASC,
+                PERIOD,
+                false,
+                null,
+                null)
+            .nextToken();
+
+    ScreenerBondList second =
+        useCase.list(
+            withQuery("big bank"), ScreenerSort.RATING, SortOrder.ASC, PERIOD, false, null, token);
+
+    assertThat(second.items()).hasSize(ScreenerPage.SIZE);
+  }
+
+  private static String scopeOf(ScreenerFilters filters) {
+    return ScreenerListScope.of(filters, ScreenerSort.RATING, SortOrder.ASC, PERIOD, false, null);
+  }
+
+  private static ScreenerFilters withIssuers(Set<String> issuers) {
+    return new ScreenerFilters(
+        null,
+        issuers,
+        Set.of(),
+        Set.of(),
+        CouponRange.WHOLE,
+        MaturityRange.WHOLE,
+        false,
+        Set.of(),
+        Set.of(),
+        Set.of(),
+        Set.of(),
+        Set.of(),
+        false);
+  }
+
+  @Test
   void failsRatherThanIssueAnOversizedTokenWhenNoGroupOfFullPageFits() {
     List<ScreenerBond> named = new ArrayList<>();
     for (int i = 0; i < 60; i++) {
@@ -682,6 +800,19 @@ class ListScreenerBondsTest {
         true,
         null,
         new PageToken(groupScope, "-,2026-11-30,garbage").encode());
+    IssuerGroupKey key = new IssuerGroupKey("ISSUER 1");
+    String expansionScope =
+        ScreenerListScope.of(NOT_AAA, ScreenerSort.ISSUER, SortOrder.ASC, PERIOD, false, key);
+    assertRefused(
+        NOT_AAA,
+        ScreenerSort.ISSUER,
+        SortOrder.ASC,
+        PERIOD,
+        false,
+        key,
+        new PageToken(expansionScope, "-,2026-11-30,-").encode());
+    // Valid scope and stamp with a malformed position: refused before the copy is read
+    assertThat(holder.calls).hasValue(0);
   }
 
   @Test
@@ -792,10 +923,13 @@ class ListScreenerBondsTest {
       boolean groupByIssuer,
       @Nullable IssuerGroupKey group,
       @Nullable String token) {
+    int callsBefore = holder.calls.get();
     assertThatThrownBy(
             () -> useCase.list(filters, sort, order, period, groupByIssuer, group, token))
         .isInstanceOf(InvalidPageTokenException.class)
         .hasMessage("The pageToken is not valid.");
+    // A refused token never loads or reads the copy
+    assertThat(holder.calls).hasValue(callsBefore);
   }
 
   /** Walks every page, checking each token's length and that only the last page has none. */

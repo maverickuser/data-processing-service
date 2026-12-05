@@ -69,17 +69,21 @@ public class ListScreenerBonds {
     }
     String scope = ScreenerListScope.of(filters, sort, order, period, groupByIssuer, group);
     String after = pageToken == null ? null : afterText(pageToken, scope);
+    // Every part of the token is checked before the copy is read, so a refused token loads nothing
+    AfterGroup afterGroup =
+        after == null || !groupByIssuer
+            ? null
+            : valid(ScreenerPosition.decodeAfterGroup(after, sort));
+    AfterBond afterBond = after == null || groupByIssuer ? null : afterBond(after, sort, group);
     ScreenerCopy copy = holder.current().copy();
     Predicate<ScreenerBond> matcher = new ScreenerBondMatcher(filters, copy.asOfDate());
     Page page;
     if (groupByIssuer) {
-      AfterGroup position =
-          after == null ? null : valid(ScreenerPosition.decodeAfterGroup(after, sort));
       ScreenerPage groups =
-          ScreenerPage.ofGroups(copy.rows(), matcher, sort, order, period, position);
+          ScreenerPage.ofGroups(copy.rows(), matcher, sort, order, period, afterGroup);
       page = new Page(List.of(), groups.groups(), groups.next() != null);
     } else {
-      AfterBond position = after == null ? null : afterBond(after, sort, group);
+      AfterBond position = afterBond;
       Predicate<ScreenerBond> rows = group == null ? matcher : matcher.and(group::matches);
       ScreenerPage items = ScreenerPage.ofRows(copy.rows(), rows, sort, order, period, position);
       page = new Page(items.items(), null, items.next() != null);

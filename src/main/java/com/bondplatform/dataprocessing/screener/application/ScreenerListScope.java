@@ -19,9 +19,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The page-token scope of a screener list request (LLD section 20.7): the canonical form of every
  * parameter except {@code pageToken}, hashed. Parameter names are sorted, each set's values are in
- * one fixed order, decimals lose trailing zeros and defaults are written out, so two requests for
- * the same list share a scope. The hash keeps the token's length independent of the parameters,
- * which may hold 20 issuer names of 256 characters.
+ * one fixed order, decimals lose trailing zeros, {@code q} is its case-folded search words and
+ * defaults are written out, so two requests for the same list share a scope. The hash keeps the
+ * token's length independent of the parameters, which may hold 20 issuer names of 256 characters.
  */
 final class ScreenerListScope {
 
@@ -63,7 +63,7 @@ final class ScreenerListScope {
       boolean groupByIssuer,
       @Nullable IssuerGroupKey group) {
     Map<String, Collection<String>> parameters = new TreeMap<>();
-    parameters.put("q", optional(filters.query()));
+    parameters.put("q", searchWords(filters));
     parameters.put("issuer", filters.issuers().stream().sorted().toList());
     parameters.put("ratingGrade", names(filters.ratingGrades()));
     parameters.put("ratingAgency", names(filters.ratingAgencies()));
@@ -93,8 +93,22 @@ final class ScreenerListScope {
     return out.toString();
   }
 
-  private static List<String> optional(@Nullable String value) {
-    return value == null ? List.of() : List.of(value);
+  /**
+   * Returns the {@code q} words as the matcher reads them: split at Unicode whitespace, each code
+   * point folded as {@link String#regionMatches(boolean, int, String, int, int)} compares ignoring
+   * case (upper case, then lower case), sorted and distinct, since every word must occur in any
+   * order.
+   */
+  private static List<String> searchWords(ScreenerFilters filters) {
+    return filters.queryWords().stream().map(ScreenerListScope::fold).distinct().sorted().toList();
+  }
+
+  private static String fold(String word) {
+    StringBuilder folded = new StringBuilder(word.length());
+    word.codePoints()
+        .forEach(
+            point -> folded.appendCodePoint(Character.toLowerCase(Character.toUpperCase(point))));
+    return folded.toString();
   }
 
   /** Enum sets iterate in declaration order, the allow-list order of section 20.7. */
