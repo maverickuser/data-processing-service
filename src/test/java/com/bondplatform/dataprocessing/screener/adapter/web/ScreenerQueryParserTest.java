@@ -192,6 +192,12 @@ class ScreenerQueryParserTest {
   }
 
   @Test
+  void treatsEmptyPageTokenAsTheFirstPage() {
+    assertThat(parser.parseBondList(Map.of("pageToken", List.of(""))).options())
+        .isEqualTo(ScreenerListOptions.DEFAULT);
+  }
+
+  @Test
   void acceptsGroupAndPageTokenOfMaximumLength() {
     String key = "i." + "Q".repeat(1022);
     String name = IssuerGroupKey.decode(key).orElseThrow().issuerName();
@@ -286,6 +292,11 @@ class ScreenerQueryParserTest {
             Map.of("groupBy", List.of("issuer"), "group", List.of("n")),
             "The group parameter is not accepted with groupBy."),
         refused(Map.of("pageToken", List.of(MARKER.repeat(342))), tooLong("pageToken")),
+        refused(Map.of("pageToken", List.of(MARKER + "t".repeat(1022))), tooLong("pageToken")),
+        refused(Map.of("includeMatured", List.of("TRUE")), notValid("includeMatured")),
+        refused(Map.of("hideDefaults", List.of("True")), notValid("hideDefaults")),
+        refused(Map.of("couponMin", List.of("16.25")), notValid("couponMin")),
+        refused(Map.of("maturityMinYears", List.of("10.25")), notValid("maturityMinYears")),
         refused(Map.of("q", List.of(MARKER + "a".repeat(62))), tooLong("q")),
         refused(Map.of("q", List.of("a", "b")), oneValue("q")),
         refused(Map.of("issuer", List.of("")), notValid("issuer")),

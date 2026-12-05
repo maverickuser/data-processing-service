@@ -1485,6 +1485,7 @@ Parsing rules (the query parser, section 20.11):
 - Lengths are counted in UTF-16 code units (Java's `String.length()`), as the domain types count them, so a character outside the Basic Multilingual Plane counts twice. OpenAPI's `maxLength`, which counts characters, can therefore accept a value the server refuses, never the reverse.
 - A parameter that takes one value (every parameter except the seven repeated filter groups and `issuer`) sent with two different values is `400`.
 - `issuerSearch` is used as sent, not trimmed.
+- An empty `pageToken` is absent: the first page.
 
 **List parameters** (this endpoint only):
 
@@ -1495,7 +1496,7 @@ Parsing rules (the query parser, section 20.11):
 | `volumePeriod` | `1D`, `1W`, `1M`, `2M` … `12M` | `1M` |
 | `groupBy` | `issuer` | absent: one row per bond |
 | `group` | A `groupKey` from a group row, at most 1,024 characters | absent. Only without `groupBy`: restricts the list to that group's bonds |
-| `pageToken` | The previous page's `nextToken`, at most 1,024 characters | first page |
+| `pageToken` | The previous page's `nextToken`, at most 1,024 characters; empty is absent | first page |
 
 **Order.** Rows are ordered by the sort value in the chosen order, with unknown values last in both orders. Ties go, for `rating` only, to coupon descending with unknown coupons last, and then to ISIN ascending.
 
@@ -1608,7 +1609,7 @@ Responses never contain yield, S3 locations, field sources or source URLs (the s
 **Errors**, checked in this order:
 
 1. `403` problem when the origin header of section 20.10 is missing or wrong. This is checked before anything else is read.
-2. `400` problem, which names at most the parameter and never its value, for any of:
+2. `400` problem, which names at most the parameters involved and never a value, for any of:
    - an unknown parameter name (the detail then names no parameter, since the name is the caller's text), or a known one the route does not take;
    - a value outside its allow-list;
    - a malformed or out-of-range number, or `couponMin > couponMax`;
@@ -1972,7 +1973,7 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.adapter.config` | `ScreenerConfiguration`, `ScreenerOriginConfiguration` | `ScreenerConfiguration` creates `ScreenerRowBuilder`, `ScreenerCopyLoader`, `ScreenerCopyHolder` (which starts empty) and `ScreenerWarmUp`; creating them reads nothing, so no copy loads while the application starts. `ScreenerOriginConfiguration`, only when `data-processing.api.read-routes` is on, builds `OriginSecrets` from `data-processing.screener.origin-secrets`, so an invalid setting fails startup |
 | `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs. Exists only when the read routes are on |
 | `screener.adapter.web` | `ScreenerController` | Both routes, only when `data-processing.api.read-routes` is on; sets `Cache-Control` |
-| `screener.adapter.web` | `ScreenerQueryParser` | `parseBondList(query)` gives a `BondListQuery` (`ScreenerFilters` and `ScreenerListOptions`) and `parseFacets(query)` a `FacetsQuery` (`ScreenerFilters` and `issuerSearch`, `null` or at most 64 characters), from the raw query as a map of each name to its values in the order sent. De-duplicates repeated values; refuses unknown names, a list parameter sent to the facets, values outside the allow-lists, numbers off the grid, out of range or with more than two decimals, reversed ranges, two values of a single-valued parameter, and values over their counts or lengths (the parsing rules of section 20.7) by throwing `ApiProblemException` with `INVALID_REQUEST` (`400`), whose detail names at most a parameter of this API and never a value. Decodes `group` with `IssuerGroupKey`; leaves `pageToken` undecoded for the list use case. Stateless |
+| `screener.adapter.web` | `ScreenerQueryParser` | `parseBondList(query)` gives a `BondListQuery` (`ScreenerFilters` and `ScreenerListOptions`) and `parseFacets(query)` a `FacetsQuery` (`ScreenerFilters` and `issuerSearch`, `null` or at most 64 characters), from the raw query as a map of each name to its values in the order sent. De-duplicates repeated values; refuses unknown names, a list parameter sent to the facets, values outside the allow-lists, numbers off the grid, out of range or with more than two decimals, reversed ranges, two values of a single-valued parameter, and values over their counts or lengths (the parsing rules of section 20.7) by throwing `ApiProblemException` with `INVALID_REQUEST` (`400`), whose detail names at most a parameter of this API and never a value. Decodes `group` with `IssuerGroupKey`; leaves `pageToken` undecoded for the list use case, an empty one becoming `null` (the first page). Stateless |
 | `screener.domain` | `ScreenerListOptions` (record) | The validated list parameters with defaults applied: `sort` (`rating`), `order` (the sort's default order), `volumePeriod` (`1M`), `groupByIssuer`, `group` (a decoded `IssuerGroupKey` or `null`) and `pageToken` (as sent, at most 1,024 characters, or `null`); refuses `group` with `groupByIssuer`. `DEFAULT` is the first page with no list parameter. Built by `ScreenerQueryParser`; `ListScreenerBonds` takes it with the `ScreenerFilters` |
 | `screener.adapter.web` | `ScreenerRequestObserver` | The request log line and the metrics of section 20.10; a metric failure is logged and ignored (section 23.8) |
 | `lambda` | `ReadApiHandler` | The read function's entry point: a warm-up event goes to `ScreenerWarmUp`, every other event to the API Gateway proxy (section 20.10). The event is read up to Lambda's 6 MB limit and parsed strictly: a repeated member or trailing content is not a warm-up. Anything that is not exactly the one-member object reaches the proxy byte for byte. `ScreenerWarmUp` comes from the started application context through the servlet context |

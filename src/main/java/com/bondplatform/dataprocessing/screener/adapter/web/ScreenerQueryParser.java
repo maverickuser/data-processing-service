@@ -36,9 +36,9 @@ import org.jspecify.annotations.Nullable;
  * Turns the raw query of the two screener routes into validated values (LLD sections 20.7, 20.8).
  * Repeated values are de-duplicated; a single-valued parameter repeated with different values is
  * refused. Every refusal is a {@code 400} {@link ProblemType#INVALID_REQUEST} problem whose detail
- * names at most a parameter of this API, never a value and never an unknown name. Lengths are
- * counted in UTF-16 code units ({@link String#length()}), as {@link ScreenerFilters} and {@link
- * ScreenerFacets} count them. Stateless.
+ * names at most the parameters of this API involved, never a value and never an unknown name.
+ * Lengths are counted in UTF-16 code units ({@link String#length()}), as {@link ScreenerFilters}
+ * and {@link ScreenerFacets} count them. Stateless.
  */
 public final class ScreenerQueryParser {
 
@@ -117,6 +117,10 @@ public final class ScreenerQueryParser {
       throw problem("The group parameter is not accepted with groupBy.");
     }
     String pageToken = capped(query, "pageToken", ScreenerListOptions.MAX_PAGE_TOKEN_LENGTH);
+    if (pageToken != null && pageToken.isEmpty()) {
+      // An empty token is the first page, as no token is
+      pageToken = null;
+    }
     return new BondListQuery(
         filters, new ScreenerListOptions(sort, order, period, groupByIssuer, group, pageToken));
   }
