@@ -1461,7 +1461,7 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
 | `ratingGrade` | Repeated: `AAA`, `AA`, `A`, `BBB`, `BELOW_BBB`, `DEFAULT`, `UNRATED` | The lead rating's grade is one of them |
 | `ratingAgency` | Repeated: `CRISIL`, `ICRA`, `INDIA_RATINGS`, `CARE`, `OTHER` | The row is rated by any selected agency: its rated-by set (section 20.6) contains at least one of them. So unrated rows never match, and `ratingGrade=AA&ratingAgency=ICRA` means "lead grade AA and rated by ICRA" |
 | `couponMin`, `couponMax` | Decimal 0–16, a multiple of 0.25, at most two decimals; `couponMin ≤ couponMax` | Active unless the range is the whole 0–16. When active: the coupon is known, at least `couponMin`, and at most `couponMax` unless `couponMax` is 16, which has no upper bound |
-| `maturityMinYears`, `maturityMaxYears` | Decimal 0–10, a multiple of 0.25; min ≤ max | Active unless the range is the whole 0–10. When active: the redemption date is known, on or after as-of + min, and on or before as-of + max unless max is 10, which has no upper bound. So an active range never includes matured rows |
+| `maturityMinYears`, `maturityMaxYears` | Decimal 0–10, a multiple of 0.25, at most two decimals; min ≤ max | Active unless the range is the whole 0–10. When active: the redemption date is known, on or after as-of + min, and on or before as-of + max unless max is 10, which has no upper bound. So an active range never includes matured rows |
 | `includeMatured` | `true` or `false` (default) | `false` excludes matured rows |
 | `issuerType` | Repeated: `GOVERNMENT_PSU`, `NON_PSU`, `NOT_KNOWN` | The issuer type is one of them |
 | `security` | Repeated: `SECURED`, `UNSECURED`, `NOT_KNOWN` | The backing is one of them |
@@ -1477,7 +1477,15 @@ The webapp's presets are filters:
 | "Pays monthly" | `interestFrequency=MONTHLY` |
 | "Matures within 1 year" | `maturityMinYears=0&maturityMaxYears=1` |
 
-The webapp sends parameters in canonical form (names sorted, repeated values sorted and de-duplicated), so equal queries share one CloudFront cache entry. The server accepts any order.
+The webapp sends parameters in canonical form (names sorted, repeated values sorted and de-duplicated), so equal queries share one CloudFront cache entry. The server accepts any order and ignores a repeated equal value.
+
+Parsing rules (the query parser, section 20.11):
+
+- A number is written as digits with at most two decimals: no sign, exponent, leading zero (`01`) or bare point (`1.`, `.5`), so `0.250` is refused.
+- Lengths are counted in UTF-16 code units (Java's `String.length()`), as the domain types count them, so a character outside the Basic Multilingual Plane counts twice. OpenAPI's `maxLength`, which counts characters, can therefore accept a value the server refuses, never the reverse.
+- A parameter that takes one value (every parameter except the seven repeated filter groups and `issuer`) sent with two different values is `400`.
+- `issuerSearch` is used as sent, not trimmed.
+- An empty `pageToken` is absent: the first page.
 
 **List parameters** (this endpoint only):
 
@@ -1488,7 +1496,7 @@ The webapp sends parameters in canonical form (names sorted, repeated values sor
 | `volumePeriod` | `1D`, `1W`, `1M`, `2M` … `12M` | `1M` |
 | `groupBy` | `issuer` | absent: one row per bond |
 | `group` | A `groupKey` from a group row, at most 1,024 characters | absent. Only without `groupBy`: restricts the list to that group's bonds |
-| `pageToken` | The previous page's `nextToken`, at most 1,024 characters | first page |
+| `pageToken` | The previous page's `nextToken`, at most 1,024 characters; empty is absent | first page |
 
 **Order.** Rows are ordered by the sort value in the chosen order, with unknown values last in both orders. Ties go, for `rating` only, to coupon descending with unknown coupons last, and then to ISIN ascending.
 
@@ -1601,11 +1609,11 @@ Responses never contain yield, S3 locations, field sources or source URLs (the s
 **Errors**, checked in this order:
 
 1. `403` problem when the origin header of section 20.10 is missing or wrong. This is checked before anything else is read.
-2. `400` problem, which names at most the parameter and never its value, for any of:
-   - an unknown parameter name;
+2. `400` problem, which names at most the parameters involved and never a value, for any of:
+   - an unknown parameter name (the detail then names no parameter, since the name is the caller's text), or a known one the route does not take;
    - a value outside its allow-list;
    - a malformed or out-of-range number, or `couponMin > couponMax`;
-   - too many or too long values;
+   - too many or too long values, or two different values of a single-valued parameter;
    - `group` together with `groupBy`, or a bad `group` key;
    - a token not issued for these parameters.
 3. `503` with `Retry-After` when the copy is stale and its reload fails or times out (section 20.9).
@@ -1965,7 +1973,8 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.adapter.config` | `ScreenerConfiguration`, `ScreenerOriginConfiguration` | `ScreenerConfiguration` creates `ScreenerRowBuilder`, `ScreenerCopyLoader`, `ScreenerCopyHolder` (which starts empty) and `ScreenerWarmUp`; creating them reads nothing, so no copy loads while the application starts. `ScreenerOriginConfiguration`, only when `data-processing.api.read-routes` is on, builds `OriginSecrets` from `data-processing.screener.origin-secrets`, so an invalid setting fails startup |
 | `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs. Exists only when the read routes are on |
 | `screener.adapter.web` | `ScreenerController` | Both routes, only when `data-processing.api.read-routes` is on; sets `Cache-Control` |
-| `screener.adapter.web` | `ScreenerQueryParser` | Turns the raw query map into `ScreenerFilters` and list options; rejects unknown names, values, numbers, lengths and counts with a `400` problem naming at most the parameter |
+| `screener.adapter.web` | `ScreenerQueryParser` | `parseBondList(query)` gives a `BondListQuery` (`ScreenerFilters` and `ScreenerListOptions`) and `parseFacets(query)` a `FacetsQuery` (`ScreenerFilters` and `issuerSearch`, `null` or at most 64 characters), from the raw query as a map of each name to its values in the order sent. De-duplicates repeated values; refuses unknown names, a list parameter sent to the facets, values outside the allow-lists, numbers off the grid, out of range or with more than two decimals, reversed ranges, two values of a single-valued parameter, and values over their counts or lengths (the parsing rules of section 20.7) by throwing `ApiProblemException` with `INVALID_REQUEST` (`400`), whose detail names at most a parameter of this API and never a value. Decodes `group` with `IssuerGroupKey`; leaves `pageToken` undecoded for the list use case, an empty one becoming `null` (the first page). Stateless |
+| `screener.domain` | `ScreenerListOptions` (record) | The validated list parameters with defaults applied: `sort` (`rating`), `order` (the sort's default order), `volumePeriod` (`1M`), `groupByIssuer`, `group` (a decoded `IssuerGroupKey` or `null`) and `pageToken` (as sent, at most 1,024 characters, or `null`); refuses `group` with `groupByIssuer`. `DEFAULT` is the first page with no list parameter. Built by `ScreenerQueryParser`; `ListScreenerBonds` takes it with the `ScreenerFilters` |
 | `screener.adapter.web` | `ScreenerRequestObserver` | The request log line and the metrics of section 20.10; a metric failure is logged and ignored (section 23.8) |
 | `lambda` | `ReadApiHandler` | The read function's entry point: a warm-up event goes to `ScreenerWarmUp`, every other event to the API Gateway proxy (section 20.10). The event is read up to Lambda's 6 MB limit and parsed strictly: a repeated member or trailing content is not a warm-up. Anything that is not exactly the one-member object reaches the proxy byte for byte. `ScreenerWarmUp` comes from the started application context through the servlet context |
 | `shared.application` | `Metric` | Gains `SCREENER_REQUEST`, `SCREENER_LATENCY` and `SCREENER_COPY_LOAD` |

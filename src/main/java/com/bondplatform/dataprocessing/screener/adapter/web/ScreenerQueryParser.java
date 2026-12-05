@@ -1,0 +1,326 @@
+package com.bondplatform.dataprocessing.screener.adapter.web;
+
+import com.bondplatform.dataprocessing.screener.domain.Backing;
+import com.bondplatform.dataprocessing.screener.domain.CouponRange;
+import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
+import com.bondplatform.dataprocessing.screener.domain.IssuerGroupKey;
+import com.bondplatform.dataprocessing.screener.domain.IssuerType;
+import com.bondplatform.dataprocessing.screener.domain.MaturityRange;
+import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
+import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
+import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
+import com.bondplatform.dataprocessing.screener.domain.SortOrder;
+import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
+import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Turns the raw query of the two screener routes into validated values (LLD sections 20.7, 20.8).
+ * Repeated values are de-duplicated; a single-valued parameter repeated with different values is
+ * refused. Every refusal is a {@code 400} {@link ProblemType#INVALID_REQUEST} problem whose detail
+ * names at most the parameters of this API involved, never a value and never an unknown name.
+ * Lengths are counted in UTF-16 code units ({@link String#length()}), as {@link ScreenerFilters}
+ * and {@link ScreenerFacets} count them. Stateless.
+ */
+public final class ScreenerQueryParser {
+
+  /** The filter parameters both routes accept. */
+  private static final Set<String> FILTER_NAMES =
+      Set.of(
+          "q",
+          "issuer",
+          "ratingGrade",
+          "ratingAgency",
+          "couponMin",
+          "couponMax",
+          "maturityMinYears",
+          "maturityMaxYears",
+          "includeMatured",
+          "issuerType",
+          "security",
+          "seniority",
+          "interestFrequency",
+          "structure",
+          "hideDefaults");
+
+  /** The parameters only the bond list accepts. */
+  private static final Set<String> LIST_NAMES =
+      Set.of("sort", "order", "volumePeriod", "groupBy", "group", "pageToken");
+
+  private static final String ISSUER_SEARCH = "issuerSearch";
+  private static final String GROUP_BY_ISSUER = "issuer";
+
+  /** No sign, no exponent, no leading zero, at most two decimals. */
+  private static final Pattern DECIMAL = Pattern.compile("(?:0|[1-9][0-9]?)(?:\\.[0-9]{1,2})?");
+
+  private static final BigDecimal QUARTER = new BigDecimal("0.25");
+  private static final Pattern WHITE_SPACE = Pattern.compile("\\p{IsWhite_Space}");
+
+  /** The validated query of {@code GET /v1/screener/bonds}. */
+  public record BondListQuery(ScreenerFilters filters, ScreenerListOptions options) {}
+
+  /**
+   * The validated query of {@code GET /v1/screener/facets}.
+   *
+   * @param filters the filter parameters
+   * @param issuerSearch the {@code issuerSearch} text as sent, at most 64 characters, or {@code
+   *     null}
+   */
+  public record FacetsQuery(ScreenerFilters filters, @Nullable String issuerSearch) {}
+
+  /** Creates the parser. */
+  public ScreenerQueryParser() {
+    // Stateless: one instance serves every request.
+  }
+
+  /**
+   * Reads the query of the bond list: the filter parameters and the list parameters.
+   *
+   * @param query each parameter name with its values in the order sent
+   * @return the filters and the list options, defaults applied
+   * @throws ApiProblemException {@code 400} for an unknown or misplaced name, a value outside its
+   *     allow-list or caps, {@code couponMin > couponMax}, or {@code group} with {@code groupBy}
+   */
+  public BondListQuery parseBondList(Map<String, List<String>> query) {
+    requireAccepted(query, LIST_NAMES);
+    ScreenerFilters filters = filters(query);
+    ScreenerSort sort = lookUp(query, "sort", ScreenerSort::forWireName, ScreenerSort.RATING);
+    SortOrder order = lookUp(query, "order", SortOrder::forWireName, sort.defaultOrder());
+    VolumePeriod period =
+        lookUp(query, "volumePeriod", VolumePeriod::forWireName, VolumePeriod.ONE_MONTH);
+    boolean groupByIssuer =
+        lookUp(
+            query,
+            "groupBy",
+            text -> GROUP_BY_ISSUER.equals(text) ? Optional.of(true) : Optional.empty(),
+            false);
+    IssuerGroupKey group = group(query);
+    if (groupByIssuer && group != null) {
+      throw problem("The group parameter is not accepted with groupBy.");
+    }
+    String pageToken = capped(query, "pageToken", ScreenerListOptions.MAX_PAGE_TOKEN_LENGTH);
+    if (pageToken != null && pageToken.isEmpty()) {
+      // An empty token is the first page, as no token is
+      pageToken = null;
+    }
+    return new BondListQuery(
+        filters, new ScreenerListOptions(sort, order, period, groupByIssuer, group, pageToken));
+  }
+
+  /**
+   * Reads the query of the facets: the filter parameters and {@code issuerSearch}.
+   *
+   * @param query each parameter name with its values in the order sent
+   * @return the filters and the issuer search text
+   * @throws ApiProblemException {@code 400} for an unknown name, a list parameter, a value outside
+   *     its allow-list or caps, or {@code couponMin > couponMax}
+   */
+  public FacetsQuery parseFacets(Map<String, List<String>> query) {
+    requireAccepted(query, Set.of(ISSUER_SEARCH));
+    return new FacetsQuery(
+        filters(query), capped(query, ISSUER_SEARCH, ScreenerFacets.MAX_ISSUER_SEARCH_LENGTH));
+  }
+
+  private static void requireAccepted(Map<String, List<String>> query, Set<String> routeNames) {
+    for (String name : query.keySet()) {
+      if (FILTER_NAMES.contains(name) || routeNames.contains(name)) {
+        continue;
+      }
+      // Only a name of this API is shown; any other name is the caller's text
+      if (LIST_NAMES.contains(name) || ISSUER_SEARCH.equals(name)) {
+        throw problem("The " + name + " parameter is not accepted by this route.");
+      }
+      throw problem("The query has an unknown parameter.");
+    }
+  }
+
+  private static ScreenerFilters filters(Map<String, List<String>> query) {
+    return new ScreenerFilters(
+        searchText(query),
+        issuers(query),
+        enums(query, "ratingGrade", RatingGrade.values()),
+        enums(query, "ratingAgency", RatingAgencyGroup.values()),
+        couponRange(query),
+        maturityRange(query),
+        flag(query, "includeMatured"),
+        enums(query, "issuerType", IssuerType.values()),
+        enums(query, "security", Backing.values()),
+        enums(query, "seniority", RepaymentPriority.values()),
+        enums(query, "interestFrequency", InterestFrequency.values()),
+        enums(query, "structure", Structure.values()),
+        flag(query, "hideDefaults"));
+  }
+
+  private static @Nullable String searchText(Map<String, List<String>> query) {
+    String text = single(query, "q");
+    if (text == null) {
+      return null;
+    }
+    String trimmed = stripWhiteSpace(text);
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    if (trimmed.length() > ScreenerFilters.MAX_QUERY_LENGTH) {
+      throw tooLong("q");
+    }
+    return trimmed;
+  }
+
+  private static Set<String> issuers(Map<String, List<String>> query) {
+    List<String> names = distinct(query, "issuer");
+    if (names.size() > ScreenerFilters.MAX_ISSUERS) {
+      throw problem("The issuer parameter has too many values.");
+    }
+    for (String name : names) {
+      if (name.isEmpty()) {
+        throw invalid("issuer");
+      }
+      if (name.length() > ScreenerFilters.MAX_ISSUER_LENGTH) {
+        throw tooLong("issuer");
+      }
+    }
+    return new LinkedHashSet<>(names);
+  }
+
+  private static <E extends Enum<E>> Set<E> enums(
+      Map<String, List<String>> query, String name, E[] allowed) {
+    Set<E> chosen = new LinkedHashSet<>();
+    for (String text : distinct(query, name)) {
+      chosen.add(
+          Arrays.stream(allowed)
+              .filter(value -> value.name().equals(text))
+              .findFirst()
+              .orElseThrow(() -> invalid(name)));
+    }
+    return chosen;
+  }
+
+  private static CouponRange couponRange(Map<String, List<String>> query) {
+    BigDecimal min = gridValue(query, "couponMin", CouponRange.OPEN_TOP, BigDecimal.ZERO);
+    BigDecimal max = gridValue(query, "couponMax", CouponRange.OPEN_TOP, CouponRange.OPEN_TOP);
+    requireOrdered(min, max, "couponMin", "couponMax");
+    return new CouponRange(min, max);
+  }
+
+  private static MaturityRange maturityRange(Map<String, List<String>> query) {
+    BigDecimal top = MaturityRange.OPEN_TOP;
+    BigDecimal min = gridValue(query, "maturityMinYears", top, BigDecimal.ZERO);
+    BigDecimal max = gridValue(query, "maturityMaxYears", top, top);
+    requireOrdered(min, max, "maturityMinYears", "maturityMaxYears");
+    return new MaturityRange(min, max);
+  }
+
+  private static BigDecimal gridValue(
+      Map<String, List<String>> query, String name, BigDecimal top, BigDecimal absent) {
+    String text = single(query, name);
+    if (text == null) {
+      return absent;
+    }
+    if (!DECIMAL.matcher(text).matches()) {
+      throw invalid(name);
+    }
+    BigDecimal value = new BigDecimal(text);
+    if (value.compareTo(top) > 0 || value.remainder(QUARTER).signum() != 0) {
+      throw invalid(name);
+    }
+    return value;
+  }
+
+  private static void requireOrdered(
+      BigDecimal min, BigDecimal max, String minName, String maxName) {
+    if (min.compareTo(max) > 0) {
+      throw problem("The " + minName + " parameter must not exceed " + maxName + ".");
+    }
+  }
+
+  private static boolean flag(Map<String, List<String>> query, String name) {
+    return lookUp(
+        query,
+        name,
+        text -> Stream.of(true, false).filter(value -> value.toString().equals(text)).findFirst(),
+        false);
+  }
+
+  private static @Nullable IssuerGroupKey group(Map<String, List<String>> query) {
+    String text = capped(query, "group", IssuerGroupKey.MAX_LENGTH);
+    if (text == null) {
+      return null;
+    }
+    return IssuerGroupKey.decode(text).orElseThrow(() -> invalid("group"));
+  }
+
+  private static <T> T lookUp(
+      Map<String, List<String>> query,
+      String name,
+      Function<String, Optional<T>> allowList,
+      T absent) {
+    String text = single(query, name);
+    return text == null ? absent : allowList.apply(text).orElseThrow(() -> invalid(name));
+  }
+
+  private static @Nullable String capped(
+      Map<String, List<String>> query, String name, int maxLength) {
+    String text = single(query, name);
+    if (text != null && text.length() > maxLength) {
+      throw tooLong(name);
+    }
+    return text;
+  }
+
+  private static @Nullable String single(Map<String, List<String>> query, String name) {
+    List<String> values = distinct(query, name);
+    if (values.size() > 1) {
+      throw problem("The " + name + " parameter must have one value.");
+    }
+    return values.isEmpty() ? null : values.getFirst();
+  }
+
+  private static List<String> distinct(Map<String, List<String>> query, String name) {
+    List<String> values = query.get(name);
+    return values == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(values));
+  }
+
+  /** Strips Unicode whitespace from both ends without a backtracking pattern. */
+  private static String stripWhiteSpace(String text) {
+    Matcher white = WHITE_SPACE.matcher(text);
+    int start = 0;
+    int end = text.length();
+    while (start < end && white.region(start, start + 1).matches()) {
+      start++;
+    }
+    while (end > start && white.region(end - 1, end).matches()) {
+      end--;
+    }
+    return text.substring(start, end);
+  }
+
+  private static ApiProblemException invalid(String name) {
+    return problem("The " + name + " parameter is not valid.");
+  }
+
+  private static ApiProblemException tooLong(String name) {
+    return problem("The " + name + " parameter is too long.");
+  }
+
+  private static ApiProblemException problem(String detail) {
+    return new ApiProblemException(ProblemType.INVALID_REQUEST, detail);
+  }
+}

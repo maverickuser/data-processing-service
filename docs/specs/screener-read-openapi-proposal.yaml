@@ -58,7 +58,7 @@ paths:
           schema: { type: string, enum: [issuer] }
         - name: group
           in: query
-          description: A groupKey from a group row; lists that group's bonds. Not allowed with groupBy.
+          description: A groupKey from a group row; lists that group's bonds. Not allowed with groupBy. At most 1,024 characters, counted in UTF-16 code units.
           schema: { type: string, maxLength: 1024 }
         - $ref: '#/components/parameters/PageToken'
       responses:
@@ -99,7 +99,7 @@ paths:
         - $ref: '#/components/parameters/ScreenerHideDefaults'
         - name: issuerSearch
           in: query
-          description: Limits the issuers list to names containing this text, ignoring case.
+          description: Limits the issuers list to names containing this text, ignoring case. At most 64 characters, counted in UTF-16 code units.
           schema: { type: string, maxLength: 64 }
       responses:
         '200':
@@ -125,12 +125,12 @@ components:
     ScreenerQ:
       name: q
       in: query
-      description: Words that must all occur, ignoring case, in the issuer name, ISIN or BSE scrip code.
+      description: Words that must all occur, ignoring case, in the issuer name, ISIN or BSE scrip code. At most 64 characters after trimming, counted in UTF-16 code units.
       schema: { type: string, maxLength: 64 }
     ScreenerIssuer:
       name: issuer
       in: query
-      description: Exact issuer names; any of them matches.
+      description: Exact issuer names; any of them matches. At most 20 distinct names, each 1 to 256 characters, counted in UTF-16 code units.
       style: form
       explode: true
       schema: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 } }
