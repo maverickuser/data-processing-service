@@ -11,6 +11,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
+import com.bondplatform.dataprocessing.shared.application.Metric;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics.Recorded;
 import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Duration;
@@ -49,7 +52,9 @@ import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 
 /**
  * Test case U-SCR-15, holder part: the copy's lifetime of 60 minutes for a request and 55 for the
- * warm-up by the injected clock, and what a failed load leaves behind (LLD section 20.9).
+ * warm-up by the injected clock, and what a failed load leaves behind (LLD section 20.9). Test
+ * cases U-SCR-08 and U-SCR-09, holder part: the copy-load log lines and {@code ScreenerCopyLoad}
+ * (LLD sections 20.10 and 23.8).
  */
 class ScreenerCopyHolderTest {
 
@@ -59,9 +64,10 @@ class ScreenerCopyHolderTest {
 
   private final MovableClock clock = new MovableClock();
   private final FakeSource source = new FakeSource(clock);
+  private final RecordedMetrics metrics = new RecordedMetrics();
   private final ScreenerCopyHolder holder =
       new ScreenerCopyHolder(
-          new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock), clock);
+          new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock), clock, metrics);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final Logger holderLogger = (Logger) LoggerFactory.getLogger(ScreenerCopyHolder.class);
 
@@ -327,6 +333,56 @@ class ScreenerCopyHolderTest {
         .containsExactlyInAnyOrderEntriesOf(
             Map.of("trigger", "warmUp", "exceptionClass", QueryTimeoutException.class.getName()));
     assertThat(log.list).hasSize(1);
+  }
+
+  @Test
+  void eachSuccessfulLoadRecordsItsDurationByTriggerAndCountsTheAttempt() {
+    assertThat(holder.loadAttempts()).isZero();
+    holder.current();
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(56)));
+    holder.currentForWarmUp();
+
+    assertThat(metrics.all())
+        .containsExactly(
+            new Recorded(Metric.SCREENER_COPY_LOAD, 1_500, Map.of("Trigger", "request")),
+            new Recorded(Metric.SCREENER_COPY_LOAD, 1_500, Map.of("Trigger", "warmUp")));
+    assertThat(holder.loadAttempts()).isEqualTo(2);
+  }
+
+  @Test
+  void failedLoadRecordsNoLoadButCountsTheAttempt() {
+    source.failNextWith(new QueryTimeoutException("statement timeout"));
+
+    assertThatThrownBy(holder::current).isInstanceOf(ScreenerCopyUnavailableException.class);
+
+    assertThat(metrics.all()).isEmpty();
+    assertThat(holder.loadAttempts()).isEqualTo(1);
+  }
+
+  @Test
+  void metricThatCannotBeRecordedIsLoggedAndTheLoadStillServes() {
+    metrics.failEveryWrite();
+
+    HeldScreenerCopy loaded = holder.current();
+
+    assertThat(loaded.refreshed()).isTrue();
+    assertThat(holder.loadAttempts()).isEqualTo(1);
+    assertThat(holder.current().copy()).isSameAs(loaded.copy());
+    ILoggingEvent warning =
+        log.list.stream()
+            .filter(event -> event.getFormattedMessage().equals("Metric not recorded"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(warning.getLevel()).isEqualTo(Level.WARN);
+    assertThat(warning.getThrowableProxy()).isNull();
+    assertThat(fields(warning))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "metric",
+                "ScreenerCopyLoad",
+                "exceptionClass",
+                IllegalStateException.class.getName()));
   }
 
   @Test

@@ -8,6 +8,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
 import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
 import com.bondplatform.dataprocessing.screener.application.ScreenerWarmUp;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,8 +37,9 @@ public class ScreenerConfiguration {
 
   /** Holds the execution environment's one copy; starts empty. */
   @Bean
-  public ScreenerCopyHolder screenerCopyHolder(ScreenerCopyLoader loader, Clock clock) {
-    return new ScreenerCopyHolder(loader, clock);
+  public ScreenerCopyHolder screenerCopyHolder(
+      ScreenerCopyLoader loader, Clock clock, Metrics metrics) {
+    return new ScreenerCopyHolder(loader, clock, metrics);
   }
 
   /** Reloads the copy for the scheduled warm-up event. */

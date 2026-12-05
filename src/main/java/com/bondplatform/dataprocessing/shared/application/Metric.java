@@ -20,7 +20,19 @@ public enum Metric {
   STUCK_JOBS_FAILED("StuckJobsFailed", "Count", List.of()),
 
   /** How long the oldest pending outbox event has waited, measured after each sweep. */
-  OLDEST_PENDING_OUTBOX_AGE("OldestPendingOutboxAge", "Seconds", List.of());
+  OLDEST_PENDING_OUTBOX_AGE("OldestPendingOutboxAge", "Seconds", List.of()),
+
+  /**
+   * One per screener request, by route and outcome, and by route alone so an alarm can divide the
+   * server errors by all requests (LLD section 20.10).
+   */
+  SCREENER_REQUEST("ScreenerRequest", "Count", List.of("Route", "Outcome"), List.of("Route")),
+
+  /** How long a screener request took, by route and whether it loaded the copy. */
+  SCREENER_LATENCY("ScreenerLatency", "Milliseconds", List.of("Route", "Refreshed")),
+
+  /** How long a successful load of the screener copy took, by what asked for it. */
+  SCREENER_COPY_LOAD("ScreenerCopyLoad", "Milliseconds", List.of("Trigger"));
 
   private final String metricName;
   private final String unit;

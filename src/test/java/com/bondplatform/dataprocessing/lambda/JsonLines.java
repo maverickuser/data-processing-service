@@ -24,6 +24,13 @@ final class JsonLines {
         .orElseThrow(() -> new AssertionError("No JSON log line starts with: " + message));
   }
 
+  /** Returns every log line whose message starts with the given text, in order. */
+  static List<JsonNode> logs(CapturedOutput output, String message) {
+    return all(output).stream()
+        .filter(line -> line.path("message").asString("").startsWith(message))
+        .toList();
+  }
+
   /** Returns the embedded metric format lines that record the given metric, in order. */
   static List<JsonNode> metric(CapturedOutput output, String name) {
     return all(output).stream().filter(line -> line.has("_aws") && line.has(name)).toList();

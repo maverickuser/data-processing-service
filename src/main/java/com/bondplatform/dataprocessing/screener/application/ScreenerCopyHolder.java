@@ -1,10 +1,13 @@
 package com.bondplatform.dataprocessing.screener.application;
 
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
+import com.bondplatform.dataprocessing.shared.application.Metric;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +28,9 @@ import org.springframework.dao.DataAccessException;
  * <p>Lambda gives an environment one invocation at a time, so calls never overlap there. The
  * methods are still synchronized, so that concurrent callers (such as tests) never load twice or
  * see a half-replaced copy; uncontended, the lock costs nothing measurable.
+ *
+ * <p>Each successful load records {@code ScreenerCopyLoad} with its {@code Trigger} (LLD section
+ * 23.8); a metric that cannot be recorded is logged and changes nothing else.
  */
 public class ScreenerCopyHolder {
 
@@ -38,12 +44,24 @@ public class ScreenerCopyHolder {
 
   private final ScreenerCopyLoader loader;
   private final Clock clock;
+  private final Metrics metrics;
   private @Nullable ScreenerCopy copy;
+  private long loadAttempts;
 
   /** Creates an empty holder; nothing is loaded until the first call. */
-  public ScreenerCopyHolder(ScreenerCopyLoader loader, Clock clock) {
+  public ScreenerCopyHolder(ScreenerCopyLoader loader, Clock clock, Metrics metrics) {
     this.loader = loader;
     this.clock = clock;
+    this.metrics = metrics;
+  }
+
+  /**
+   * Returns how many loads have been attempted since the holder was created, failed ones included.
+   * Lambda runs one invocation at a time in an environment, so a change across a request means that
+   * request tried to load the copy.
+   */
+  public synchronized long loadAttempts() {
+    return loadAttempts;
   }
 
   /**
@@ -75,10 +93,24 @@ public class ScreenerCopyHolder {
     }
     // A failed load keeps only a copy requests may still serve; a stale one is dropped.
     copy = held != null && isWithin(held, now, REQUEST_LIFETIME) ? held : null;
+    loadAttempts++;
     ScreenerCopy loaded = load(trigger);
     copy = loaded;
-    logLoaded(trigger, loaded, now, held);
+    long durationMs = Duration.between(now, clock.instant()).toMillis();
+    logLoaded(trigger, loaded, durationMs, now, held);
+    recordLoad(trigger, durationMs);
     return new HeldScreenerCopy(loaded, true);
+  }
+
+  private void recordLoad(Trigger trigger, long durationMs) {
+    try {
+      metrics.record(Metric.SCREENER_COPY_LOAD, durationMs, Map.of("Trigger", trigger.wireName));
+    } catch (RuntimeException e) {
+      LOG.atWarn()
+          .addKeyValue("metric", Metric.SCREENER_COPY_LOAD.metricName())
+          .addKeyValue("exceptionClass", e.getClass().getName())
+          .log("Metric not recorded");
+    }
   }
 
   private ScreenerCopy load(Trigger trigger) {
@@ -98,12 +130,16 @@ public class ScreenerCopyHolder {
   }
 
   private void logLoaded(
-      Trigger trigger, ScreenerCopy loaded, Instant startedAt, @Nullable ScreenerCopy replaced) {
+      Trigger trigger,
+      ScreenerCopy loaded,
+      long durationMs,
+      Instant startedAt,
+      @Nullable ScreenerCopy replaced) {
     LoggingEventBuilder line =
         LOG.atInfo()
             .addKeyValue("trigger", trigger.wireName)
             .addKeyValue("rows", loaded.rows().size())
-            .addKeyValue("durationMs", Duration.between(startedAt, clock.instant()).toMillis());
+            .addKeyValue("durationMs", durationMs);
     // Without any BSE summary the copy has no latest trade date; without an earlier copy, no age.
     LocalDate latestTradeDate = loaded.anchorDate();
     if (latestTradeDate != null) {

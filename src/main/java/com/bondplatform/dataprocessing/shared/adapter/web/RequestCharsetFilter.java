@@ -32,7 +32,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 // After SecurityHeadersFilter, so its refusals carry the security headers too, and after the
 // screener origin check, which refuses a screener request before anything reads it
-@Order(Ordered.HIGHEST_PRECEDENCE + 2)
+@Order(Ordered.HIGHEST_PRECEDENCE + 3)
 public class RequestCharsetFilter extends OncePerRequestFilter {
 
   private static final String CHARSET = "charset";

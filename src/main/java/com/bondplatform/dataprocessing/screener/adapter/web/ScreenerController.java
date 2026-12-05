@@ -9,6 +9,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -28,6 +29,10 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code 400} naming {@code pageToken} with a fixed detail; a copy that cannot be loaded is {@code
  * 503} with {@code Retry-After}; anything else is {@code 500}, all through the shared exception
  * handler.
+ *
+ * <p>For the request log, each answer stores its {@link ScreenerRequestDetails} in the request: the
+ * mode, sort and active filter count once the query is parsed, and the page size once the use case
+ * has answered.
  */
 @RestController
 @ConditionalOnBooleanProperty("data-processing.api.read-routes")
@@ -54,13 +59,16 @@ public class ScreenerController {
    * Returns one page of bonds, of issuer groups, or of one group's bonds.
    *
    * @param query every query parameter with its values in the order sent
+   * @param request the request, which keeps the details the request log needs
    * @throws ApiProblemException {@code 400} for a refused parameter or page token
    */
   @GetMapping(path = "/v1/screener/bonds", produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<ScreenerBondPageResponse> bonds(
-      @RequestParam MultiValueMap<String, String> query) {
+      @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {
     BondListQuery parsed = parser.parseBondList(query);
     ScreenerListOptions options = parsed.options();
+    ScreenerRequestDetails details = ScreenerRequestDetails.ofBondList(parsed.filters(), options);
+    details.storeIn(request);
     ScreenerBondList page;
     try {
       page =
@@ -76,6 +84,7 @@ public class ScreenerController {
       // The detail is fixed: it names the parameter and never echoes the token
       throw new ApiProblemException(ProblemType.INVALID_REQUEST, InvalidPageTokenException.DETAIL);
     }
+    details.withPage(page).storeIn(request);
     return cacheable(ScreenerBondPageResponse.of(page));
   }
 
@@ -83,12 +92,14 @@ public class ScreenerController {
    * Returns the counts, histograms and totals for the filters.
    *
    * @param query every query parameter with its values in the order sent
+   * @param request the request, which keeps the details the request log needs
    * @throws ApiProblemException {@code 400} for a refused parameter
    */
   @GetMapping(path = "/v1/screener/facets", produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<ScreenerFacetsResponse> facets(
-      @RequestParam MultiValueMap<String, String> query) {
+      @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {
     FacetsQuery parsed = parser.parseFacets(query);
+    ScreenerRequestDetails.ofFacets(parsed.filters()).storeIn(request);
     return cacheable(
         ScreenerFacetsResponse.of(getFacets.facets(parsed.filters(), parsed.issuerSearch())));
   }

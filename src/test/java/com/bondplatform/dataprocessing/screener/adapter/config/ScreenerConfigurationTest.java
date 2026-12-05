@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -50,7 +51,8 @@ class ScreenerConfigurationTest {
         configuration.screenerWarmUp(
             configuration.screenerCopyHolder(
                 configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
-                clock));
+                clock,
+                new RecordedMetrics()));
 
     assertThat(loads).hasValue(0);
     assertThat(warmUp.warmUp()).isTrue();
@@ -70,7 +72,8 @@ class ScreenerConfigurationTest {
     var holder =
         configuration.screenerCopyHolder(
             configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
-            clock);
+            clock,
+            new RecordedMetrics());
 
     var list = configuration.listScreenerBonds(holder);
     var facets = configuration.getScreenerFacets(holder);
