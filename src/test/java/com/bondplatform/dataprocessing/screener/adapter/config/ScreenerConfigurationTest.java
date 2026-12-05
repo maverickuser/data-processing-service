@@ -7,6 +7,7 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -54,5 +55,43 @@ class ScreenerConfigurationTest {
     assertThat(loads).hasValue(0);
     assertThat(warmUp.warmUp()).isTrue();
     assertThat(loads).hasValue(1);
+  }
+
+  @Test
+  void creatingTheRouteBeansLoadsNothingUntilRequestIsServed() {
+    AtomicInteger loads = new AtomicInteger();
+    ScreenerSource source =
+        asOfDate -> {
+          loads.incrementAndGet();
+          return ScreenerLoad.NO_ANCHOR;
+        };
+    Clock clock = Clock.fixed(Instant.parse("2026-11-28T06:00:00Z"), ZoneOffset.UTC);
+    ScreenerConfiguration configuration = new ScreenerConfiguration();
+    var holder =
+        configuration.screenerCopyHolder(
+            configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
+            clock);
+
+    var list = configuration.listScreenerBonds(holder);
+    var facets = configuration.getScreenerFacets(holder);
+    var parser = configuration.screenerQueryParser();
+
+    assertThat(loads).hasValue(0);
+    var query = parser.parseFacets(Map.of());
+    assertThat(facets.facets(query.filters(), query.issuerSearch()).facets().totals().matching())
+        .isZero();
+    var options = parser.parseBondList(Map.of()).options();
+    assertThat(
+            list.list(
+                    query.filters(),
+                    options.sort(),
+                    options.order(),
+                    options.volumePeriod(),
+                    options.groupByIssuer(),
+                    options.group(),
+                    options.pageToken())
+                .items())
+        .isEmpty();
+    assertThat(loads).as("one copy serves both").hasValue(1);
   }
 }

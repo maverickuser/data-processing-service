@@ -1,5 +1,8 @@
 package com.bondplatform.dataprocessing.screener.adapter.config;
 
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyHolder;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
 import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
@@ -10,9 +13,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Creates the screener copy loader, the environment's copy holder and the warm-up. Creating them
- * reads nothing: no copy is loaded while the application starts (LLD sections 20.9 and 23.1), and
- * only the warm-up event of {@code ReadApiHandler} calls them yet.
+ * Creates the screener copy loader, the environment's copy holder, the warm-up, the two use cases
+ * of the screener routes and their query parser. Creating them reads nothing: no copy is loaded
+ * while the application starts (LLD sections 20.9 and 23.1); the warm-up event of {@code
+ * ReadApiHandler} and the screener routes load it on first use.
  */
 @Configuration(proxyBeanMethods = false)
 public class ScreenerConfiguration {
@@ -40,5 +44,23 @@ public class ScreenerConfiguration {
   @Bean
   public ScreenerWarmUp screenerWarmUp(ScreenerCopyHolder holder) {
     return new ScreenerWarmUp(holder);
+  }
+
+  /** Lists the screener's bonds over the environment's copy. */
+  @Bean
+  public ListScreenerBonds listScreenerBonds(ScreenerCopyHolder holder) {
+    return new ListScreenerBonds(holder);
+  }
+
+  /** Counts the screener's facets over the environment's copy. */
+  @Bean
+  public GetScreenerFacets getScreenerFacets(ScreenerCopyHolder holder) {
+    return new GetScreenerFacets(holder);
+  }
+
+  /** Reads the screener routes' query; stateless, so one serves every request. */
+  @Bean
+  public ScreenerQueryParser screenerQueryParser() {
+    return new ScreenerQueryParser();
   }
 }

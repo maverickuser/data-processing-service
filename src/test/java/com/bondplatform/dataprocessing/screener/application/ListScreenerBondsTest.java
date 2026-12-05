@@ -34,9 +34,11 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -322,6 +324,46 @@ class ListScreenerBondsTest {
     assertThat(scopeOf(withQuery("İΣ"))).isEqualTo(scopeOf(withQuery("iς")));
     assertThat(scopeOf(withQuery("foo"))).isNotEqualTo(scopeOf(withQuery("fooo")));
     assertThat(scopeOf(withQuery("foo"))).isNotEqualTo(scopeOf(ScreenerFilters.NONE));
+  }
+
+  @Test
+  void queryFoldNeverMergesWordsTheMatcherTellsApart() {
+    // A fold that merged these would let a token of one list page another (D12b review)
+    assertThat(scopeOf(withQuery("ß"))).isNotEqualTo(scopeOf(withQuery("ss")));
+    assertThat(scopeOf(withQuery("a-b"))).isNotEqualTo(scopeOf(withQuery("ab")));
+    assertThat(scopeOf(withQuery("ﬀ"))).isNotEqualTo(scopeOf(withQuery("ff")));
+  }
+
+  /**
+   * Property: every two Basic Multilingual Plane letters the scope folds together match each other
+   * under the matcher (a row named by one is found by a query of the other), so a shared scope
+   * never lists different rows.
+   */
+  @Test
+  void everyCodePointPairTheScopeMergesTheMatcherMatchesAlike() {
+    Map<String, List<String>> byScope = new HashMap<>();
+    for (int point = 0x21; point < 0x10000; point++) {
+      if (Character.isSurrogate((char) point)
+          || Character.isWhitespace(point)
+          || !Character.isLetter(point)) {
+        continue;
+      }
+      String text = Character.toString(point);
+      byScope.computeIfAbsent(scopeOf(withQuery(text)), scope -> new ArrayList<>()).add(text);
+    }
+    int merged = 0;
+    for (List<String> letters : byScope.values()) {
+      for (String a : letters) {
+        for (String b : letters) {
+          ScreenerBond named = row(isin(0), b, null, null, null, null, 0);
+          assertThat(new ScreenerBondMatcher(withQuery(a), AS_OF).test(named))
+              .as("U+%04X and U+%04X", a.codePointAt(0), b.codePointAt(0))
+              .isTrue();
+          merged += a.equals(b) ? 0 : 1;
+        }
+      }
+    }
+    assertThat(merged).as("the property saw merged pairs").isPositive();
   }
 
   @Test

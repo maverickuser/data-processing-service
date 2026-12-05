@@ -98,7 +98,8 @@ class ScreenerOriginFilterTest {
 
     assertThat(chain.getRequest()).isSameAs(request);
     assertThat(resolved).isEmpty();
-    assertThat(response.getHeader("Cache-Control")).isNull();
+    // U-SCR-07: every screener response starts uncacheable; only the controller's 200 replaces it
+    assertThat(response.getHeaders("Cache-Control")).containsExactly("no-store");
   }
 
   @ParameterizedTest
@@ -129,10 +130,12 @@ class ScreenerOriginFilterTest {
     MockHttpServletRequest request = request(path, null);
     MockFilterChain chain = new MockFilterChain();
 
-    filter.doFilter(request, new MockHttpServletResponse(), chain);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(request, response, chain);
 
     assertThat(chain.getRequest()).as(path).isSameAs(request);
     assertThat(resolved).isEmpty();
+    assertThat(response.getHeader("Cache-Control")).as(path).isNull();
   }
 
   @Test
