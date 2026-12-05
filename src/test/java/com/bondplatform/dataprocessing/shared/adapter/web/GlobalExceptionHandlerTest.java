@@ -121,8 +121,12 @@ class GlobalExceptionHandlerTest {
 
   @Test
   void unexpectedFailureIsInternalErrorWithoutLeakingTheCause() {
-    ProblemDetail problem = handler.unexpectedFailure(new IllegalStateException("password=secret"));
+    ResponseEntity<ProblemDetail> response =
+        handler.unexpectedFailure(new IllegalStateException("password=secret"));
+    ProblemDetail problem = Objects.requireNonNull(response.getBody());
 
+    assertThat(response.getStatusCode().value()).isEqualTo(500);
+    assertThat(response.getHeaders().get(HttpHeaders.CACHE_CONTROL)).containsExactly("no-store");
     assertThat(problem.getStatus()).isEqualTo(500);
     assertThat(problem.getProperties()).containsEntry("code", "INTERNAL_ERROR");
     assertThat(problem.getDetail()).doesNotContain("secret");
@@ -152,6 +156,7 @@ class GlobalExceptionHandlerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
     assertThat(response.getHeaders().getAllow()).containsExactly(HttpMethod.GET);
+    assertThat(response.getHeaders().get(HttpHeaders.CACHE_CONTROL)).containsExactly("no-store");
     ProblemDetail problem = problemOf(response);
     assertThat(problem.getProperties())
         .containsEntry("code", "METHOD_NOT_ALLOWED")
@@ -303,5 +308,33 @@ class GlobalExceptionHandlerTest {
 
   private static ProblemDetail problemOf(ResponseEntity<Object> response) {
     return (ProblemDetail) Objects.requireNonNull(response.getBody());
+  }
+
+  /** U-SCR-07: no problem is cacheable, whatever header the failing request had been given. */
+  @Test
+  void everyProblemIsNoStoreAndReplacesAnEarlierCacheControl() {
+    ResponseEntity<ProblemDetail> requested =
+        handler.requestedProblem(new ApiProblemException(ProblemType.INVALID_REQUEST, "bad"));
+    ResponseEntity<ProblemDetail> unavailable =
+        handler.storageUnavailable(new CannotCreateTransactionException("no connection"));
+    HttpHeaders cacheable = new HttpHeaders();
+    cacheable.set(HttpHeaders.CACHE_CONTROL, "public, max-age=60");
+    ResponseEntity<Object> framework =
+        handler.handleExceptionInternal(
+            new IllegalStateException("not writable"),
+            null,
+            cacheable,
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            request);
+    ResponseEntity<Object> notFound =
+        handler.handleExceptionInternal(
+            new IllegalStateException("no route"), null, cacheable, HttpStatus.NOT_FOUND, request);
+
+    for (ResponseEntity<?> response : List.of(requested, unavailable, framework, notFound)) {
+      assertThat(response.getHeaders().get(HttpHeaders.CACHE_CONTROL))
+          .as(response.getStatusCode().toString())
+          .containsExactly("no-store");
+    }
+    assertThat(problemOf(framework).getProperties()).containsEntry("code", "INTERNAL_ERROR");
   }
 }

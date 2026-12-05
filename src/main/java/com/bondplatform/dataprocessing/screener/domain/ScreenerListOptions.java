@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
+import com.bondplatform.dataprocessing.review.domain.PageToken;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,8 +27,11 @@ public record ScreenerListOptions(
     @Nullable IssuerGroupKey group,
     @Nullable String pageToken) {
 
-  /** The longest {@code pageToken} accepted, in characters ({@link String#length()}). */
-  public static final int MAX_PAGE_TOKEN_LENGTH = 1024;
+  /**
+   * The longest {@code pageToken} accepted, in characters ({@link String#length()}): the longest
+   * token {@link PageToken} decodes, so no token the list issues is refused here.
+   */
+  public static final int MAX_PAGE_TOKEN_LENGTH = PageToken.MAX_LENGTH;
 
   /** No list parameter: the first page of bonds by rating, best first, over one month's volume. */
   public static final ScreenerListOptions DEFAULT =

@@ -29,8 +29,10 @@ import org.springframework.web.util.UriUtils;
  * The origin check of the screener routes (LLD section 20.10): a request under {@code /v1/screener}
  * goes further only when its {@value #HEADER} header is sent once, as one value, and equals an
  * accepted origin secret. Any other request is a {@code 403} {@link ProblemType#FORBIDDEN} problem
- * with {@code Cache-Control: no-store} and a fixed detail, and nothing after this filter runs: no
- * parsing, no use case, no database work. Requests on other paths pass untouched.
+ * with a fixed detail, and nothing after this filter runs: no parsing, no use case, no database
+ * work. Every screener response, accepted or not, starts with {@code Cache-Control: no-store}, so
+ * every problem keeps it; only the controller's {@code 200} replaces it (LLD section 20.10).
+ * Requests on other paths pass untouched.
  *
  * <p>The path is matched after decoding, removing {@code ;} parameters and merging repeated
  * slashes, ignoring case, so no spelling that the router would resolve to a screener route slips
@@ -49,6 +51,10 @@ public class ScreenerOriginFilter extends OncePerRequestFilter {
 
   static final String FORBIDDEN_DETAIL =
       "The screener routes are served only through the bond screener site.";
+
+  /** The {@code Cache-Control} of every screener response but a {@code 200}. */
+  static final String NO_STORE = "no-store";
+
   private static final String SCREENER_PATH = "/v1/screener";
   private static final Pattern MATRIX_PARAMETERS = Pattern.compile(";[^/]*");
   private static final Pattern REPEATED_SLASHES = Pattern.compile("/{2,}");
@@ -80,11 +86,12 @@ public class ScreenerOriginFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
+    // Every screener response is uncacheable unless the controller answers 200 and replaces this
+    response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
     if (secrets.accepts(onlyValue(request.getHeaders(HEADER)))) {
       chain.doFilter(request, response);
       return;
     }
-    response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
     // This runs before the character set is checked, so the problem is written without it
     problems.resolveException(
         new RequestWithoutContentType(request),

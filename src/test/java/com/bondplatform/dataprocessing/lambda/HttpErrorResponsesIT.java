@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Named;
@@ -92,8 +93,9 @@ class HttpErrorResponsesIT {
             "FORBIDDEN"));
   }
 
-  // U-SCR-11 through the real filter chain: no screener controller exists yet, so an accepted
-  // request reaches the router and finds no route, while a refused one never gets that far.
+  // U-SCR-11 through the real filter chain: a refused request never reaches the controller, while
+  // an accepted one does and is refused there by the parser, before the copy is touched (this
+  // context has no database). U-SCR-07: both problems are no-store.
   @Test
   void screenerRouteWithoutTheOriginSecretIsForbiddenBeforeItsQueryIsRead() throws IOException {
     JsonNode response =
@@ -108,20 +110,32 @@ class HttpErrorResponsesIT {
   @Test
   void screenerRouteWithAnAcceptedOriginSecretGoesPastTheCheck() throws IOException {
     JsonNode response =
-        send(HttpApiEvent.get("/v1/screener/bonds").header(ORIGIN_HEADER, TEST_ORIGIN_SECRET));
+        send(
+            HttpApiEvent.get("/v1/screener/bonds")
+                .query("pageSize=100000")
+                .header(ORIGIN_HEADER, TEST_ORIGIN_SECRET));
 
-    assertThat(response.get("statusCode").asInt()).isEqualTo(404);
-    assertThat(response.get("body").asString()).doesNotContain(TEST_ORIGIN_SECRET);
+    assertThat(response.get("statusCode").asInt()).isEqualTo(400);
+    assertThat(response.get("headers").get("Cache-Control").asString()).isEqualTo("no-store");
+    assertThat(response.get("body").asString())
+        .doesNotContain(TEST_ORIGIN_SECRET)
+        .doesNotContain("pageSize")
+        .doesNotContain("100000");
+    assertThat(response.get("headers").propertyNames())
+        .noneMatch(name -> name.toLowerCase(Locale.ROOT).startsWith("access-control"));
   }
 
   @Test
   void lowerCaseHeaderNameAsApiGatewaySendsItIsAccepted() throws IOException {
     JsonNode response =
         send(
-            HttpApiEvent.get("/v1/screener/bonds")
+            HttpApiEvent.get("/v1/screener/facets")
+                .query("sort=rating")
                 .header("x-screener-origin-secret", TEST_ORIGIN_SECRET));
 
-    assertThat(response.get("statusCode").asInt()).isEqualTo(404);
+    assertThat(response.get("statusCode").asInt()).isEqualTo(400);
+    assertThat(JSON.readTree(response.get("body").asString()).get("code").asString())
+        .isEqualTo("INVALID_REQUEST");
   }
 
   @Test
