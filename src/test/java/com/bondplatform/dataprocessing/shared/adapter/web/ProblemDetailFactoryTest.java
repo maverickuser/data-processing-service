@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.net.URI;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.http.ProblemDetail;
 
 class ProblemDetailFactoryTest {
@@ -35,6 +36,21 @@ class ProblemDetailFactoryTest {
     ProblemDetail problem = factory.create(ProblemType.NOT_FOUND, "No such job.");
 
     assertThat(ProblemDetailFactory.correlationIdOf(problem)).isEqualTo(CORRELATION_ID.toString());
+  }
+
+  /** A screener request's problem shows the identifier its log lines carry (LLD section 20.10). */
+  @Test
+  void usesTheRequestsCorrelationIdWhenTheLoggingContextHasOne() {
+    String requestId = "0b5a3c77-1111-4a4a-9c9c-222222222222";
+    ProblemDetail problem;
+    try (MDC.MDCCloseable correlation = MDC.putCloseable("correlationId", requestId)) {
+      problem = factory.create(ProblemType.SERVICE_UNAVAILABLE, "Retry later.");
+    }
+
+    assertThat(ProblemDetailFactory.correlationIdOf(problem)).isEqualTo(requestId);
+    assertThat(problem.getInstance()).isEqualTo(URI.create("urn:uuid:" + requestId));
+    assertThat(factory.create(ProblemType.NOT_FOUND, "No such job.").getProperties())
+        .containsEntry("correlationId", CORRELATION_ID.toString());
   }
 
   @Test

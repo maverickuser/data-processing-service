@@ -15,6 +15,7 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -126,7 +127,8 @@ final class ScreenerRows {
               asOfDate -> ScreenerLoad.NO_ANCHOR,
               new ScreenerRowBuilder(),
               Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)),
-          Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+          Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
+          new RecordedMetrics());
       this.served = served;
     }
 

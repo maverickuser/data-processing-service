@@ -9,6 +9,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -65,7 +66,8 @@ class ScreenerWarmUpTest {
         new ScreenerWarmUp(
             new ScreenerCopyHolder(
                 new ScreenerCopyLoader(asOfDate -> countedLoad(), new ScreenerRowBuilder(), clock),
-                clock));
+                clock,
+                new RecordedMetrics()));
     Instant loadedAt = clock.instant();
     assertThat(warmUp.warmUp()).isTrue();
 
@@ -99,7 +101,9 @@ class ScreenerWarmUpTest {
     Clock clock = Clock.fixed(Instant.parse("2026-11-30T03:00:00Z"), ZoneOffset.UTC);
     return new ScreenerWarmUp(
         new ScreenerCopyHolder(
-            new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock), clock));
+            new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock),
+            clock,
+            new RecordedMetrics()));
   }
 
   /** A clock a test moves by hand. */

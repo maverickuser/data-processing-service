@@ -41,9 +41,10 @@ import org.springframework.web.util.UriUtils;
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnBooleanProperty("data-processing.api.read-routes")
-// After SecurityHeadersFilter, so a refusal carries the security headers, and before every other
-// filter that reads the request
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+// After SecurityHeadersFilter, so a refusal carries the security headers, and
+// ScreenerRequestObserver,
+// so a refusal is timed and counted; before every other filter that reads the request
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class ScreenerOriginFilter extends OncePerRequestFilter {
 
   /** The header CloudFront sends with the origin secret. */
@@ -121,13 +122,21 @@ public class ScreenerOriginFilter extends OncePerRequestFilter {
    * cannot be decoded is checked as it is; the router cannot resolve it to a screener route either.
    */
   static boolean isScreenerPath(String rawPath) {
+    String normalized = normalizedPath(rawPath);
+    return normalized.equals(SCREENER_PATH) || normalized.startsWith(SCREENER_PATH + "/");
+  }
+
+  /**
+   * Returns a raw request path without {@code ;} parameters, decoded as UTF-8 when it can be, with
+   * repeated slashes merged and in lower case: the spelling the screener's filters compare.
+   */
+  static String normalizedPath(String rawPath) {
     String path = MATRIX_PARAMETERS.matcher(rawPath).replaceAll("");
     try {
       path = UriUtils.decode(path, StandardCharsets.UTF_8);
     } catch (IllegalArgumentException malformed) {
       // checked undecoded
     }
-    String normalized = REPEATED_SLASHES.matcher(path).replaceAll("/").toLowerCase(Locale.ROOT);
-    return normalized.equals(SCREENER_PATH) || normalized.startsWith(SCREENER_PATH + "/");
+    return REPEATED_SLASHES.matcher(path).replaceAll("/").toLowerCase(Locale.ROOT);
   }
 }

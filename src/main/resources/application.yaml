@@ -52,6 +52,11 @@ logging:
       # One JSON object per line, so CloudWatch Logs Insights can query fields; MDC entries such as
       # jobId and attemptNumber become top-level fields (LLD section 23.8).
       console: logstash
+  level:
+    # The Lambda container logs an access line with the caller's IP address for every request.
+    # The function logs never hold an IP address (LLD section 20.10); API Gateway's access log
+    # already records each request.
+    com.amazonaws.serverless.proxy.internal.LambdaContainerHandler: WARN
 
 data-processing:
   api:
