@@ -1889,7 +1889,7 @@ An `infra/application` teardown and re-apply changes nothing, because the values
 **Caching.**
 
 - A `200` carries `Cache-Control: public, max-age=60`, written exactly so. CloudFront's screener cache policy honours it: 60 seconds, keyed on the full query string.
-- Problems carry `Cache-Control: no-store`, and CloudFront caches no `403` or `5xx` (error caching TTL 0). `ScreenerOriginFilter` sets `no-store` on every `/v1/screener` response before the check, so every problem keeps it, whether the filter, the parser, the use case, the framework (`404`, `405`) or the exception handler (`500`, `503`) writes it; only the controller's `200` replaces it (D14).
+- Problems carry `Cache-Control: no-store`, and CloudFront caches no `403` or `5xx` (error caching TTL 0). `ScreenerOriginFilter` sets `no-store` on every `/v1/screener` response before the check, and only the controller's `200` replaces it (D14). The shared exception handler also sets `no-store` on every problem it writes, on every route, replacing any value already set: a body that fails while it is written after the controller asked for `public, max-age=60` is a `500` that no cache keeps (D14 review R1).
 - No screener response carries a CORS header: no CORS configuration exists, and a preflight `OPTIONS` gets none either.
 - Freshness is up to about 61 minutes in all: the copy's hour plus the edge's minute (section 20.6).
 

@@ -30,6 +30,7 @@ import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.CouponHistogram;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
@@ -422,6 +423,37 @@ class ScreenerControllerTest {
 
     assertProblem(response, 503, "SERVICE_UNAVAILABLE");
     assertThat(response.getHeader("Retry-After")).isEqualTo("5");
+  }
+
+  /**
+   * U-SCR-07, D14 review R1: a body that fails while it is written, after the controller asked for
+   * a cacheable 200, is a 500 that no cache may keep.
+   */
+  @Test
+  void bodyThatFailsWhileWrittenIsAnUncacheableInternalError() throws Exception {
+    ScreenerFacets counted =
+        ScreenerFacets.of(List.of(fullBond()), ScreenerFilters.NONE, AS_OF, null);
+    CouponHistogram failing = mock(CouponHistogram.class);
+    when(failing.bins()).thenThrow(new IllegalStateException(MARKER + " while writing"));
+    ScreenerFacets facets =
+        new ScreenerFacets(
+            counted.totals(),
+            counted.ratingGrade(),
+            counted.ratingAgency(),
+            counted.issuerType(),
+            counted.security(),
+            counted.seniority(),
+            counted.interestFrequency(),
+            counted.structure(),
+            counted.issuers(),
+            failing,
+            counted.maturityHistogram());
+    when(getFacets.facets(any(), any())).thenReturn(new DatedScreenerFacets(ANCHOR, AS_OF, facets));
+
+    MockHttpServletResponse response = send(get("/v1/screener/facets"));
+
+    JsonNode problem = assertProblem(response, 500, "INTERNAL_ERROR");
+    assertThat(problem.get("detail").asString()).isEqualTo("The request could not be completed.");
   }
 
   @Test

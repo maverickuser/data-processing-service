@@ -26,6 +26,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * controller asks for a documented problem by throwing {@link ApiProblemException}. A database that
  * cannot be reached in time is {@code 503}. Anything else is an unexpected failure: it becomes
  * {@code 500} and is logged here, once.
+ *
+ * <p>Every problem carries {@code Cache-Control: no-store}, replacing any value already set, so no
+ * cache keeps an error, even one raised after a controller asked for a cacheable {@code 200} (LLD
+ * section 20.10).
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -36,6 +40,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       "The service is temporarily unavailable. Retry the identical request after Retry-After.";
   private static final String RETRY_AFTER_SECONDS = "5";
   private static final String UNKNOWN_ROUTE_DETAIL = "No resource exists at this path.";
+  private static final String NO_STORE = "no-store";
 
   private final ProblemDetailFactory problems;
 
@@ -49,13 +54,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
    * correlation identifier and is never shown to the caller.
    */
   @ExceptionHandler(Exception.class)
-  public ProblemDetail unexpectedFailure(Exception exception) {
+  public ResponseEntity<ProblemDetail> unexpectedFailure(Exception exception) {
     ProblemDetail problem = problems.create(ProblemType.INTERNAL_ERROR, UNEXPECTED_FAILURE_DETAIL);
     LOG.error(
         "Unexpected failure, correlationId={}",
         ProblemDetailFactory.correlationIdOf(problem),
         exception);
-    return problem;
+    return ResponseEntity.status(ProblemType.INTERNAL_ERROR.status())
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(problem);
   }
 
   /** Answers with the documented problem a controller asked for. */
@@ -65,7 +72,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     if (!exception.errors().isEmpty()) {
       problem.setProperty("errors", exception.errors());
     }
-    return ResponseEntity.status(exception.type().status()).body(problem);
+    return ResponseEntity.status(exception.type().status())
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(problem);
   }
 
   /**
@@ -87,12 +96,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         exception);
     return ResponseEntity.status(ProblemType.SERVICE_UNAVAILABLE.status())
         .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
         .body(problem);
   }
 
   /**
    * Gives a framework-detected error this service's problem shape while keeping its status and
-   * headers, for example {@code Allow} on {@code 405}.
+   * headers, for example {@code Allow} on {@code 405}; {@code Cache-Control} becomes {@code
+   * no-store}, as on every problem.
    */
   @Override
   protected ResponseEntity<Object> handleExceptionInternal(
@@ -102,13 +113,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpStatusCode status,
       WebRequest request) {
     ProblemType type = ProblemType.forFrameworkStatus(status.value());
+    HttpHeaders problemHeaders = new HttpHeaders();
+    problemHeaders.putAll(headers);
+    problemHeaders.set(HttpHeaders.CACHE_CONTROL, NO_STORE);
     if (type == ProblemType.INTERNAL_ERROR) {
       return ResponseEntity.status(type.status())
-          .headers(headers)
-          .body(unexpectedFailure(exception));
+          .headers(problemHeaders)
+          .body(unexpectedFailure(exception).getBody());
     }
     ProblemDetail problem = problems.create(type, detailOf(exception, type));
-    return ResponseEntity.status(type.status()).headers(headers).body(problem);
+    return ResponseEntity.status(type.status()).headers(problemHeaders).body(problem);
   }
 
   /**
