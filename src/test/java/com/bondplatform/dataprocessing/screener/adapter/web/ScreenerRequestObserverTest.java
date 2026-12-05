@@ -62,12 +62,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.slf4j.event.KeyValuePair;
@@ -113,12 +115,10 @@ class ScreenerRequestObserverTest {
 
   private final MovableClock clock = new MovableClock();
   private final RecordedMetrics metrics = new RecordedMetrics();
+  private @Nullable RuntimeException loadFailure;
   private final ScreenerCopyHolder holder =
       new ScreenerCopyHolder(
-          new ScreenerCopyLoader(
-              asOfDate -> ScreenerLoad.NO_ANCHOR, new ScreenerRowBuilder(), clock),
-          clock,
-          metrics);
+          new ScreenerCopyLoader(this::load, new ScreenerRowBuilder(), clock), clock, metrics);
   private final ListScreenerBonds listBonds = mock(ListScreenerBonds.class);
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
@@ -274,10 +274,9 @@ class ScreenerRequestObserverTest {
   @Test
   void unavailableCopyIsServerErrorWithItsExceptionClassAndTheProblemsCorrelationId()
       throws Exception {
+    loadFailure = new org.springframework.dao.QueryTimeoutException(MARKER);
     when(listBonds.list(any(), any(), any(), any(), anyBoolean(), any(), any()))
-        .thenThrow(
-            new ScreenerCopyUnavailableException(
-                new org.springframework.dao.QueryTimeoutException(MARKER)));
+        .thenAnswer(invocation -> holder.current());
 
     MockHttpServletResponse response = send(get("/v1/screener/bonds").queryParam("q", MARKER));
 
@@ -288,7 +287,7 @@ class ScreenerRequestObserverTest {
         .containsEntry("outcome", "SERVER_ERROR")
         .containsEntry("status", "503")
         .containsEntry("pageSize", "0")
-        .containsEntry("refreshed", "false")
+        .containsEntry("refreshed", "true")
         .containsEntry("activeFilterGroups", "1")
         .containsEntry("mode", "list")
         .containsEntry("exceptionClass", ScreenerCopyUnavailableException.class.getName());
@@ -300,6 +299,31 @@ class ScreenerRequestObserverTest {
         .containsExactly(
             new Recorded(
                 Metric.SCREENER_REQUEST, 1, Map.of("Route", "bonds", "Outcome", "SERVER_ERROR")));
+    // A request that attempted a load is not served from the copy, whether or not the load worked
+    assertThat(metrics.of(Metric.SCREENER_LATENCY))
+        .extracting(recorded -> recorded.dimensions().get("Refreshed"))
+        .containsExactly("true");
+    assertThat(metrics.of(Metric.SCREENER_COPY_LOAD)).isEmpty();
+  }
+
+  /**
+   * A bonds page the controller answered with a {@code 200} of one row, whose body then fails while
+   * it is written, is logged as a {@code 500} with no rows served.
+   */
+  @Test
+  void bondPageThatFailsWhileWrittenLogsNoRows() throws Exception {
+    servesBonds(page(List.of(bond(ISIN, new UnwritableDecimal())), null, null), false);
+
+    MockHttpServletResponse response = send(get("/v1/screener/bonds"));
+
+    assertThat(response.getStatus()).isEqualTo(500);
+    assertThat(response.getHeaders("Cache-Control")).containsExactly("no-store");
+    assertThat(fields(requestLine()))
+        .containsEntry("status", "500")
+        .containsEntry("outcome", "SERVER_ERROR")
+        .containsEntry("pageSize", "0")
+        .containsEntry("mode", "list");
+    assertNothingQuoted();
   }
 
   /** D12b review R6: a page whose tokens cannot fit is told apart by its exception class. */
@@ -431,11 +455,20 @@ class ScreenerRequestObserverTest {
     assertThat(metrics.all()).isEmpty();
   }
 
-  @Test
-  void exceptionThatEscapesTheChainIsLoggedAsServerErrorAndRethrown() throws Exception {
+  static Stream<Throwable> escaping() {
+    return Stream.of(new IllegalStateException(MARKER), new StackOverflowError(MARKER));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("escaping")
+  void exceptionThatEscapesTheChainIsLoggedAsServerErrorAndRethrown(Throwable escaping)
+      throws Exception {
     Filter failing =
         (request, response, chain) -> {
-          throw new IllegalStateException(MARKER);
+          if (escaping instanceof Error error) {
+            throw error;
+          }
+          throw (RuntimeException) escaping;
         };
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
@@ -444,12 +477,12 @@ class ScreenerRequestObserverTest {
             .build();
 
     assertThatThrownBy(() -> http.perform(get("/v1/screener/facets")))
-        .isInstanceOfAny(IllegalStateException.class, ServletException.class);
+        .isInstanceOfAny(escaping.getClass(), ServletException.class);
 
     assertThat(fields(requestLine()))
         .containsEntry("status", "500")
         .containsEntry("outcome", "SERVER_ERROR")
-        .containsEntry("exceptionClass", IllegalStateException.class.getName());
+        .containsEntry("exceptionClass", escaping.getClass().getName());
     assertThat(MDC.get("correlationId")).isNull();
   }
 
@@ -459,7 +492,8 @@ class ScreenerRequestObserverTest {
     send(get("/v1/securities"));
 
     assertThat(log.list)
-        .noneMatch(event -> event.getFormattedMessage().equals("Screener request served"));
+        .noneMatch(event -> event.getFormattedMessage().equals("Screener request served"))
+        .noneMatch(event -> event.getFormattedMessage().equals("Screener request not observed"));
     assertThat(metrics.all()).isEmpty();
   }
 
@@ -581,6 +615,10 @@ class ScreenerRequestObserverTest {
   }
 
   private static ScreenerBond bond(String isin) {
+    return bond(isin, null);
+  }
+
+  private static ScreenerBond bond(String isin, @Nullable BigDecimal income) {
     ScreenerRating rating = ScreenerRating.of("ACUITE", "ACUITE BBB-", null, null);
     Map<VolumePeriod, BigInteger> volumes = new EnumMap<>(VolumePeriod.class);
     for (VolumePeriod period : VolumePeriod.values()) {
@@ -594,7 +632,7 @@ class ScreenerRequestObserverTest {
         List.of(rating),
         Set.of(RatingAgencyGroup.OTHER),
         new BigDecimal("7.5"),
-        null,
+        income,
         InterestFrequency.OTHER,
         Structure.NOT_KNOWN,
         LocalDate.parse("2027-01-01"),
@@ -605,6 +643,33 @@ class ScreenerRequestObserverTest {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.GOVERNMENT_PSU,
         false);
+  }
+
+  private ScreenerLoad load(LocalDate asOfDate) {
+    RuntimeException failure = loadFailure;
+    if (failure != null) {
+      throw failure;
+    }
+    return ScreenerLoad.NO_ANCHOR;
+  }
+
+  /** A decimal that fails when it is written, as a body that breaks during serialisation. */
+  @SuppressWarnings("serial")
+  private static final class UnwritableDecimal extends BigDecimal {
+
+    UnwritableDecimal() {
+      super("8940.00");
+    }
+
+    @Override
+    public String toString() {
+      throw new IllegalStateException(MARKER + " while writing");
+    }
+
+    @Override
+    public String toPlainString() {
+      throw new IllegalStateException(MARKER + " while writing");
+    }
   }
 
   /** A clock a test moves by hand, which can be told to fail after some reads. */

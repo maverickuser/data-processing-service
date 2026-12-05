@@ -41,9 +41,8 @@ import org.springframework.web.util.UriUtils;
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnBooleanProperty("data-processing.api.read-routes")
-// After SecurityHeadersFilter, so a refusal carries the security headers, and
-// ScreenerRequestObserver,
-// so a refusal is timed and counted; before every other filter that reads the request
+// After SecurityHeadersFilter (a refusal carries its headers) and ScreenerRequestObserver (a
+// refusal is timed and counted); before every other filter that reads the request
 @Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class ScreenerOriginFilter extends OncePerRequestFilter {
 

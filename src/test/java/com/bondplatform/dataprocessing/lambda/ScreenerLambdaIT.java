@@ -113,7 +113,7 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
     handler = new ReadApiHandler();
 
     assertThat(output.getOut()).doesNotContain("Screener copy loaded");
-    assertThat(context().getBean(ScreenerCopyHolder.class).loads()).isZero();
+    assertThat(context().getBean(ScreenerCopyHolder.class).loadAttempts()).isZero();
     assertThat(context().getBean(Clock.class)).isInstanceOf(MovableClock.class);
     assertThat(handlerConnections()).isZero();
   }
@@ -284,7 +284,7 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
     JsonNode line = JsonLines.log(output, "Screener request served");
     assertThat(line.path("status").asInt()).isEqualTo(503);
     assertThat(line.path("outcome").asString()).isEqualTo("SERVER_ERROR");
-    assertThat(line.path("refreshed").asString()).isEqualTo("false");
+    assertThat(line.path("refreshed").asString()).isEqualTo("true");
     assertThat(line.path("exceptionClass").asString())
         .isEqualTo(ScreenerCopyUnavailableException.class.getName());
     assertThat(line.path("correlationId").asString())
@@ -292,6 +292,7 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
         .isEqualTo(failed.path("correlationId").asString());
     assertMetric(
         output, "ScreenerRequest", 0, Map.of("Route", "facets", "Outcome", "SERVER_ERROR"));
+    assertMetric(output, "ScreenerLatency", 0, Map.of("Route", "facets", "Refreshed", "true"));
     assertThat(JsonLines.metric(output, "ScreenerCopyLoad")).isEmpty();
   }
 

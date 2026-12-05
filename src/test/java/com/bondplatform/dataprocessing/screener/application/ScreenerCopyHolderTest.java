@@ -336,8 +336,8 @@ class ScreenerCopyHolderTest {
   }
 
   @Test
-  void eachSuccessfulLoadRecordsItsDurationByTriggerAndCountsTheLoad() {
-    assertThat(holder.loads()).isZero();
+  void eachSuccessfulLoadRecordsItsDurationByTriggerAndCountsTheAttempt() {
+    assertThat(holder.loadAttempts()).isZero();
     holder.current();
     holder.current();
     clock.moveTo(START.plus(Duration.ofMinutes(56)));
@@ -347,17 +347,17 @@ class ScreenerCopyHolderTest {
         .containsExactly(
             new Recorded(Metric.SCREENER_COPY_LOAD, 1_500, Map.of("Trigger", "request")),
             new Recorded(Metric.SCREENER_COPY_LOAD, 1_500, Map.of("Trigger", "warmUp")));
-    assertThat(holder.loads()).isEqualTo(2);
+    assertThat(holder.loadAttempts()).isEqualTo(2);
   }
 
   @Test
-  void failedLoadRecordsNoLoadAndCountsNone() {
+  void failedLoadRecordsNoLoadButCountsTheAttempt() {
     source.failNextWith(new QueryTimeoutException("statement timeout"));
 
     assertThatThrownBy(holder::current).isInstanceOf(ScreenerCopyUnavailableException.class);
 
     assertThat(metrics.all()).isEmpty();
-    assertThat(holder.loads()).isZero();
+    assertThat(holder.loadAttempts()).isEqualTo(1);
   }
 
   @Test
@@ -367,7 +367,7 @@ class ScreenerCopyHolderTest {
     HeldScreenerCopy loaded = holder.current();
 
     assertThat(loaded.refreshed()).isTrue();
-    assertThat(holder.loads()).isEqualTo(1);
+    assertThat(holder.loadAttempts()).isEqualTo(1);
     assertThat(holder.current().copy()).isSameAs(loaded.copy());
     ILoggingEvent warning =
         log.list.stream()

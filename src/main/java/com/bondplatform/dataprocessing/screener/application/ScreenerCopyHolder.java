@@ -46,7 +46,7 @@ public class ScreenerCopyHolder {
   private final Clock clock;
   private final Metrics metrics;
   private @Nullable ScreenerCopy copy;
-  private long loads;
+  private long loadAttempts;
 
   /** Creates an empty holder; nothing is loaded until the first call. */
   public ScreenerCopyHolder(ScreenerCopyLoader loader, Clock clock, Metrics metrics) {
@@ -56,11 +56,12 @@ public class ScreenerCopyHolder {
   }
 
   /**
-   * Returns how many loads have succeeded since the holder was created. Lambda runs one invocation
-   * at a time in an environment, so a change across a request means that request loaded the copy.
+   * Returns how many loads have been attempted since the holder was created, failed ones included.
+   * Lambda runs one invocation at a time in an environment, so a change across a request means that
+   * request tried to load the copy.
    */
-  public synchronized long loads() {
-    return loads;
+  public synchronized long loadAttempts() {
+    return loadAttempts;
   }
 
   /**
@@ -92,9 +93,9 @@ public class ScreenerCopyHolder {
     }
     // A failed load keeps only a copy requests may still serve; a stale one is dropped.
     copy = held != null && isWithin(held, now, REQUEST_LIFETIME) ? held : null;
+    loadAttempts++;
     ScreenerCopy loaded = load(trigger);
     copy = loaded;
-    loads++;
     long durationMs = Duration.between(now, clock.instant()).toMillis();
     logLoaded(trigger, loaded, durationMs, now, held);
     recordLoad(trigger, durationMs);

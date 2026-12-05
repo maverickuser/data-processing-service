@@ -59,7 +59,7 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
   /**
    * Creates the observer.
    *
-   * @param holder tells whether a request loaded the copy
+   * @param holder tells whether a request attempted to load the copy
    * @param metrics records the request's metrics
    * @param clock times the request
    * @param ids gives each request its correlation identifier
@@ -83,7 +83,7 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
       throws ServletException, IOException {
     Start start;
     try {
-      start = new Start(clock.instant(), holder.loads(), ids.nextId().toString());
+      start = new Start(clock.instant(), holder.loadAttempts(), ids.nextId().toString());
     } catch (RuntimeException e) {
       // Without a start the request cannot be observed, but it is still served
       LOG.atWarn()
@@ -116,7 +116,7 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
       int status =
           thrown == null ? response.getStatus() : HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
       Outcome outcome = Outcome.of(status);
-      boolean refreshed = holder.loads() != start.loads();
+      boolean refreshed = holder.loadAttempts() != start.loadAttempts();
       long durationMs = Duration.between(start.at(), clock.instant()).toMillis();
       ScreenerRequestDetails details = ScreenerRequestDetails.of(request);
       var line =
@@ -189,8 +189,8 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
     };
   }
 
-  /** When a request arrived, the holder's load count then, and the request's identifier. */
-  private record Start(Instant at, long loads, String correlationId) {}
+  /** When a request arrived, the holder's load attempts then, and the request's identifier. */
+  private record Start(Instant at, long loadAttempts, String correlationId) {}
 
   /** A request's outcome, the {@code Outcome} dimension of {@code ScreenerRequest}. */
   enum Outcome {
