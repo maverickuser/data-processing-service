@@ -24,8 +24,11 @@ public record PageToken(String scope, String position) {
   private static final String VERSION = "v1";
   private static final int CHECK_BYTES = 12;
 
-  /** Far longer than any token this service issues; a longer one is refused undecoded. */
-  static final int MAX_LENGTH = 1024;
+  /**
+   * The longest token {@link #decode} reads, in characters; a longer one is refused undecoded, so a
+   * list never issues one (the screener list checks its tokens against it, LLD section 20.7).
+   */
+  public static final int MAX_LENGTH = 1024;
 
   private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
   private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
