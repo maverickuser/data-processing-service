@@ -72,5 +72,70 @@ class CheckContractsTest(unittest.TestCase):
         self.assertIn("missing openapi, info, paths, components", result.stderr)
 
 
+    def write_read_openapi(self, document):
+        """Writes the same document as both the YAML (JSON is YAML) and the JSON form."""
+        for extension in ("yaml", "json"):
+            with open(self.path("docs", "specs", f"data-processing-service-read-openapi.{extension}"), "w", encoding="utf-8") as handle:
+                json.dump(document, handle)
+
+    def read_openapi(self):
+        with open(self.path("docs", "specs", "data-processing-service-read-openapi.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_description_cut_short_by_a_comma_in_a_flow_mapping_fails(self):
+        target = self.path("docs", "specs", "data-processing-service-read-openapi.yaml")
+        with open(target, encoding="utf-8") as handle:
+            text = handle.read()
+        quoted = "description: 'Matching bonds rated AAA, AA or A.' }"
+        self.assertIn(quoted, text)
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(text.replace(quoted, "description: Matching bonds rated AAA, AA or A. }"))
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('ratedAOrBetter: unknown schema keyword "AA or A."', result.stderr)
+
+    def test_keyword_outside_the_vocabulary_fails_wherever_the_schema_is(self):
+        document = self.read_openapi()
+        document["components"]["parameters"]["Isin"]["schema"]["nullable"] = True
+        document["components"]["headers"]["ScreenerNoStore"]["schema"]["contstant"] = "no-store"
+        document["components"]["schemas"]["IsinPage"]["properties"]["items"]["items"]["minLenght"] = 12
+        document["paths"]["/v1/securities"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["allOf"] = [{"maximun": 1}]
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        for failure in (
+            'components/parameters/Isin/schema: unknown schema keyword "nullable"',
+            'components/headers/ScreenerNoStore/schema: unknown schema keyword "contstant"',
+            'components/schemas/IsinPage/properties/items/items: unknown schema keyword "minLenght"',
+            'paths//v1/securities/get/responses/200/content/application/json/schema/allOf/0: unknown schema keyword "maximun"',
+        ):
+            self.assertIn(failure, result.stderr)
+
+    def test_null_keyword_value_fails(self):
+        document = self.read_openapi()
+        document["components"]["schemas"]["IsinPage"]["properties"]["nextToken"]["description"] = None
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("components/schemas/IsinPage/properties/nextToken: description is null", result.stderr)
+
+    def test_null_literals_and_extensions_pass(self):
+        document = self.read_openapi()
+        next_token = document["components"]["schemas"]["IsinPage"]["properties"]["nextToken"]
+        next_token.update({"default": None, "example": None, "x-note": None})
+        document["components"]["schemas"]["Constant"] = {"const": None, "not": False, "anyOf": [True]}
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_schema_that_is_not_an_object_fails(self):
+        document = self.read_openapi()
+        document["components"]["schemas"]["IsinPage"]["properties"]["nextToken"] = "string"
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("components/schemas/IsinPage/properties/nextToken: schema is not an object", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

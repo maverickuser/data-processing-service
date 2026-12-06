@@ -2,7 +2,11 @@
 # Verify the processing contracts and OpenAPI documents are present and well formed:
 # - exactly the four expected contracts exist, parse, and carry their identifying keys;
 # - each mapping contract names an existing source contract;
-# - each OpenAPI document has the same content in its YAML and JSON forms and the core sections.
+# - each OpenAPI document has the same content in its YAML and JSON forms and the core sections;
+# - every schema in an OpenAPI document uses only JSON Schema 2020-12 and OpenAPI 3.1 keywords (or
+#   x- extensions), and none has a null value except where null is a meaningful literal. A plain YAML
+#   scalar with a comma inside a flow mapping, such as `{ description: a, b }`, parses as a stray key
+#   `b` with a null value, so this catches a description cut short (D17b).
 require 'json'
 require 'yaml'
 
@@ -11,6 +15,30 @@ ROOT = ARGV[0] || '.'
 SOURCE_CONTRACTS = %w[bse-debt-bhavcopy-csv-v2 nsdl-security-json-v4].freeze
 MAPPING_CONTRACTS = %w[bse-debt-bhavcopy-mapping-v2 nsdl-security-mapping-v4].freeze
 OPENAPI_DOCUMENTS = %w[data-processing-service-openapi data-processing-service-read-openapi].freeze
+
+# JSON Schema 2020-12 keywords (core, applicator, unevaluated, validation, format, content and
+# meta-data vocabularies) plus the fixed fields OpenAPI 3.1 adds to its Schema Object.
+SCHEMA_KEYWORDS = %w[
+  $schema $id $ref $anchor $dynamicRef $dynamicAnchor $vocabulary $comment $defs
+  allOf anyOf oneOf not if then else dependentSchemas prefixItems items contains
+  properties patternProperties additionalProperties propertyNames
+  unevaluatedItems unevaluatedProperties
+  type enum const multipleOf maximum exclusiveMaximum minimum exclusiveMinimum
+  maxLength minLength pattern maxItems minItems uniqueItems maxContains minContains
+  maxProperties minProperties required dependentRequired
+  format contentEncoding contentMediaType contentSchema
+  title description default deprecated readOnly writeOnly examples
+  discriminator xml externalDocs example
+].freeze
+# Keywords whose value is a literal instance, where null is a meaningful value.
+NULLABLE_KEYWORDS = %w[const default example].freeze
+# Keywords holding one subschema, a list of subschemas, or a map from names to subschemas.
+SUBSCHEMA_KEYWORDS = %w[
+  not if then else items contains additionalProperties propertyNames
+  unevaluatedItems unevaluatedProperties contentSchema
+].freeze
+SUBSCHEMA_LIST_KEYWORDS = %w[allOf anyOf oneOf prefixItems].freeze
+SUBSCHEMA_MAP_KEYWORDS = %w[$defs properties patternProperties dependentSchemas].freeze
 
 def load_yaml(path)
   YAML.safe_load(File.read(path), aliases: true)
@@ -41,6 +69,55 @@ def contract_failures(root)
   failures
 end
 
+# Returns the failures of one schema and its subschemas; `where` names the schema's location.
+def schema_failures(schema, where)
+  return [] if schema == true || schema == false
+  return ["#{where}: schema is not an object"] unless schema.is_a?(Hash)
+
+  failures = []
+  schema.each do |keyword, value|
+    keyword = keyword.to_s
+    next if keyword.start_with?('x-')
+
+    unless SCHEMA_KEYWORDS.include?(keyword)
+      failures << "#{where}: unknown schema keyword #{keyword.inspect}"
+      next
+    end
+    if value.nil?
+      failures << "#{where}: #{keyword} is null" unless NULLABLE_KEYWORDS.include?(keyword)
+    elsif SUBSCHEMA_KEYWORDS.include?(keyword)
+      failures.concat(schema_failures(value, "#{where}/#{keyword}"))
+    elsif SUBSCHEMA_LIST_KEYWORDS.include?(keyword) && value.is_a?(Array)
+      value.each_with_index { |item, index| failures.concat(schema_failures(item, "#{where}/#{keyword}/#{index}")) }
+    elsif SUBSCHEMA_MAP_KEYWORDS.include?(keyword) && value.is_a?(Hash)
+      value.each { |name, item| failures.concat(schema_failures(item, "#{where}/#{keyword}/#{name}")) }
+    end
+  end
+  failures
+end
+
+# Returns the failures of every schema in an OpenAPI document: the named component schemas and each
+# `schema` of a parameter, header or media type, wherever it appears.
+def document_schema_failures(node, where)
+  case node
+  when Hash
+    node.flat_map do |key, value|
+      path = "#{where}/#{key}"
+      if key == 'schema'
+        schema_failures(value, path)
+      elsif key == 'schemas' && where.end_with?('/components')
+        value.is_a?(Hash) ? value.flat_map { |name, item| schema_failures(item, "#{path}/#{name}") } : ["#{path}: not a mapping"]
+      else
+        document_schema_failures(value, path)
+      end
+    end
+  when Array
+    node.each_with_index.flat_map { |item, index| document_schema_failures(item, "#{where}/#{index}") }
+  else
+    []
+  end
+end
+
 def openapi_failures(root)
   OPENAPI_DOCUMENTS.flat_map do |name|
     yaml_path = File.join(root, 'docs', 'specs', "#{name}.yaml")
@@ -52,6 +129,7 @@ def openapi_failures(root)
     missing = %w[openapi info paths components].reject { |key| from_yaml.is_a?(Hash) && from_yaml[key] }
     failures << "#{name}: missing #{missing.join(', ')}" unless missing.empty?
     failures << "#{name}: no paths defined" if from_yaml.is_a?(Hash) && from_yaml['paths'].is_a?(Hash) && from_yaml['paths'].empty?
+    failures.concat(document_schema_failures(from_yaml, name)) if from_yaml.is_a?(Hash)
     failures
   rescue Psych::Exception, JSON::ParserError, SystemCallError => e
     ["#{name}: #{e.message}"]

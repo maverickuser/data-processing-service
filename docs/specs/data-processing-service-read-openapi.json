@@ -1348,8 +1348,7 @@
               "number",
               "null"
             ],
-            "description": "NSDL instrument totalIssueSize",
-            "in crore rupees.": null
+            "description": "NSDL instrument totalIssueSize, in crore rupees."
           },
           "seniorityRepayment": {
             "type": [
@@ -2189,8 +2188,7 @@
               "ratedAOrBetter": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "Matching bonds rated AAA",
-                "AA or A.": null
+                "description": "Matching bonds rated AAA, AA or A."
               },
               "issuers": {
                 "type": "integer",
