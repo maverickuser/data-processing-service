@@ -4,7 +4,9 @@
 # - each mapping contract names an existing source contract;
 # - each OpenAPI document has the same content in its YAML and JSON forms and the core sections;
 # - every schema in an OpenAPI document uses only JSON Schema 2020-12 and OpenAPI 3.1 keywords (or
-#   x- extensions), and none has a null value except where null is a meaningful literal. A plain YAML
+#   x- extensions), with well-formed subschema lists and maps;
+# - no OpenAPI document holds a null value, except as a literal instance (a schema's const, default,
+#   enum, example or examples), inside an example payload, or under an x- extension. A plain YAML
 #   scalar with a comma inside a flow mapping, such as `{ description: a, b }`, parses as a stray key
 #   `b` with a null value, so this catches a description cut short (D17b).
 require 'json'
@@ -30,8 +32,10 @@ SCHEMA_KEYWORDS = %w[
   title description default deprecated readOnly writeOnly examples
   discriminator xml externalDocs example
 ].freeze
-# Keywords whose value is a literal instance, where null is a meaningful value.
-NULLABLE_KEYWORDS = %w[const default example].freeze
+# Keywords whose value is a literal instance, or a list of them, where null is a meaningful value.
+LITERAL_KEYWORDS = %w[const default enum example examples].freeze
+# Document keys whose subtree is an example payload, never a schema or a structural null.
+EXAMPLE_KEYS = %w[example examples].freeze
 # Keywords holding one subschema, a list of subschemas, or a map from names to subschemas.
 SUBSCHEMA_KEYWORDS = %w[
   not if then else items contains additionalProperties propertyNames
@@ -69,6 +73,20 @@ def contract_failures(root)
   failures
 end
 
+# Returns `where/...: null value` for every null inside a value, skipping x- extensions.
+def null_failures(value, where)
+  case value
+  when nil
+    ["#{where}: null value"]
+  when Hash
+    value.flat_map { |key, item| key.to_s.start_with?('x-') ? [] : null_failures(item, "#{where}/#{key}") }
+  when Array
+    value.each_with_index.flat_map { |item, index| null_failures(item, "#{where}/#{index}") }
+  else
+    []
+  end
+end
+
 # Returns the failures of one schema and its subschemas; `where` names the schema's location.
 def schema_failures(schema, where)
   return [] if schema == true || schema == false
@@ -83,36 +101,51 @@ def schema_failures(schema, where)
       failures << "#{where}: unknown schema keyword #{keyword.inspect}"
       next
     end
-    if value.nil?
-      failures << "#{where}: #{keyword} is null" unless NULLABLE_KEYWORDS.include?(keyword)
+    path = "#{where}/#{keyword}"
+    if LITERAL_KEYWORDS.include?(keyword)
+      next
+    elsif value.nil?
+      failures << "#{where}: #{keyword} is null"
     elsif SUBSCHEMA_KEYWORDS.include?(keyword)
-      failures.concat(schema_failures(value, "#{where}/#{keyword}"))
-    elsif SUBSCHEMA_LIST_KEYWORDS.include?(keyword) && value.is_a?(Array)
-      value.each_with_index { |item, index| failures.concat(schema_failures(item, "#{where}/#{keyword}/#{index}")) }
-    elsif SUBSCHEMA_MAP_KEYWORDS.include?(keyword) && value.is_a?(Hash)
-      value.each { |name, item| failures.concat(schema_failures(item, "#{where}/#{keyword}/#{name}")) }
+      failures.concat(schema_failures(value, path))
+    elsif SUBSCHEMA_LIST_KEYWORDS.include?(keyword)
+      next failures << "#{path}: not a list" unless value.is_a?(Array)
+
+      value.each_with_index { |item, index| failures.concat(schema_failures(item, "#{path}/#{index}")) }
+    elsif SUBSCHEMA_MAP_KEYWORDS.include?(keyword)
+      next failures << "#{path}: not a mapping" unless value.is_a?(Hash)
+
+      value.each { |name, item| failures.concat(schema_failures(item, "#{path}/#{name}")) }
+    else
+      failures.concat(null_failures(value, path))
     end
   end
   failures
 end
 
-# Returns the failures of every schema in an OpenAPI document: the named component schemas and each
-# `schema` of a parameter, header or media type, wherever it appears.
-def document_schema_failures(node, where)
+# Returns the failures of an OpenAPI document outside and inside its schemas: a null value anywhere,
+# and the schema failures of the named component schemas and of each `schema` of a parameter,
+# header or media type, wherever it appears. Example payloads and x- extensions are not inspected.
+def document_failures(node, where)
   case node
+  when nil
+    ["#{where}: null value"]
   when Hash
     node.flat_map do |key, value|
+      key = key.to_s
       path = "#{where}/#{key}"
-      if key == 'schema'
+      if EXAMPLE_KEYS.include?(key) || key.start_with?('x-')
+        []
+      elsif key == 'schema'
         schema_failures(value, path)
       elsif key == 'schemas' && where.end_with?('/components')
         value.is_a?(Hash) ? value.flat_map { |name, item| schema_failures(item, "#{path}/#{name}") } : ["#{path}: not a mapping"]
       else
-        document_schema_failures(value, path)
+        document_failures(value, path)
       end
     end
   when Array
-    node.each_with_index.flat_map { |item, index| document_schema_failures(item, "#{where}/#{index}") }
+    node.each_with_index.flat_map { |item, index| document_failures(item, "#{where}/#{index}") }
   else
     []
   end
@@ -129,7 +162,7 @@ def openapi_failures(root)
     missing = %w[openapi info paths components].reject { |key| from_yaml.is_a?(Hash) && from_yaml[key] }
     failures << "#{name}: missing #{missing.join(', ')}" unless missing.empty?
     failures << "#{name}: no paths defined" if from_yaml.is_a?(Hash) && from_yaml['paths'].is_a?(Hash) && from_yaml['paths'].empty?
-    failures.concat(document_schema_failures(from_yaml, name)) if from_yaml.is_a?(Hash)
+    failures.concat(document_failures(from_yaml, name)) if from_yaml.is_a?(Hash)
     failures
   rescue Psych::Exception, JSON::ParserError, SystemCallError => e
     ["#{name}: #{e.message}"]
