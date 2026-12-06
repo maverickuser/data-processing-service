@@ -1,0 +1,151 @@
+package com.bondplatform.dataprocessing.screener.adapter.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
+import com.bondplatform.dataprocessing.review.adapter.web.ReadOpenApi;
+import java.net.URI;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+/**
+ * I-READ-06 for the screener operations of the read OpenAPI 1.1.0 (decision 0011): every response
+ * the two routes serve, {@code 200} in each mode, {@code 400}, {@code 403}, {@code 500} and {@code
+ * 503}, holds to the document's schema for its status and content type and carries the headers it
+ * documents with their documented values. A facets {@code 500} cannot be caused from outside;
+ * {@code HttpErrorResponsesIT} and U-SCR-07 check the shared problem shape and its {@code
+ * no-store}.
+ */
+class ScreenerContractIT extends ScreenerHttpTest {
+
+  private static final String BONDS = "/v1/screener/bonds";
+  private static final String FACETS = "/v1/screener/facets";
+
+  @Autowired private DataSource dataSource;
+
+  private final Set<String> covered = new TreeSet<>();
+
+  @Test
+  void everyScreenerResponseHoldsToTheReadOpenApi() throws Exception {
+    seed();
+
+    check(BONDS, 200, send(get(BONDS)));
+    check(BONDS, 200, send(get(URI.create(BONDS + "?sort=issuer&order=desc&volumePeriod=12M"))));
+    check(BONDS, 200, send(get(URI.create(BONDS + "?includeMatured=true&ratingGrade=UNRATED"))));
+    String groupKey = groupKey(check(BONDS, 200, send(get(URI.create(BONDS + "?groupBy=issuer")))));
+    check(BONDS, 200, send(get(BONDS).queryParam("group", groupKey)));
+    check(FACETS, 200, send(get(FACETS)));
+    check(
+        FACETS,
+        200,
+        send(get(URI.create(FACETS + "?issuer=TWO%20BOND%20ISSUER&issuerSearch=two"))));
+    for (String path : List.of(BONDS, FACETS)) {
+      check(path, 400, send(get(URI.create(path + "?unknown=1"))));
+      check(path, 400, send(get(URI.create(path + "?couponMin=0.3"))));
+      check(path, 403, sendAsIs(get(path)));
+      check(path, 403, sendAsIs(get(path).header(ScreenerOriginFilter.HEADER, "wrong")));
+    }
+    check(BONDS, 400, send(get(BONDS).queryParam("pageToken", "changed")));
+    unavailable();
+    tokensThatCannotFit();
+
+    assertThat(covered)
+        .containsExactlyInAnyOrderElementsOf(
+            ReadOpenApi.documentedResponses().stream()
+                .filter(response -> response.startsWith("/v1/screener/"))
+                .filter(response -> !response.equals(FACETS + " 500"))
+                .toList());
+  }
+
+  /** Bonds with every attribute set and bonds with none, so both branches of each type appear. */
+  private void seed() {
+    security(
+        isin('C', 1),
+        "TWO BOND ISSUER",
+        "8.75",
+        asOf().plusYears(3),
+        "Non PSU",
+        "Secured",
+        "Senior");
+    rating(isin('C', 1), "CRISIL", "CRISIL AA+");
+    rating(isin('C', 1), "ICRA", "ICRA AA");
+    interest(isin('C', 1), asOf().plusMonths(6), asOf().plusMonths(12));
+    summary(isin('C', 1), asOf().minusDays(1), "BSE", 25L);
+    security(isin('C', 2), "TWO BOND ISSUER", "9.10", asOf().plusYears(5), "PSU", null, null);
+    rating(isin('C', 2), "CARE", "CARE D");
+    summary(isin('C', 2), asOf().minusDays(3), "BSE", 4L);
+    security(isin('C', 3), null, null);
+    traded(isin('C', 3));
+    security(isin('C', 4), "MATURED ISSUER", "7", asOf().minusYears(1), null, null, null);
+    traded(isin('C', 4));
+  }
+
+  /** A copy that cannot load is a {@code 503} on both routes. */
+  private void unavailable() throws Exception {
+    advance(Duration.ofHours(2));
+    try (Connection locker = dataSource.getConnection()) {
+      locker.setAutoCommit(false);
+      try (Statement lock = locker.createStatement()) {
+        lock.execute(
+            "LOCK TABLE securities_data.security_daily_market_summaries IN ACCESS EXCLUSIVE MODE");
+        for (String path : List.of(BONDS, FACETS)) {
+          check(path, 503, send(get(path)));
+        }
+      } finally {
+        locker.rollback();
+      }
+    }
+  }
+
+  /**
+   * LLD section 20.7, "Token length": a full page none of whose tokens fit is a bonds {@code 500}.
+   */
+  private void tokensThatCannotFit() throws Exception {
+    for (int i = 0; i < 51; i++) {
+      security(isin('Q', i), "ॐ".repeat(300) + String.format(Locale.ROOT, "%02d", i), "8");
+      traded(isin('Q', i));
+    }
+    advance(Duration.ofHours(2));
+    // Descending, so the 50 long names come before the seeded ones and none of the page fits
+    check(BONDS, 500, send(get(URI.create(BONDS + "?sort=issuer&order=desc"))));
+  }
+
+  private String check(String path, int status, MockHttpServletResponse response) throws Exception {
+    String body = response.getContentAsString();
+    assertThat(response.getStatus()).as("%s: %s", path, body).isEqualTo(status);
+    String contentType = Objects.requireNonNull(response.getContentType());
+    assertThat(ReadOpenApi.violations(path, status, contentType, body))
+        .as("%s %s: %s", path, status, body)
+        .isEmpty();
+    Map<String, List<String>> headers = new LinkedHashMap<>();
+    for (String name : ReadOpenApi.documentedHeaders(path, status)) {
+      headers.put(name, response.getHeaders(name));
+    }
+    assertThat(ReadOpenApi.headerViolations(path, status, headers))
+        .as("%s %s headers %s", path, status, headers)
+        .isEmpty();
+    covered.add(path + " " + status);
+    return body;
+  }
+
+  private static String groupKey(String page) {
+    for (var group : JSON.readTree(page).get("groups")) {
+      if (group.get("bondCount").asInt() > 1) {
+        return group.get("groupKey").asString();
+      }
+    }
+    throw new AssertionError("No group of several bonds in " + page);
+  }
+}

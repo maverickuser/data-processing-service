@@ -46,6 +46,9 @@ mock_provider "aws" {
       }]
     }
   }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:ap-south-1:123456789012:data-processing-service-alarms" }
+  }
   mock_resource "aws_cloudwatch_event_rule" {
     defaults = { arn = "arn:aws:events:ap-south-1:123456789012:rule/mock" }
   }
@@ -67,6 +70,29 @@ override_resource {
   target          = aws_iam_role.function["outbox-sweeper"]
   override_during = plan
   values          = { arn = "arn:aws:iam::123456789012:role/data-processing-service-outbox-sweeper" }
+}
+
+# Distinct values for the read function's alias, the submission integration and the warm-up rule, so
+# the screener assertions can tell them from the other functions', integrations and rules.
+override_resource {
+  target          = aws_lambda_alias.live["read-api"]
+  override_during = plan
+  values = {
+    arn        = "arn:aws:lambda:ap-south-1:123456789012:function:data-processing-service-read-api:live"
+    invoke_arn = "arn:aws:apigateway:ap-south-1:lambda:path/2015-03-31/functions/arn:aws:lambda:ap-south-1:123456789012:function:data-processing-service-read-api:live/invocations"
+  }
+}
+
+override_resource {
+  target          = aws_apigatewayv2_integration.function["submission-api"]
+  override_during = plan
+  values          = { id = "integ-submission" }
+}
+
+override_resource {
+  target          = aws_cloudwatch_event_rule.screener_warm_up
+  override_during = plan
+  values          = { arn = "arn:aws:events:ap-south-1:123456789012:rule/data-processing-service-screener-warm-up" }
 }
 
 override_module {
@@ -92,6 +118,7 @@ override_data {
       canonical_bucket           = "data-processing-service-canonical"
       canonical_bucket_arn       = "arn:aws:s3:::data-processing-service-canonical"
       screener_origin_secrets    = ["test-generation-1-not-a-secret", "test-generation-2-not-a-secret"]
+      database_identifier        = "data-processing-service"
     }
   }
 }
@@ -116,9 +143,13 @@ run "migration_stage_has_no_live_triggers" {
       length(aws_lambda_permission.api_docs) == 0 &&
       length(aws_lambda_event_source_mapping.worker) == 0 &&
       length(aws_cloudwatch_event_target.schedule) == 0 &&
-      length(aws_lambda_permission.schedule) == 0
+      length(aws_lambda_permission.schedule) == 0 &&
+      length(aws_apigatewayv2_route.screener) == 0 &&
+      length(aws_cloudwatch_event_target.screener_warm_up) == 0 &&
+      length(aws_lambda_permission.screener_warm_up) == 0 &&
+      length(aws_apigatewayv2_stage.default.route_settings) == 0
     )
-    error_message = "No API route, queue consumer, or scheduled target can invoke a runtime function before migration."
+    error_message = "No API route, queue consumer, or scheduled target can invoke a runtime function before migration, even with enable_screener_triggers on."
   }
 }
 
@@ -385,7 +416,7 @@ run "public_reads_and_signed_submission_at_the_custom_domain" {
     condition = (
       one(aws_apigatewayv2_stage.default.default_route_settings).throttling_rate_limit == 20 &&
       one(aws_apigatewayv2_stage.default.default_route_settings).throttling_burst_limit == 40 &&
-      one(aws_apigatewayv2_stage.default.route_settings).route_key == "POST /v1/event-ingestions"
+      one([for s in aws_apigatewayv2_stage.default.route_settings : s if s.route_key == "POST /v1/event-ingestions"]).throttling_rate_limit == 5
     )
     error_message = "The API is throttled."
   }
@@ -457,6 +488,180 @@ run "schedules_and_alarms" {
   assert {
     condition     = length(aws_sns_topic_subscription.email) == 0
     error_message = "No one is subscribed until an alert recipient is given."
+  }
+}
+
+# I-ADM-07c (decision 0011, LLD sections 20.10, 23.2 and 23.6): the screener routes, their
+# throttles, the warm-up and the five alarms, with enable_screener_triggers at its default.
+run "screener_routes_are_public_read_routes_with_their_own_throttle_and_no_cors" {
+  command = plan
+
+  assert {
+    condition = (
+      keys(aws_apigatewayv2_route.screener) == ["GET /v1/screener/bonds", "GET /v1/screener/facets"] &&
+      alltrue([for route in aws_apigatewayv2_route.screener : route.authorization_type == "NONE" && route.target == "integrations/integ1"]) &&
+      aws_apigatewayv2_integration.function["read-api"].integration_uri == "arn:aws:apigateway:ap-south-1:lambda:path/2015-03-31/functions/arn:aws:lambda:ap-south-1:123456789012:function:data-processing-service-read-api:live/invocations"
+    )
+    error_message = "Both screener routes are GET, have no authorizer, and go to the read function's live alias."
+  }
+
+  assert {
+    condition = {
+      for s in aws_apigatewayv2_stage.default.route_settings : s.route_key => [s.throttling_rate_limit, s.throttling_burst_limit]
+      } == {
+      "GET /v1/screener/bonds"    = [10, 20]
+      "GET /v1/screener/facets"   = [10, 20]
+      "POST /v1/event-ingestions" = [5, 10]
+    }
+    error_message = "Each screener route is throttled at 10 per second, burst 20, and the submission route keeps its own limit."
+  }
+
+  assert {
+    condition = (
+      one(aws_apigatewayv2_stage.default.default_route_settings).throttling_rate_limit == 20 &&
+      one(aws_apigatewayv2_stage.default.default_route_settings).throttling_burst_limit == 40
+    )
+    error_message = "The stage, and so every other read route, stays at 20 per second, burst 40."
+  }
+
+  assert {
+    condition     = length(aws_apigatewayv2_api.http.cors_configuration) == 0
+    error_message = "The API has no CORS configuration: browsers reach the screener same-origin through CloudFront."
+  }
+
+  assert {
+    condition     = aws_lambda_permission.api["read-api"].source_arn == "arn:aws:execute-api:ap-south-1:123456789012:abc123/*/GET/v1/*"
+    error_message = "The read function's existing API permission covers the screener routes; no wider one is added."
+  }
+}
+
+run "screener_warm_up_invokes_the_live_read_alias_every_five_minutes_without_retries" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.screener_warm_up.schedule_expression == "rate(5 minutes)" &&
+      aws_cloudwatch_event_target.screener_warm_up[0].rule == "data-processing-service-screener-warm-up" &&
+      aws_cloudwatch_event_target.screener_warm_up[0].arn == "arn:aws:lambda:ap-south-1:123456789012:function:data-processing-service-read-api:live" &&
+      jsondecode(aws_cloudwatch_event_target.screener_warm_up[0].input) == { screenerWarmUp = true }
+    )
+    error_message = "Every 5 minutes the rule sends exactly {\"screenerWarmUp\": true} to the read function's live alias."
+  }
+
+  assert {
+    condition = (
+      one(aws_cloudwatch_event_target.screener_warm_up[0].retry_policy).maximum_retry_attempts == 0 &&
+      one(aws_cloudwatch_event_target.screener_warm_up[0].retry_policy).maximum_event_age_in_seconds == 300 &&
+      aws_lambda_function_event_invoke_config.screener_warm_up.function_name == "data-processing-service-read-api" &&
+      aws_lambda_function_event_invoke_config.screener_warm_up.qualifier == "live" &&
+      aws_lambda_function_event_invoke_config.screener_warm_up.maximum_retry_attempts == 0 &&
+      aws_lambda_function_event_invoke_config.screener_warm_up.maximum_event_age_in_seconds == 300
+    )
+    error_message = "Neither EventBridge nor Lambda retries a warm-up, and an event older than 300 seconds is dropped."
+  }
+
+  assert {
+    condition = (
+      length(aws_lambda_permission.screener_warm_up) == 1 &&
+      aws_lambda_permission.screener_warm_up[0].principal == "events.amazonaws.com" &&
+      aws_lambda_permission.screener_warm_up[0].action == "lambda:InvokeFunction" &&
+      aws_lambda_permission.screener_warm_up[0].function_name == "data-processing-service-read-api" &&
+      aws_lambda_permission.screener_warm_up[0].qualifier == "live" &&
+      aws_lambda_permission.screener_warm_up[0].source_arn == "arn:aws:events:ap-south-1:123456789012:rule/data-processing-service-screener-warm-up"
+    )
+    error_message = "Only the warm-up rule may invoke the read function's live alias through EventBridge."
+  }
+}
+
+run "screener_triggers_wait_for_enable_screener_triggers" {
+  command = plan
+  variables {
+    enable_screener_triggers = false
+  }
+
+  assert {
+    condition = (
+      length(aws_apigatewayv2_route.screener) == 0 &&
+      length(aws_cloudwatch_event_target.screener_warm_up) == 0 &&
+      length(aws_lambda_permission.screener_warm_up) == 0 &&
+      [for s in aws_apigatewayv2_stage.default.route_settings : s.route_key] == ["POST /v1/event-ingestions"]
+    )
+    error_message = "Before promotion neither screener route, nor its throttle, nor the warm-up target or permission exists."
+  }
+
+  assert {
+    condition = (
+      length(aws_apigatewayv2_route.read) == 11 &&
+      length(aws_apigatewayv2_route.submission) == 1 &&
+      length(aws_lambda_event_source_mapping.worker) == 1 &&
+      length(aws_cloudwatch_event_target.schedule) == 2 &&
+      length(aws_lambda_permission.api) == 2
+    )
+    error_message = "The existing triggers stay live while the screener's wait."
+  }
+}
+
+run "five_screener_alarms_follow_the_design" {
+  command = plan
+
+  assert {
+    condition = alltrue([for route in ["bonds", "facets"] : (
+      aws_cloudwatch_metric_alarm.screener_latency[route].alarm_name == "data-processing-service-screener-${route}-latency" &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].namespace == "BondPlatform/DataProcessing" &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].metric_name == "ScreenerLatency" &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].dimensions == tomap({ Route = route, Refreshed = "false" }) &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].extended_statistic == "p95" &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].period == 60 &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].evaluation_periods == 5 &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].datapoints_to_alarm == 3 &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].comparison_operator == "GreaterThanThreshold" &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].threshold == 300 &&
+      aws_cloudwatch_metric_alarm.screener_latency[route].treat_missing_data == "notBreaching"
+    )])
+    error_message = "Each route's latency alarm fires when p95 of copy-served requests is over 300 ms in 3 of 5 minutes."
+  }
+
+  assert {
+    condition = alltrue([for route in ["bonds", "facets"] : (
+      aws_cloudwatch_metric_alarm.screener_5xx[route].alarm_name == "data-processing-service-screener-${route}-5xx" &&
+      aws_cloudwatch_metric_alarm.screener_5xx[route].evaluation_periods == 5 &&
+      aws_cloudwatch_metric_alarm.screener_5xx[route].datapoints_to_alarm == 5 &&
+      aws_cloudwatch_metric_alarm.screener_5xx[route].comparison_operator == "GreaterThanThreshold" &&
+      aws_cloudwatch_metric_alarm.screener_5xx[route].threshold == 1 &&
+      aws_cloudwatch_metric_alarm.screener_5xx[route].treat_missing_data == "notBreaching" &&
+      one([for q in aws_cloudwatch_metric_alarm.screener_5xx[route].metric_query : q.expression if q.return_data]) == "100 * FILL(errors, 0) / requests" &&
+      alltrue([for q in aws_cloudwatch_metric_alarm.screener_5xx[route].metric_query : q.id == "share" || (
+        one(q.metric).namespace == "BondPlatform/DataProcessing" && one(q.metric).metric_name == "ScreenerRequest" &&
+        one(q.metric).stat == "Sum" && one(q.metric).period == 60 && !q.return_data &&
+        one(q.metric).dimensions == (q.id == "errors" ? tomap({ Route = route, Outcome = "SERVER_ERROR" }) : tomap({ Route = route }))
+      )]) &&
+      toset([for q in aws_cloudwatch_metric_alarm.screener_5xx[route].metric_query : q.id]) == toset(["errors", "requests", "share"])
+    )])
+    error_message = "Each route's 5xx alarm fires when server errors are over 1% of its requests for 5 consecutive minutes."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.database_cpu_credits.alarm_name == "data-processing-service-database-cpu-credits" &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.namespace == "AWS/RDS" &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.metric_name == "CPUCreditBalance" &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.dimensions == tomap({ DBInstanceIdentifier = "data-processing-service" }) &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.period == 300 &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.evaluation_periods == 3 &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.datapoints_to_alarm == 3 &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.comparison_operator == "LessThanThreshold" &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.threshold == 50 &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.statistic == "Minimum" &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.treat_missing_data == "notBreaching"
+    )
+    error_message = "The credit alarm fires when the database's minimum CPU credit balance is below 50 for 3 five-minute periods; missing data is not breaching."
+  }
+
+  assert {
+    condition = alltrue([for alarm in concat(values(aws_cloudwatch_metric_alarm.screener_latency), values(aws_cloudwatch_metric_alarm.screener_5xx), [aws_cloudwatch_metric_alarm.database_cpu_credits]) :
+      alarm.alarm_actions == toset([aws_sns_topic.alarms.arn]) && alarm.ok_actions == toset([aws_sns_topic.alarms.arn]) && strcontains(alarm.alarm_description, "Runbook: LLD section 20.10")
+    ])
+    error_message = "The five alarms notify the existing topic and point at their runbook."
   }
 }
 

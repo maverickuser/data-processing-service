@@ -252,5 +252,92 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
 
+FAKE_PROBE_AWS = """#!/usr/bin/env bash
+# head-object on the application state: absent when NO_STATE is set
+if [ -n "$NO_STATE" ]; then echo 'An error occurred (404) when calling the HeadObject operation' >&2; exit 254; fi
+echo '{}'
+"""
+FAKE_TERRAFORM = """#!/usr/bin/env bash
+case "$*" in
+  *"state list"*) cat "$STATE_LIST" ;;
+  *" apply "*) echo "live=$TF_VAR_enable_live_triggers screener=$TF_VAR_enable_screener_triggers" >> "$APPLIES" ;;
+  *"output -json"*) echo '{}' ;;
+esac
+"""
+
+
+def deploy_step(name):
+    """Returns the env lines and the run script of one step of deploy.yml, as written."""
+    lines = (ROOT.parent / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8").splitlines()
+    start = lines.index(f"      - name: {name}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("      - ")), len(lines))
+    step = lines[start + 1:end]
+    if "        run: |" not in step:
+        return step, ""
+    body = step[step.index("        run: |") + 1:]
+    return step, "\n".join(line[10:] for line in body) + "\n"
+
+
+class DeployTriggerProbeTest(unittest.TestCase):
+    """LLD section 23.6: the first apply keeps the screener's triggers only when they already exist."""
+
+    FIRST_APPLY = "Apply application without exposing an unmigrated first release"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = Path(self.directory.name)
+        for name, text in (("aws", FAKE_PROBE_AWS), ("terraform", FAKE_TERRAFORM)):
+            (root / name).write_text(text, encoding="utf-8")
+            (root / name).chmod(0o755)
+        self.state = root / "state.txt"
+        self.applies = root / "applies.txt"
+        self.environment = os.environ.copy()
+        self.environment.update(
+            PATH=f"{root}:{os.environ['PATH']}",
+            RUNNER_TEMP=str(root),
+            STATE_BUCKET="state-bucket",
+            AWS_REGION="ap-south-1",
+            STATE_LIST=str(self.state),
+            APPLIES=str(self.applies),
+        )
+        self.environment.pop("NO_STATE", None)
+        self.environment.pop("TF_VAR_enable_screener_triggers", None)
+
+    def first_apply(self, state):
+        if state is None:
+            self.environment["NO_STATE"] = "1"
+        else:
+            self.state.write_text("".join(line + "\n" for line in state), encoding="utf-8")
+        _, script = deploy_step(self.FIRST_APPLY)
+        result = subprocess.run(
+            ["bash", "-c", script], env=self.environment, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.applies.read_text(encoding="utf-8").strip()
+
+    def test_first_release_starts_without_any_trigger(self):
+        self.assertEqual(self.first_apply(None), "live=false screener=false")
+
+    def test_the_release_that_adds_the_screener_keeps_live_triggers_and_waits_for_its_own(self):
+        state = ['aws_apigatewayv2_route.read["GET /v1/securities"]', "aws_lambda_event_source_mapping.worker[0]"]
+        self.assertEqual(self.first_apply(state), "live=true screener=false")
+
+    def test_a_later_release_keeps_the_screener_routes(self):
+        state = [
+            'aws_apigatewayv2_route.read["GET /v1/securities"]',
+            'aws_apigatewayv2_route.screener["GET /v1/screener/bonds"]',
+        ]
+        self.assertEqual(self.first_apply(state), "live=true screener=true")
+
+    def test_a_state_without_routes_keeps_every_trigger_off(self):
+        self.assertEqual(self.first_apply(["aws_cloudwatch_event_rule.screener_warm_up"]), "live=false screener=false")
+
+    def test_the_final_apply_turns_every_trigger_on(self):
+        step, _ = deploy_step("Activate API, queue, and schedules")
+        self.assertIn("          TF_VAR_enable_live_triggers: 'true'", step)
+        self.assertIn("          TF_VAR_enable_screener_triggers: 'true'", step)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,11 @@ locals {
   ])
   submission_route = "POST /v1/event-ingestions"
   api_functions    = toset(["read-api", "submission-api"])
+  # The bond screener (LLD sections 20.10 and 23.2): public routes on the read function, reached by
+  # browsers through the webapp's CloudFront distribution, so no CORS configuration. Created only
+  # once the read alias runs ReadApiHandler (enable_screener_triggers, LLD section 23.6).
+  screener_routes   = toset(["GET /v1/screener/bonds", "GET /v1/screener/facets"])
+  screener_triggers = var.enable_live_triggers && var.enable_screener_triggers
 }
 
 resource "aws_apigatewayv2_api" "http" {
@@ -38,6 +43,14 @@ resource "aws_apigatewayv2_integration" "function" {
 
 resource "aws_apigatewayv2_route" "read" {
   for_each           = var.enable_live_triggers ? local.read_routes : toset([])
+  api_id             = aws_apigatewayv2_api.http.id
+  route_key          = each.key
+  authorization_type = "NONE"
+  target             = "integrations/${aws_apigatewayv2_integration.function["read-api"].id}"
+}
+
+resource "aws_apigatewayv2_route" "screener" {
+  for_each           = local.screener_triggers ? local.screener_routes : toset([])
   api_id             = aws_apigatewayv2_api.http.id
   route_key          = each.key
   authorization_type = "NONE"
@@ -76,6 +89,16 @@ resource "aws_apigatewayv2_stage" "default" {
     }
   }
 
+  # Each screener route has its own limit below the stage's (LLD section 20.10).
+  dynamic "route_settings" {
+    for_each = local.screener_triggers ? local.screener_routes : toset([])
+    content {
+      route_key              = route_settings.value
+      throttling_rate_limit  = var.screener_throttle.rate_limit
+      throttling_burst_limit = var.screener_throttle.burst_limit
+    }
+  }
+
   # No query string, headers, or body: only the route, status, and timing.
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api_access.arn
@@ -92,7 +115,7 @@ resource "aws_apigatewayv2_stage" "default" {
     })
   }
 
-  depends_on = [aws_apigatewayv2_route.read, aws_apigatewayv2_route.submission]
+  depends_on = [aws_apigatewayv2_route.read, aws_apigatewayv2_route.screener, aws_apigatewayv2_route.submission]
 }
 
 locals {

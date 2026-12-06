@@ -2,6 +2,8 @@ package com.bondplatform.dataprocessing.review.adapter.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** Proves the checker used by I-READ-06 accepts the documented shapes and rejects others. */
@@ -71,5 +73,38 @@ class ReadOpenApiTest {
     assertThat(ReadOpenApi.documentedResponses())
         .contains("/v1/securities 400", "/v1/processing-jobs/{jobId} 404")
         .doesNotContain("/v1/securities 404", "/v1/daily-market-summaries 400");
+  }
+
+  @Test
+  void screenerHeadersAreHeldToTheirDocumentedValues() {
+    String bonds = "/v1/screener/bonds";
+
+    assertThat(
+            ReadOpenApi.headerViolations(
+                bonds, 200, Map.of("Cache-Control", List.of("public, max-age=60"))))
+        .isEmpty();
+    assertThat(
+            ReadOpenApi.headerViolations(
+                bonds,
+                503,
+                Map.of("Cache-Control", List.of("no-store"), "Retry-After", List.of("5"))))
+        .isEmpty();
+    assertThat(
+            ReadOpenApi.headerViolations(bonds, 200, Map.of("Cache-Control", List.of("no-store"))))
+        .isNotEmpty();
+    assertThat(ReadOpenApi.headerViolations(bonds, 403, Map.of())).hasSize(1);
+    assertThat(
+            ReadOpenApi.headerViolations(
+                bonds,
+                503,
+                Map.of("Cache-Control", List.of("no-store"), "Retry-After", List.of("soon"))))
+        .isNotEmpty();
+    assertThat(
+            ReadOpenApi.headerViolations(
+                bonds, 400, Map.of("Cache-Control", List.of("no-store", "no-store"))))
+        .hasSize(1);
+    assertThat(ReadOpenApi.documentedHeaders(bonds, 503))
+        .containsExactlyInAnyOrder("Cache-Control", "Retry-After");
+    assertThat(ReadOpenApi.documentedHeaders(PATH, 200)).isEmpty();
   }
 }

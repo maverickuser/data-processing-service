@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Smoke cases S-01 and S-02 (testing strategy): the deployed API answers and reaches PostgreSQL.
-# Requests are unsigned and need no AWS credentials. Nothing is created or asserted about data.
+# Smoke cases S-01, S-02, S-06 and S-07 (testing strategy): the deployed API answers and reaches
+# PostgreSQL, and the screener routes exist behind their origin check. Requests are unsigned, carry
+# no origin secret, and need no AWS credentials. Nothing is created or asserted about data.
 set -euo pipefail
 
 base_url="${1:?Pass the deployed base URL, such as https://processing.kagent.app}"
@@ -8,15 +9,16 @@ base_url="${base_url%/}"
 attempts="${SMOKE_ATTEMPTS:-5}"
 delay="${SMOKE_RETRY_DELAY_SECONDS:-10}"
 body_file="$(mktemp)"
-trap 'rm -f "$body_file"' EXIT
+header_file="$(mktemp)"
+trap 'rm -f "$body_file" "$header_file"' EXIT
 
-# Prints "<status> <content type>" and leaves the body in $body_file. A connection failure or a 5xx
+# Prints "<status> <content type>" and leaves the body in $body_file and the headers in $header_file. A connection failure or a 5xx
 # is retried: right after a release, a cold function's first database connection can be slow.
 request() {
   local attempt result=""
   for attempt in $(seq 1 "$attempts"); do
     if result="$(curl --silent --show-error --max-time 30 --output "$body_file" \
-      --write-out '%{http_code} %{content_type}' "$@")" && [ "${result%% *}" -lt 500 ]; then
+      --dump-header "$header_file" --write-out '%{http_code} %{content_type}' "$@")" && [ "${result%% *}" -lt 500 ]; then
       echo "$result"
       return 0
     fi
@@ -45,6 +47,38 @@ if [ "${result%% *}" = 403 ]; then
   echo "S-02 passed: unsigned submission was rejected with 403."
 else
   echo "::error::S-02 failed: unsigned POST /v1/event-ingestions answered '$result'"
+  failures=$((failures + 1))
+fi
+
+# Prints the response's Cache-Control values, one per line, lowercased.
+cache_control() {
+  tr -d '\r' < "$header_file" | sed -n 's/^[Cc][Aa][Cc][Hh][Ee]-[Cc][Oo][Nn][Tt][Rr][Oo][Ll]: *//p' |
+    tr '[:upper:]' '[:lower:]'
+}
+
+# A 403 problem with the origin check's code, kept by no cache.
+refused_by_origin_check() {
+  local result="$1"
+  [ "${result%% *}" = 403 ] && [[ "${result#* }" == application/problem+json* ]] &&
+    jq -e '.status == 403 and .code == "FORBIDDEN"' "$body_file" >/dev/null 2>&1 &&
+    [ "$(cache_control)" = no-store ]
+}
+
+result="$(request "$base_url/v1/screener/facets")"
+if refused_by_origin_check "$result"; then
+  echo "S-06 passed: the screener route exists and refused a request without the origin header with a no-store 403."
+else
+  echo "::error::S-06 failed: GET /v1/screener/facets without the origin header answered '$result'"
+  failures=$((failures + 1))
+fi
+
+# An invalid parameter with a wrong origin value: the origin check must answer before validation.
+result="$(request --header 'X-Screener-Origin-Secret: smoke-wrong-origin-value' \
+  "$base_url/v1/screener/bonds?ratingGrade=NONE")"
+if refused_by_origin_check "$result"; then
+  echo "S-07 passed: a wrong origin header was refused with 403 before the invalid parameter."
+else
+  echo "::error::S-07 failed: GET /v1/screener/bonds?ratingGrade=NONE with a wrong origin header answered '$result'"
   failures=$((failures + 1))
 fi
 

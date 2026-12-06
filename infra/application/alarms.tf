@@ -1,4 +1,4 @@
-# Alarms from LLD sections 23.6 and 23.8, all notifying one topic.
+# Alarms from LLD sections 20.10, 23.6 and 23.8, all notifying one topic.
 
 resource "aws_sns_topic" "alarms" {
   name = "${local.name}-alarms"
@@ -106,6 +106,96 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   evaluation_periods  = 1
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  ok_actions          = [aws_sns_topic.alarms.arn]
+}
+
+# The screener's five alarms (LLD section 20.10, which holds their runbook). They notify the same
+# topic, which has no subscriber while alert_email is unset: an accepted risk for the pilot.
+locals {
+  screener_route_names = toset(["bonds", "facets"])
+}
+
+# Requests that loaded the copy (Refreshed=true) are left out: the latency target covers requests
+# served from the copy.
+resource "aws_cloudwatch_metric_alarm" "screener_latency" {
+  for_each            = local.screener_route_names
+  alarm_name          = "${local.name}-screener-${each.key}-latency"
+  alarm_description   = "Screener ${each.key} requests served from the copy took over 300 ms at p95. Runbook: LLD section 20.10, Alarms."
+  namespace           = local.metric_namespace
+  metric_name         = "ScreenerLatency"
+  dimensions          = { Route = each.key, Refreshed = "false" }
+  extended_statistic  = "p95"
+  period              = 60
+  evaluation_periods  = 5
+  datapoints_to_alarm = 3
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 300
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  ok_actions          = [aws_sns_topic.alarms.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "screener_5xx" {
+  for_each            = local.screener_route_names
+  alarm_name          = "${local.name}-screener-${each.key}-5xx"
+  alarm_description   = "Over 1% of screener ${each.key} requests were server errors. Runbook: LLD section 20.10, Alarms."
+  evaluation_periods  = 5
+  datapoints_to_alarm = 5
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  ok_actions          = [aws_sns_topic.alarms.arn]
+
+  # PutMetricAlarm takes the one query that returns data as the alarm's value; the others must say
+  # false, since an unset ReturnData means true.
+  metric_query {
+    id          = "share"
+    expression  = "100 * FILL(errors, 0) / requests"
+    label       = "Server error percentage"
+    return_data = true
+  }
+
+  metric_query {
+    id          = "errors"
+    return_data = false
+    metric {
+      namespace   = local.metric_namespace
+      metric_name = "ScreenerRequest"
+      dimensions  = { Route = each.key, Outcome = "SERVER_ERROR" }
+      stat        = "Sum"
+      period      = 60
+    }
+  }
+
+  metric_query {
+    id          = "requests"
+    return_data = false
+    metric {
+      namespace   = local.metric_namespace
+      metric_name = "ScreenerRequest"
+      dimensions  = { Route = each.key }
+      stat        = "Sum"
+      period      = 60
+    }
+  }
+}
+
+# Whether the instance runs in standard or unlimited credit mode is not recorded (LLD section 20.10).
+resource "aws_cloudwatch_metric_alarm" "database_cpu_credits" {
+  alarm_name          = "${local.name}-database-cpu-credits"
+  alarm_description   = "The database's CPU credit balance stayed below 50 for 15 minutes. Runbook: LLD section 20.10, Alarms."
+  namespace           = "AWS/RDS"
+  metric_name         = "CPUCreditBalance"
+  dimensions          = { DBInstanceIdentifier = local.persistent.database_identifier }
+  statistic           = "Minimum"
+  period              = 300
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  comparison_operator = "LessThanThreshold"
+  threshold           = 50
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.alarms.arn]
   ok_actions          = [aws_sns_topic.alarms.arn]

@@ -23,6 +23,7 @@ if os.environ.get("UNREACHABLE"):
 count_file = Path(os.environ["CURL_COUNT"])
 count = int(count_file.read_text()) + 1 if count_file.exists() else 1
 count_file.write_text(str(count))
+headers = ["HTTP/2 200"]
 if url.endswith("/v1/securities/INE000000Z06"):
     if count <= int(os.environ.get("READ_ERRORS_FIRST", "0")):
         status, content_type, body = "503", "application/problem+json", '{"status":503}'
@@ -32,9 +33,19 @@ if url.endswith("/v1/securities/INE000000Z06"):
         body = os.environ.get("READ_BODY", '{"status":404,"code":"NOT_FOUND"}')
 elif url.endswith("/v1/event-ingestions") and "POST" in args:
     status, content_type, body = os.environ.get("SUBMIT_STATUS", "403"), "application/json", "{}"
+elif url.endswith("/v1/screener/facets") or url.endswith("/v1/screener/bonds?ratingGrade=NONE"):
+    route = "FACETS" if url.endswith("facets") else "BONDS"
+    has_header = any(a.startswith("X-Screener-Origin-Secret:") for a in args)
+    if has_header != (route == "BONDS"):
+        raise SystemExit("Wrong origin header use: " + " ".join(args))
+    status = os.environ.get(route + "_STATUS", "403")
+    content_type = os.environ.get(route + "_TYPE", "application/problem+json")
+    body = os.environ.get(route + "_BODY", '{"status":403,"code":"FORBIDDEN"}')
+    headers.append("cache-control: " + os.environ.get(route + "_CACHE", "no-store"))
 else:
     raise SystemExit("Unexpected request: " + " ".join(args))
 Path(args[args.index("--output") + 1]).write_text(body, encoding="utf-8")
+Path(args[args.index("--dump-header") + 1]).write_text("\\r\\n".join(headers) + "\\r\\n", encoding="utf-8")
 sys.stdout.write(f"{status} {content_type}")
 """
 
@@ -66,11 +77,11 @@ class SmokeScriptTest(unittest.TestCase):
             check=False,
         )
 
-    def test_both_cases_pass_against_a_healthy_service(self):
+    def test_every_case_passes_against_a_healthy_service(self):
         result = self.run_smoke()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("S-01 passed", result.stdout)
-        self.assertIn("S-02 passed", result.stdout)
+        for case in ("S-01", "S-02", "S-06", "S-07"):
+            self.assertIn(case + " passed", result.stdout)
         calls = self.calls.read_text(encoding="utf-8")
         self.assertIn("https://processing.example/v1/securities/INE000000Z06", calls)
         self.assertNotIn("Authorization", calls)
@@ -102,11 +113,34 @@ class SmokeScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.calls.read_text(encoding="utf-8").count("INE000000Z06"), 3)
 
-    def test_an_unreachable_service_fails_both_cases_after_retries(self):
+    def test_an_unreachable_service_fails_every_case_after_retries(self):
         self.environment["UNREACHABLE"] = "1"
         result = self.run_smoke()
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(self.calls.read_text(encoding="utf-8").count("\n"), 6)
+        self.assertEqual(result.returncode, 4)
+        self.assertEqual(self.calls.read_text(encoding="utf-8").count("\n"), 12)
+
+    def test_screener_answers_other_than_the_origin_checks_fail_s06_and_s07(self):
+        for route, case in (("FACETS", "S-06"), ("BONDS", "S-07")):
+            for name, value in (
+                ("STATUS", "404"),
+                ("STATUS", "400"),
+                ("STATUS", "200"),
+                ("BODY", '{"status":403,"code":"OTHER"}'),
+                ("CACHE", "public, max-age=60"),
+                ("TYPE", "application/json"),
+            ):
+                with self.subTest(route=route, **{name: value}):
+                    self.environment[route + "_" + name] = value
+                    result = self.run_smoke()
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(case + " failed", result.stdout)
+                    self.environment.pop(route + "_" + name)
+
+    def test_no_screener_request_carries_a_real_origin_value(self):
+        self.run_smoke()
+        calls = self.calls.read_text(encoding="utf-8")
+        self.assertIn("X-Screener-Origin-Secret: smoke-wrong-origin-value", calls)
+        self.assertEqual(calls.count("X-Screener-Origin-Secret"), 1)
 
 
 if __name__ == "__main__":

@@ -118,7 +118,7 @@ Infinite scroll repeats the bonds call with `nextToken`; expanding an issuer gro
 | Origin secret: SSM parameter `/data-processing-service/screener-origin-secret` | DPS `infra/persistent` | Webapp Terraform; CloudFront header `X-Screener-Origin-Secret` | Generations `["1"]`, then `["1","2"]` during rotation | Two accepted values during rotation |
 | Copy of the read OpenAPI 1.1.0 | DPS `main` | Webapp types and fixtures | Byte-for-byte with provenance | Re-synced after any change |
 
-Contract summary (full schemas: [LLD 20.7–20.8](structured-file-processing-lld.md#207-screener-bond-list), [OpenAPI proposal](screener-read-openapi-proposal.yaml)):
+Contract summary (full schemas: [LLD 20.7–20.8](structured-file-processing-lld.md#207-screener-bond-list), [read OpenAPI 1.1.0](data-processing-service-read-openapi.yaml)):
 
 - **Filters** (both endpoints):
   - free text: `q` (≤ 64);

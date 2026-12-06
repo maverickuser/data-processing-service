@@ -175,10 +175,16 @@ jobs:
           set -euo pipefail
           terraform -chdir=infra/application init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET" -backend-config="key=application/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="use_lockfile=true"
           triggers=false
+          # The screener's routes and warm-up wait for the alias to run ReadApiHandler (LLD section
+          # 23.6): kept only when its routes already exist, otherwise created by the final apply.
+          screener_triggers=false
           if probe="$(aws s3api head-object --bucket "$STATE_BUCKET" --key application/terraform.tfstate 2>&1)"; then
             terraform -chdir=infra/application state list > "$RUNNER_TEMP/application-state.txt"
             if grep -Eq '^aws_apigatewayv2_route.read\[|^aws_apigatewayv2_route.submission(\[0\])?$|^aws_lambda_event_source_mapping.worker(\[0\])?$|^aws_cloudwatch_event_target.schedule\[' "$RUNNER_TEMP/application-state.txt"; then
               triggers=true
+            fi
+            if grep -Eq '^aws_apigatewayv2_route.screener\[' "$RUNNER_TEMP/application-state.txt"; then
+              screener_triggers=true
             fi
           elif grep -q '(404)' <<<"$probe"; then
             echo 'No application state; first release starts without traffic triggers.'
@@ -187,7 +193,8 @@ jobs:
             exit 1
           fi
           export TF_VAR_enable_live_triggers="$triggers"
-          echo "Existing live triggers: $triggers"
+          export TF_VAR_enable_screener_triggers="$screener_triggers"
+          echo "Existing live triggers: $triggers; existing screener triggers: $screener_triggers"
           terraform -chdir=infra/application apply -input=false -auto-approve -lock-timeout=10m
           terraform -chdir=infra/application output -json > "$RUNNER_TEMP/application-outputs.json"
       - name: Migrate the database and promote live aliases
@@ -200,4 +207,5 @@ jobs:
           TF_VAR_package_bucket: ${{ steps.package.outputs.package_bucket }}
           TF_VAR_package_sha256: ${{ steps.package.outputs.package_sha256 }}
           TF_VAR_enable_live_triggers: 'true'
+          TF_VAR_enable_screener_triggers: 'true'
         run: terraform -chdir=infra/application apply -input=false -auto-approve -lock-timeout=10m
