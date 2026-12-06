@@ -78,7 +78,7 @@ A documented command must never be a placeholder that returns success. All need 
 | `make test-integration` | Integration tests only (`*IT`), except those tagged `load`. Database tests use Testcontainers PostgreSQL 16 and are skipped on a machine without Docker; CI requires Docker |
 | `make test-load` | Load tests only (`*IT` tagged `load`, such as I-SCR-15a): the design's worst-case volume in their own resource-limited PostgreSQL 16 container, never production; each prints its measurements and the machine's size. Fails when no `ScreenerCopyRefreshLoadIT` test ran. Needs Docker; `load.yml` runs it on PRs that touch the screener or a migration, outside `ci passed` |
 | `make build` | Compile, run all tests, and package the Lambda artifact `target/data-processing-service-lambda.zip` |
-| `make check-contracts` | Validate the four YAML contracts and both OpenAPI documents (YAML and JSON equivalent; every schema keyword known to JSON Schema 2020-12 or OpenAPI 3.1, none null) |
+| `make check-contracts` | Validate the four YAML contracts and both OpenAPI documents: YAML and JSON equivalent; every schema keyword known to JSON Schema 2020-12 or OpenAPI 3.1; no null value except a schema's literal values (`const`, `default`, `example`, and the items of the lists `enum` and `examples`), example payloads (`example`, an Example Object's `value`) and `x-` extensions |
 | `make check-docs` | Check documentation against the checkout: relative links, paths and the repository map in this file, `make` targets named in any document, and the decision-record index |
 | `make check-infra` | Terraform `fmt`, `validate`, and mocked `terraform test` in every `infra/` directory; needs Terraform 1.16.4 (`TERRAFORM=/path/to/terraform`) but no AWS credentials |
 

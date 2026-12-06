@@ -123,8 +123,10 @@
       "repo": "bond-screener-web",
       "order": [
         "W6",
-        "W7",
+        "W7a",
+        "W7b",
         "W8",
+        "W9a",
         "W9",
         "W10a",
         "W10b"
@@ -152,6 +154,8 @@
       "repo": "bond-screener-web",
       "order": [
         "W16",
+        "W16b",
+        "W16c",
         "W17",
         "W18"
       ]
@@ -177,7 +181,7 @@
       "estimated_prod_lines": 0,
       "design_refs": [
         "docs/specs/bond-screener-webapp-hld.md",
-        "docs/specs/structured-file-processing-lld.md \u00a720.6-20.11, \u00a722.1, \u00a723",
+        "docs/specs/structured-file-processing-lld.md §20.6-20.11, §22.1, §23",
         "docs/decisions/0011-live-screener-read-api.md",
         "docs/specs/screener-read-openapi-proposal.yaml",
         "docs/engineering/testing-strategy.md"
@@ -187,10 +191,11 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/95",
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys."
+      "reviewed_sha": "711a735c57c6bb5a98274bb7760cf9d9e4ff4795",
+      "merge_effect": "Merged with [skip ci]: nothing deploys.",
+      "merge_commit": "0bab506e1feadb4c80e2db8053a4a737aa9c2acd"
     },
     {
       "id": "D3",
@@ -204,8 +209,8 @@
       ],
       "estimated_prod_lines": 170,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a722.1 (How V12 to V14 are applied)",
-        "docs/specs/structured-file-processing-lld.md \u00a723.6",
+        "docs/specs/structured-file-processing-lld.md §22.1 (How V12 to V14 are applied)",
+        "docs/specs/structured-file-processing-lld.md §23.6",
         "docs/decisions/0011-live-screener-read-api.md (Indexes)"
       ],
       "acceptance": [
@@ -228,10 +233,11 @@
         "runbook",
         "config"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: three concurrent index builds before the aliases move."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/100",
+      "reviewed_sha": "68e94fdda6b87bdfcd74865f6d76866e569449b8",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: three concurrent index builds before the aliases move.",
+      "merge_commit": "8be846d5a53b18ffb6dc48a7cd3ec0422a022ed4"
     },
     {
       "id": "D4",
@@ -245,8 +251,8 @@
       ],
       "estimated_prod_lines": 60,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Origin secret, Rotation runbook)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11 (Configuration)",
+        "docs/specs/structured-file-processing-lld.md §20.10 (Origin secret, Rotation runbook)",
+        "docs/specs/structured-file-processing-lld.md §20.11 (Configuration)",
         "docs/plans/implementation-context-spec.md (deploy role permissions)"
       ],
       "acceptance": [
@@ -263,12 +269,13 @@
         "config",
         "runbook"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/96",
+      "reviewed_sha": "a42d7589cc0c0f9df3743455fcdf26b0018129f6",
       "user_action": "Merge is safe; main can't be deployed until the deploy role has the SSM permissions. Before the bundled deploy the user grants the role (AWS_ROLE_TO_ASSUME) ssm:PutParameter, ssm:GetParameter, ssm:GetParameters, ssm:DeleteParameter, ssm:AddTagsToResource, ssm:ListTagsForResource and ssm:RemoveTagsFromResource on arn:aws:ssm:ap-south-1:<account id>:parameter/data-processing-service/screener-origin-secret, plus ssm:DescribeParameters on Resource \"*\" (it cannot be scoped to a parameter). Same text in implementation-context-spec.md.",
       "notes": "Carries SCREENER_ORIGIN_SECRETS (moved from the routes PR) because D13a's startup check refuses to start the read function without it while read routes are on.",
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the persistent apply creates the passwords and the parameter; the application apply adds an environment variable."
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the persistent apply creates the passwords and the parameter; the application apply adds an environment variable.",
+      "merge_commit": "ea84bca06d5ed7ab713d1edecb0a1d263372bece"
     },
     {
       "id": "D5",
@@ -282,8 +289,8 @@
       ],
       "estimated_prod_lines": 180,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Notch and grade, Agency group)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.6 (Notch and grade, Agency group)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "Notch.read: uppercase; WITHDRAWN or SUSPENDED have no notch; (..) and [..] removed; first whole token among AAA..D, longer alternatives first; A1+ has none",
@@ -295,10 +302,11 @@
         "U-SCR-12"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/97",
+      "reviewed_sha": "992ec8445970f54291a8afd55dae1d2d2be2009d",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "merge_commit": "d0bc6b2d6197e651a9cfee60976d5a334cea81b4"
     },
     {
       "id": "D6",
@@ -312,8 +320,8 @@
       ],
       "estimated_prod_lines": 300,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Latest trade, Price convention, Traded volume, Agency ratings, Lead rating, Rated by, Default on record)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Item fields)"
+        "docs/specs/structured-file-processing-lld.md §20.6 (Latest trade, Price convention, Traded volume, Agency ratings, Lead rating, Rated by, Default on record)",
+        "docs/specs/structured-file-processing-lld.md §20.7 (Item fields)"
       ],
       "acceptance": [
         "AC-5: lead rating by agency preference CRISIL > ICRA > CARE > INDIA_RATINGS > OTHER; unnotched ratings skipped; within a group the latest rating_date (dated beats undated), then first_recorded_at, then agency name in C collation, missing last",
@@ -326,14 +334,15 @@
         "U-SCR-13"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/98",
+      "reviewed_sha": "9a8dcf8d66eec40f9237d6f63dcbdd29ada2aaca",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "merge_commit": "4d7573782d6ca935db34ae389054f01fcd42ddd9"
     },
     {
       "id": "D7",
-      "title": "Derivations: interest frequency, structure, income per \u20b91 lakh face value, issuer type, backing, repayment priority",
+      "title": "Derivations: interest frequency, structure, income per ₹1 lakh face value, issuer type, backing, repayment priority",
       "repo": "data-processing-service",
       "type": "code",
       "stack": "SD4",
@@ -343,7 +352,7 @@
       ],
       "estimated_prod_lines": 260,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Interest frequency, Structure, Coupon and income, Issuer type, Backing, Repayment priority)"
+        "docs/specs/structured-file-processing-lld.md §20.6 (Interest frequency, Structure, Coupon and income, Issuer type, Backing, Repayment priority)"
       ],
       "acceptance": [
         "AC-5: interest frequency AT_MATURITY (exactly one distinct date, equal to redemption), else up to 5 dates from the latest on or before as-of (matured: last 5), fewer than 2 -> OTHER, more than half of the gaps in one class of 25-35/85-97/175-190/355-375 days",
@@ -355,10 +364,15 @@
         "U-SCR-14"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": 101,
+      "reviewed_sha": "1badd997ce805f7e25fa62c587e3d1e96fde59d2",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "notes": [
+        " From the D6 review: D7 owns couponRate, redemptionDate, matured (as-of date passed to build) and the source fields for issuer type/backing/priority/cash-flow windows on ScreenerSecurityRow and ScreenerBond; rename the ScreenerRowBuilderTest case \"only the current rating counts, not an earlier D\" (documents the input contract; I-SCR-06 shows \"earlier\"); add the 2024-03-31 minus 1M = 2024-02-29 VolumePeriod case. From the D5 round-3 review: drop +- from the split-N/A trailing lookahead so N/A+ has no notch (amend LLD 20.6 step 4, test CRISIL N/A+), and reword LLD step 2 to \"a closing bracket that does not match the innermost open bracket (or has none) is left in place and clears all open brackets\".",
+        "D6 review round 2: in implementation-status.md, mark the D6 row's test-integration/build as CI (run 46237728039), drop 'stacked on D5', and set the D5 (#97) and D6 (#98) rows to merged with their merge commits."
+      ],
+      "merge_commit": "afda4d9254721a39d5a25ebc8ccb8e839a423fa7"
     },
     {
       "id": "D8",
@@ -373,9 +387,9 @@
       ],
       "estimated_prod_lines": 340,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.9 (The copy, Loading)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Anchor date, As-of date, Universe, Matured)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.9 (The copy, Loading)",
+        "docs/specs/structured-file-processing-lld.md §20.6 (Anchor date, As-of date, Universe, Matured)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "AC-2: universe = a BSE summary in (anchor - 12 months, anchor]; anchor from the (trade_date, exchange_name, isin) index; no BSE summary gives a null anchor and an empty copy",
@@ -396,10 +410,11 @@
         "reliability",
         "security"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": 103,
       "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "notes": "From the D6 review: bind the 14 VolumePeriod.windowStartExclusive(anchor) values (and the 12M universe start) as SQL parameters instead of SQL interval arithmetic; I-SCR-13 uses a month-end and a leap-day anchor. D7 review R6: InterestSchedule fails loud on non-ascending dates; D8 must select DISTINCT due dates and add a test seeding the same due_date in SCHEDULE and INTEREST categories. Merged as de29b62f68cd350aed2b27dae79c2005200cfb66 [skip ci]."
     },
     {
       "id": "D8a",
@@ -413,8 +428,8 @@
       ],
       "estimated_prod_lines": 40,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.9 (Proof, Credit model, Memory)",
-        "docs/specs/bond-screener-webapp-hld.md \u00a76.3"
+        "docs/specs/structured-file-processing-lld.md §20.9 (Proof, Credit model, Memory)",
+        "docs/specs/bond-screener-webapp-hld.md §6.3"
       ],
       "acceptance": [
         "JUnit tag `load`, excluded from make test-integration; new Makefile target test-load with its AGENTS.md command-table row; a separate CI job runs it on PRs touching screener/** or db/migration/**, outside `ci passed`: required (checked by the reviewer) on this PR, informational afterwards",
@@ -429,10 +444,11 @@
       "nfr": [
         "performance"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Test sources, Makefile and CI job only."
+      "status": "merged",
+      "pr": 105,
+      "reviewed_sha": "e85e9fff85c3589017822b6f001366ae5be7ca27",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Test sources, Makefile and CI job only.",
+      "notes": "Gate run 2026-11-30: 10 loads 1.69-2.89 s, DB CPU max 2.926 s (8.13% credit), heap 23.1 MiB, no disk sort; FAILED on Seq Scan of summaries in the universe statement (every summary in the 12-month window). Owner asked about query-level filtering; investigation running. User decision 2026-11-30: V3 per-security LATERAL read of summaries (no index, strict no-Seq-Scan gate kept). V1/V2 rejected. Committed with V3 universe statement: I-SCR-15a passed, median load 1928 ms, DB CPU max 1.998 s, 5.55% of credits, index-only scans. Review round 1 on 0cb508a: changes needed (docs only). V3 confirmed to return the same universe and sums; all gates green incl. test-load (median 1861 ms, credit 5.71%, heap 23.2 MiB) and CI load job (median 1802 ms, credit 6.20%). Fixing R1 status/plan rows, R2 PR body figures, R3 test-load fails on zero tests, R4 assert credit/heap/V12 index/no temp blocks, R5 LLD wording. Round-1 fixes in e85e9ff (no production change); PR body refreshed; round 2 review and CI running. Round 2 on e85e9ff: clean; CI green incl. load job. Merged as 14d271966f1a36203206e3f8f6447b59013225ab [skip ci]; no main run."
     },
     {
       "id": "D11",
@@ -446,9 +462,9 @@
       ],
       "estimated_prod_lines": 225,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.9 (Refresh inside an invocation, SnapStart)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Warm-up)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.9 (Refresh inside an invocation, SnapStart)",
+        "docs/specs/structured-file-processing-lld.md §20.10 (Warm-up)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "Holder: no copy, or one older than 60 min (request) or 55 min (warm-up) by the injected clock, loads inside the invocation and then replaces it; reports whether it loaded; no background thread",
@@ -465,10 +481,11 @@
         "reliability",
         "config"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the promoted read version runs ReadApiHandler and serves the existing routes unchanged."
+      "status": "merged",
+      "pr": 107,
+      "reviewed_sha": "9f263967441516e283f3f07d63cf1a5f005afd7b",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the promoted read version runs ReadApiHandler and serves the existing routes unchanged.",
+      "notes": "D8 R5: JdbcScreenerSource wraps mapping failures in DataRetrievalFailureException, so the holder's failed-load path can catch DataAccessException. From D8a round 2 R2 (optional): ScreenerCopyRefreshLoadIT's scan strings only name an index when a node has both Relation Name and Index Name, so a Bitmap Index Scan on the V12 index would be a false failure; record Index Name for relation-less nodes if D11 touches the load IT. Implemented as 5fb0246 on 14d2719 (about 330 lines; 2,002 unit, 268 IT; 6/6 mutants). Decisions: new ScreenerCopyUnavailableException (503) accepted; a failed warm-up keeps a copy still within its 60-minute request lifetime (orchestrator decision, following the LLD's 'drops a stale copy'); log lines added here, metric left to D15. Follow-up e48d65b: a failed warm-up keeps an in-hour copy. Rebased onto main 57b1686 (code unchanged); PR #107 opened at 1b8f115. Review round 1 (R1 blocking: warm-up 55-minute test; R2/R3 docs; R4-R6, Q1 flaky D8 IT recorded in tech-debt) fixed in 9f26396 (test/docs only). Merged as bcd804cdfd81cc9875f42d2368f359879b17550d ([skip ci])."
     },
     {
       "id": "D9",
@@ -482,8 +499,8 @@
       ],
       "estimated_prod_lines": 320,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Filter parameters, Order)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.7 (Filter parameters, Order)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "AC-5, AC-6: every filter group (OR within, AND across); ratingAgency as rated by any; hideDefaults on defaultOnRecord; coupon range active unless 0-16, open top at 16; maturity range active unless 0-10, open top at 10, never matured; q words over issuer, ISIN and scrip code, ignoring case, literal",
@@ -498,10 +515,11 @@
       "nfr": [
         "performance"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": 104,
+      "reviewed_sha": "a60620ee184b3e6c4bbd7611782abab8de53adf8",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "merge_sha": "572c2d01d1b1dac72d8228ac9f27df9f402035b2"
     },
     {
       "id": "D10",
@@ -515,8 +533,8 @@
       ],
       "estimated_prod_lines": 360,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Groups, Paging over the copy, Response)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.7 (Groups, Paging over the copy, Response)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "AC-3: 50 rows or groups per page; keyset position = the last row's sort values and ISIN (or group sort value and issuer name); next page = rows strictly after it",
@@ -525,15 +543,17 @@
         "Adds this PR's row to docs/plans/implementation-status.md and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
       ],
       "test_ids": [
-        "U-SCR-05"
+        "U-SCR-05",
+        "U-SCR-03"
       ],
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/106",
+      "reviewed_sha": "285306a79a691520cdfb10a5da89f25d4ab55d20",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "notes": "D9: implement the U-SCR-03 group comparators with IssuerGroup (deferred from D9). D9 review: the rating sort's keyset position must carry the coupon as well as notch and ISIN; compare BigDecimal with compareTo like the comparator. D9 R6: list ScreenerFilters.queryWords() (split on \\p{IsWhite_Space} runs; empty without q) in LLD 20.11, and say q is trimmed of Unicode whitespace (see 20.7). Implemented as 92f7187, rebased onto main de29b62 as 32c33df (src unchanged; lint, 2,078 unit tests, 98.34% coverage, check-docs pass). About 534 production lines vs ~360: user accepted as a deviation (2026-11-30). Open question for D12b: PageToken carries the full scope text with a 1,024-char cap; long issuer filters or issuer-sort positions may exceed it, so D12b may need to hash the scope. Review round 1 on 32c33df: changes needed (R1 LLD 20.11 ScreenerCopy.page row does not match code or 20.7; doc fix only). All gates green, 13/13 mutants killed. Round-1 fix 151dd3a (docs only); rebased onto main 14d2719 (src unchanged) as 5f4b961 + 9204df2; pushed 9204df2; round 2 review running. Round 2 on 9204df2: changes needed (docs: U-SCR-16 and HLD still name ScreenerCopy.facets; PR body stale). CI green on 9204df2. Round-2 doc fixes 285306a pushed; round 3 review running. Round 3 on 285306a: clean; CI green. Merged as 57b1686d8440f5701558357beb5c7a5445c03a6c [skip ci]; no main run."
     },
     {
       "id": "D12a",
@@ -547,7 +567,7 @@
       ],
       "estimated_prod_lines": 230,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.8"
+        "docs/specs/structured-file-processing-lld.md §20.8"
       ],
       "acceptance": [
         "AC-4, AC-9: totals (matching, ratedAOrBetter, issuers); seven chip groups with every value in order and zeros, each leaving out its own group; ratingAgency counted under each agency",
@@ -561,10 +581,11 @@
       "nfr": [
         "performance"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": 108,
+      "reviewed_sha": "575dfe577471dfef2fd501045d7611327f269a67",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "notes": " From D10 review: D12a owns facets over the copy (LLD 20.11 no longer promises ScreenerCopy.facets from D8). Name the facets type in LLD 20.11 (U-SCR-16 now says facets computed over a fixed copy's rows). Implemented as 2776959 (280 prod lines): ScreenerFacets.of(rows, filters, asOfDate, issuerSearch) record; FacetGroup enum; ScreenerBondMatcher.failedFacetGroups. Totals component named ratedAtLeastA (Checkstyle). Review round 1 (R1 added-issuer order test; R2 status rows; R3 LLD wording; R5 row.matured()) fixed in 7e1f410; rebased onto bcd804c; merged as 693590a0ab93f2a5a89b045fe9c421161eabe00d ([skip ci]). The first CI run on 2776959 failed in static analysis on a transient Maven \"No plugin found for prefix spotless\" resolution error; later runs passed."
     },
     {
       "id": "D13b",
@@ -578,9 +599,9 @@
       ],
       "estimated_prod_lines": 210,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Filter parameters, List parameters, Errors)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.8",
-        "docs/specs/structured-file-processing-lld.md \u00a723.2"
+        "docs/specs/structured-file-processing-lld.md §20.7 (Filter parameters, List parameters, Errors)",
+        "docs/specs/structured-file-processing-lld.md §20.8",
+        "docs/specs/structured-file-processing-lld.md §23.2"
       ],
       "acceptance": [
         "Input limits (AC-3, NFR input limits): allow-lists for every enum; 0.25 grid and ranges; couponMin <= couponMax; q and issuerSearch <= 64; <= 20 issuers each <= 256; group and pageToken <= 1,024; group with groupBy; unknown names; list parameters sent to facets: each a 400 problem naming at most the parameter, never its value",
@@ -593,10 +614,11 @@
       "nfr": [
         "security"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": 109,
+      "reviewed_sha": "a3e32762c3c36a7c25c7da4f080c3b51fca995dd",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "notes": "D9 review R4: the parser must enforce at most two decimals for couponMin/couponMax/maturity bounds (CouponRange accepts 0.250); cover in U-SCR-01. D9 R1: q blank/trim uses \\p{IsWhite_Space} (LLD 20.7). Implemented as 5ee8b38 (378 prod lines, 279 non-comment): ScreenerQueryParser (screener.adapter.web) and screener.domain.ScreenerListOptions; 400s via ApiProblemException(INVALID_REQUEST) because screener may not depend on review.application. Review round 1 (R1 1,025-char token test; R2 OpenAPI UTF-16 wording; R3-R7) fixed in a3e3276. StuckJobIT.failsOnlyJobsThatStoppedMakingProgress flaked once (3 vs 4), unrelated. Merged as af89e6be0f629ae888dd22e562ba91a07253fd85 ([skip ci]) after a rerun of the failed static-analysis job (Maven Central flake)."
     },
     {
       "id": "D13a",
@@ -611,8 +633,8 @@
       ],
       "estimated_prod_lines": 160,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Origin check first)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11 (Configuration)"
+        "docs/specs/structured-file-processing-lld.md §20.10 (Origin check first)",
+        "docs/specs/structured-file-processing-lld.md §20.11 (Configuration)"
       ],
       "acceptance": [
         "The filter runs first on /v1/screener/*: a missing, empty, wrong or case-different header gives a 403 problem with Cache-Control no-store and a fixed detail; constant-time compare against each of up to two values; the header is never logged; nothing else runs",
@@ -627,10 +649,11 @@
         "security",
         "config"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the read function starts with the origin secrets; no screener route exists."
+      "status": "merged",
+      "pr": 102,
+      "reviewed_sha": "6792a32",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: the read function starts with the origin secrets; no screener route exists.",
+      "merge_sha": "c4fdd4a0293c69da8553b3c576a5aee67e6cbae8"
     },
     {
       "id": "D12b",
@@ -645,8 +668,8 @@
       ],
       "estimated_prod_lines": 140,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Paging over the copy, Copy stamp, Foreign tokens)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.7 (Paging over the copy, Copy stamp, Foreign tokens)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "AC-3: ListScreenerBonds decodes and checks the PageToken against the canonical scope (every parameter except pageToken), carries the latestTradeDate and as-of stamp, and builds nextToken; walking pages returns every row once for all 12 combinations and group mode; across a refresh unchanged rows neither repeat nor shift",
@@ -660,10 +683,11 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code."
+      "status": "merged",
+      "pr": 110,
+      "reviewed_sha": "26b5e56aa0ae98030d0e2576e4471c5c655d611d",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable code.",
+      "notes": " From D10: PageToken carries the full scope text with a 1,024-char cap; a scope with many long issuer values or a long issuer name in an issuer-sort position may exceed it. Consider hashing the scope. From D10 review: the use cases call ScreenerPage.ofRows/ofGroups(rows, matcher, sort, order, period, after) with the mode's position type (AfterBond / AfterGroup); a group expansion adds IssuerGroupKey::matches. Token size: the position carries the issuer name on group pages and sort=issuer row pages (and in an issuer-sorted expansion the name is also in the scope as Base64), so keep nextToken within 1,024 chars — bound inputs or never issue a longer token — and test with a maximum-length (and non-ASCII) issuer name. Option: omit the issuer name from the row position within an expansion. From D10 round 2: PageToken.MAX_LENGTH is package-private in review.domain and encode() does not enforce the cap; expose the limit (or a checked encode) for the screener use case. From D12a: ScreenerFacets holds no latestTradeDate/asOfDate; take them from the copy as ScreenerPage does. Implemented as e871819 (~230 non-comment prod lines): SHA-256 scope, issuer name omitted from expansion row positions, page ends early to keep tokens <= 1,024; screener-owned InvalidPageTokenException; PageToken.MAX_LENGTH public; list(...) takes ScreenerListOptions components as parameters. Review round 1 (R1 blocking: position decoded after holder.current(); R2-R5, R8 q canonicalised as folded words) fixed in de335e0; re-review requested. OutboxSweeperIT.pendingJobsLeftByAnUnreachableQueueAreDeliveredOnceInOrder flaked once on timing (28M2.48S vs [19M,21M]); not this branch. Re-review at de335e0 was stopped by the user before reporting. Rebased onto af89e6b (code unchanged) as 26b5e56. Re-review round 2 at 26b5e56: code clean, R8 fold proven equivalent to the matcher (1,519 code-point pairs, 3M random pairs); only the stale PR body (fixed). Merged as d7f77593a954369ca02b48068e388eee858bd9e7 ([skip ci])."
     },
     {
       "id": "D14",
@@ -679,10 +703,10 @@
       ],
       "estimated_prod_lines": 240,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.7 (Response, Errors)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.8",
-        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Caching)",
-        "docs/specs/structured-file-processing-lld.md \u00a720.11"
+        "docs/specs/structured-file-processing-lld.md §20.7 (Response, Errors)",
+        "docs/specs/structured-file-processing-lld.md §20.8",
+        "docs/specs/structured-file-processing-lld.md §20.10 (Caching)",
+        "docs/specs/structured-file-processing-lld.md §20.11"
       ],
       "acceptance": [
         "AC-1 to AC-6 and AC-9 to AC-13 end to end through the read function's routes on seeded PostgreSQL (I-SCR-01..05, 07, 09..12)",
@@ -707,10 +731,11 @@
         "performance",
         "compatibility"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: Spring serves the screener paths, but API Gateway has no route to them."
+      "status": "merged",
+      "pr": 111,
+      "reviewed_sha": "55ec6f8039cc55039e9a4d225e8ed915bce6c0ac",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: Spring serves the screener paths, but API Gateway has no route to them.",
+      "notes": "From D12a: map ScreenerFacets.Totals.ratedAtLeastA to the wire name ratedAOrBetter. From D13b: wire ScreenerQueryParser.parseBondList/parseFacets; resolve LLD 20.11 ListScreenerBonds/InvalidQueryException vs the screener dependency rule if D12b has not; the HTTP integration tests cover the parser limits. From D12b: register ListScreenerBonds and GetScreenerFacets as beans in ScreenerConfiguration; map InvalidPageTokenException to a 400 INVALID_REQUEST problem naming pageToken; optionally add list(filters, ScreenerListOptions). From D12b review R7: ScreenerListOptions.MAX_PAGE_TOKEN_LENGTH (D13b) and PageToken.MAX_LENGTH (D12b) are both 1,024; derive one from the other. From the D12b round-2 review (suggestion): add ListScreenerBondsTest assertions that the q fold never over-merges: scope(ß) != scope(ss) and scope(a-b) != scope(ab); optionally a property test that every pair merged by ScreenerListScope.fold matches identically under ScreenerBondMatcher.containsIgnoringCase. Implemented as 55ec6f8 (about 253 prod lines): ScreenerController, response records, beans; ScreenerOriginFilter sets no-store on every screener response and the 200 overrides with public, max-age=60. Review round 1 changes needed (R1: a 500 raised while writing a 200 body kept public caching; fixed in bd14fa3 by no-store on every problem in GlobalExceptionHandler). Merged as 5d3c5e4 [skip ci], no deploy."
     },
     {
       "id": "D15",
@@ -724,8 +749,8 @@
       ],
       "estimated_prod_lines": 185,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Request log, Other log lines, Metrics)",
-        "docs/specs/structured-file-processing-lld.md \u00a723.8"
+        "docs/specs/structured-file-processing-lld.md §20.10 (Request log, Other log lines, Metrics)",
+        "docs/specs/structured-file-processing-lld.md §23.8"
       ],
       "acceptance": [
         "One INFO 'Screener request served' per request with route, status, outcome, refreshed, durationMs, pageSize, activeFilterGroups, mode, sort; correlationId on every line",
@@ -746,10 +771,11 @@
         "tracing",
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable through API Gateway."
+      "status": "merged",
+      "pr": 112,
+      "reviewed_sha": "3d9e19f348a06739f9b511ccc5110c88647d4e22",
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Unreachable through API Gateway.",
+      "notes": "From D11: the copy-load and warm-up log lines (Screener copy loaded / load failed / warm-up) are already in ScreenerCopyHolder and ScreenerWarmUp; D15 adds the ScreenerCopyLoad metric (and the failing-metric-write handling) to the holder and asserts logs and metric in I-SCR-14. From D12b review R6: the IllegalStateException when no token fits (50 items with very long issuer names) must be visible in the request log (exception class) or a metric, not buried in generic 5xx counts. Merged as eb62e83 [skip ci] after review round 2."
     },
     {
       "id": "D16",
@@ -763,8 +789,8 @@
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.9 (Proof)",
-        "docs/specs/bond-screener-webapp-hld.md \u00a76.3"
+        "docs/specs/structured-file-processing-lld.md §20.9 (Proof)",
+        "docs/specs/bond-screener-webapp-hld.md §6.3"
       ],
       "acceptance": [
         "On the I-SCR-15a seed and tag (make test-load, the separate CI job; required on this PR): 2,000 requests from 10 clients in the LLD mix plus 10% facets-only issuerSearch, through the use cases, the controller's JSON serialization and the request observer",
@@ -778,10 +804,12 @@
       "nfr": [
         "performance"
       ],
-      "status": "planned",
+      "status": "blocked",
       "pr": null,
       "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Test sources only."
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. Test sources only.",
+      "notes": "2026-12-05: user decision: leave the load test for now and work on functionality; D16 deferred (branch feat/bond-screener-webapp-load-gate-serving kept), and D17 no longer waits on it.",
+      "blocked_reason": "Deferred by the user on 2026-12-05 (leave the load test; work on functionality first)."
     },
     {
       "id": "D17",
@@ -791,17 +819,17 @@
       "stack": "SD8",
       "branch": "feat/bond-screener-webapp-routes",
       "depends_on": [
-        "D16"
+        "D15"
       ],
       "estimated_prod_lines": 255,
       "design_refs": [
-        "docs/specs/structured-file-processing-lld.md \u00a720.10 (Throttles, Warm-up, Alarms)",
-        "docs/specs/structured-file-processing-lld.md \u00a723.1, \u00a723.2, \u00a723.6",
-        "docs/specs/bond-screener-webapp-hld.md \u00a78",
+        "docs/specs/structured-file-processing-lld.md §20.10 (Throttles, Warm-up, Alarms)",
+        "docs/specs/structured-file-processing-lld.md §23.1, §23.2, §23.6",
+        "docs/specs/bond-screener-webapp-hld.md §8",
         "docs/specs/screener-read-openapi-proposal.yaml"
       ],
       "acceptance": [
-        "Precondition: I-SCR-15a and I-SCR-15b passed their gates",
+        "Precondition: I-SCR-15a passed its gate. I-SCR-15b (D16) is deferred by the user's decision of 2026-12-05; the D17 PR says so",
         "infra/application: GET /v1/screener/bonds and /v1/screener/facets on the read function, no authorizer, route_settings 10 rps burst 20, stage stays 20/40, no CORS configuration",
         "Warm-up: an EventBridge rule rate(5 minutes) on the read function's live alias, input {\"screenerWarmUp\": true}, retries 0, async retries 0, max event age 300 s, aws_lambda_permission scoped to the rule",
         "C6 fix (LLD 23.6): the screener routes and the warm-up target and permission are gated by enable_screener_triggers (default true). deploy.yml's first apply sets it true only when the screener routes are already in the application state (the same probe as enable_live_triggers), and the final 'Activate' apply sets it true. On the bundled deploy they are created only after the aliases point at the ReadApiHandler version, so the old version never receives a warm-up event or a screener request",
@@ -823,12 +851,13 @@
         "config",
         "security"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": 113,
       "reviewed_sha": null,
       "test_scope": "S-06 and S-07 run in smoke.yml after the user's bundled deploy, never on a PR",
       "notes": "255 production lines count Terraform, the deploy.yml probe and the smoke script; the OpenAPI YAML (~350 lines) and the generated JSON are excluded.",
-      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: routes answering 403 without the CloudFront header, the warm-up, five alarms, OpenAPI 1.1.0 at /docs; S-06 and S-07 run."
+      "merge_effect": "Merged with [skip ci]: nothing deploys. Released by the single bundled deploy after D17. When deployed: routes answering 403 without the CloudFront header, the warm-up, five alarms, OpenAPI 1.1.0 at /docs; S-06 and S-07 run.",
+      "merge_commit": "0621982"
     },
     {
       "id": "D18",
@@ -851,10 +880,11 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
+      "status": "pr_open",
       "pr": null,
       "reviewed_sha": null,
-      "merge_effect": "Merged with [skip ci]: docs only."
+      "merge_effect": "Merged with [skip ci]: docs only.",
+      "notes": "D3 round-3 R1: LLD 22.1 advisory-lock paragraph: drop 'or dropping'; in the invalid-index paragraph note that a leftover DROP INDEX CONCURRENTLY from an earlier repair shows only in pg_stat_activity (check query there too). Also update D5/D6 Mermaid labels and D6 status rows to merged if still stale. Record flaky ITs seen during the feature in tech-debt.md if still open: OutboxSweeperIT timing (D12b round 1), JdbcScreenerSourceIT timeout (D11, already recorded). Also StuckJobIT.failsOnlyJobsThatStoppedMakingProgress (D13b round 1). CI flake seen twice (D12a 2776959, D13b a3e3276): static analysis fails with \"No plugin found for prefix spotless\" after a transient Maven Central metadata transfer failure is cached; fixed by rerunning failed jobs. Record in tech-debt (fix: invoke plugins by full coordinates, or retry dependency resolution in CI). | Record D17b (DPS OpenAPI description fix, user-approved follow-up found by W12b) in the closed plan. D17b (#114) review round 2 deferred suggestions to do or record as tech debt: R6 enum/examples must be lists (exempt items only); R7 null-check Example Object summary/description outside schemas (skip only value); R8 update check-contracts wording in AGENTS.md and Makefile; R9 test the x- skip inside schema keyword values."
     },
     {
       "id": "W1",
@@ -876,10 +906,11 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/bond-screener-web/pull/1",
-      "reviewed_sha": null,
-      "merge_effect": "No workflows on main yet: nothing runs."
+      "reviewed_sha": "795e56cb198afa301f7ec30c64a04137754570cc",
+      "merge_effect": "No workflows on main yet: nothing runs.",
+      "merge_commit": "672aadb2105efe5662e5c8c8f2ea15af9ae8dfe9"
     },
     {
       "id": "W2",
@@ -893,8 +924,8 @@
       ],
       "estimated_prod_lines": 385,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a72, \u00a72.1, \u00a79.1, \u00a79.2",
-        "AGENT_HARNESS_GUIDE.md \u00a716-17"
+        "docs/specs/bond-screener-web-lld.md §2, §2.1, §9.1, §9.2",
+        "AGENT_HARNESS_GUIDE.md §16-17"
       ],
       "acceptance": [
         "Node LTS in .nvmrc and engines; npm lockfile; TypeScript strict, React 19, Vite, Vitest+V8, ESLint, Prettier; every version exact; actions pinned by SHA",
@@ -912,10 +943,12 @@
         "security",
         "config"
       ],
-      "status": "in_progress",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "ci.yml runs on push to main (checks only). Nothing deploys."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/2",
+      "reviewed_sha": "0de28f24f5982388f22fbe586943769f0da4ce98",
+      "merge_effect": "ci.yml runs on push to main (checks only). Nothing deploys.",
+      "notes": " Size deviation accepted by the owner 2026-11-28: 651 physical / 512 non-comment production lines, mostly configuration (eslint.config.js, ci.yml, coverage script, Makefile).",
+      "merge_commit": "4a28a86b362b9c8eacb3d9b93212c6f593c95ddd"
     },
     {
       "id": "W3",
@@ -929,8 +962,8 @@
       ],
       "estimated_prod_lines": 170,
       "design_refs": [
-        "AGENT_HARNESS_GUIDE.md \u00a77.1",
-        "docs/specs/bond-screener-web-lld.md \u00a79.1"
+        "AGENT_HARNESS_GUIDE.md §7.1",
+        "docs/specs/bond-screener-web-lld.md §9.1"
       ],
       "acceptance": [
         "Relative links, backticked paths and the AGENTS.md map, make targets named in documents, and the decision-record index are checked, each finding with a fix-it message; the stub targets count as defined",
@@ -940,10 +973,11 @@
         "U-WEB-19"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/3",
+      "reviewed_sha": "d8a72e9bee98164eb46d5db1948cd732d1d29235",
+      "merge_effect": "CI only.",
+      "merge_commit": "2cec02d925552c780c3c21e4f6a78c195bf313f6"
     },
     {
       "id": "W4",
@@ -957,12 +991,12 @@
       ],
       "estimated_prod_lines": 330,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a73.1"
+        "docs/specs/bond-screener-web-lld.md §3.1"
       ],
       "acceptance": [
         "AC-3, AC-18: canonicalQuery sorts keys and repeated values, de-duplicates, omits defaults; byte-identical for every input order",
         "Coupon and maturity bounds as decimal strings on the 0.25 grid; enums exactly the API's; whole ranges inactive; AC-10: toggleOrder",
-        "AC-8, AC-13: en-IN grouping with \u20b9, dates, months/years left, Matured, Not on record; fraction digits as sent; no arithmetic on money; a guard test fails if a yield or XIRR label appears anywhere in src/",
+        "AC-8, AC-13: en-IN grouping with ₹, dates, months/years left, Matured, Not on record; fraction digits as sent; no arithmetic on money; a guard test fails if a yield or XIRR label appears anywhere in src/",
         "Structural domain view types for bond rows, group rows and facets (components never import api); W12b type-checks them against the generated types",
         "AGENTS.md map gains src/domain",
         "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
@@ -974,10 +1008,14 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 5,
+      "reviewed_sha": "f8be8ad0d2ec7002bfab5007a9ba681b82829389",
+      "merge_effect": "CI only.",
+      "notes": [
+        "W3 round-3 follow-ups (check_docs.py): R20 stop code spans at a line starting a new block (list item, numbered item, heading, blockquote, table row) + list and table self-tests; R21 whitespace-only blank line in the wrap test; R22 unescape only ASCII punctuation, before splitting on ?/#. Also set the W3 status/plan rows to merged (#3, 2cec02d)."
+      ],
+      "merge_commit": "a7753b743bee505333877a6ed2b9ea2615dab380"
     },
     {
       "id": "W5",
@@ -991,7 +1029,7 @@
       ],
       "estimated_prod_lines": 200,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a73.1 (Preset, activeTags, columns)"
+        "docs/specs/bond-screener-web-lld.md §3.1 (Preset, activeTags, columns)"
       ],
       "acceptance": [
         "AC-6: Pays monthly and Matures within 1 year on empty filters; selecting the active preset clears it; any other change deactivates it",
@@ -1005,10 +1043,11 @@
         "U-WEB-13"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 7,
+      "reviewed_sha": "4cdd39b6213a6e090ca0495246b1df788faf3b6f",
+      "merge_effect": "CI only.",
+      "merge_commit": "b7f55e5f01f8617e696346218e6c186459c2826e"
     },
     {
       "id": "W6",
@@ -1022,7 +1061,7 @@
       ],
       "estimated_prod_lines": 230,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a73.1 (explanations), \u00a74.2 (Keyboard and semantics)"
+        "docs/specs/bond-screener-web-lld.md §3.1 (explanations), §4.2 (Keyboard and semantics)"
       ],
       "acceptance": [
         "AC-17: every topic has a title, plain-language text and a worked example, with the LLD's copy edits; nothing mentions yield or XIRR",
@@ -1034,14 +1073,15 @@
         "U-WEB-15"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 9,
+      "reviewed_sha": "f1fd4e7",
+      "merge_effect": "CI only.",
+      "merge_sha": "8e9469e75cb255de934cbcb6f4c7ce25eb1f5a51"
     },
     {
-      "id": "W7",
-      "title": "Filter rail: chip groups with facet counts, coupon and maturity ranges with histograms, issuer search and multi-select, needs-data entries",
+      "id": "W7a",
+      "title": "Filter rail building blocks: domain limits, chip labels, toggleValue, histogramBars, ChipGroup/Chip, RangeFilter",
       "repo": "bond-screener-web",
       "type": "code",
       "stack": "SW2",
@@ -1049,24 +1089,58 @@
       "depends_on": [
         "W6"
       ],
-      "estimated_prod_lines": 370,
+      "estimated_prod_lines": 345,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Filter rail, Search box)"
+        "docs/specs/bond-screener-web-lld.md §4.2 (Filter rail, Search box)"
       ],
       "acceptance": [
-        "AC-4, AC-5: aria-pressed chips showing the facet count, dimmed at zero unless selected; the agency note 'counted under each'",
-        "Coupon 0-16 and maturity 0-10 in 0.25 steps with histograms and unknown-count hint, top value means no upper bound, Include matured; issuer search with counts, at most 20; issuer type, security, seniority, interest payout, structure; Hide recorded payment defaults",
-        "AC-7: industry, listing status, tax treatment, open for subscription disabled and labelled needs data",
-        "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
+        "AC-4, AC-5: aria-pressed chips showing the facet count, dimmed at zero unless selected (ChipGroup/Chip)",
+        "RangeFilter: coupon 0-16 and maturity 0-10 in 0.25 steps with histograms (histogramBars) and unknown-count hint; top value means no upper bound",
+        "Domain: API limits in domain/filters.ts (url.ts re-exports), standalone chip labels (W5 R4), toggleValue with the 20-issuer cap",
+        "Adds this PR's row to docs/plans/implementation-status.md and the plan; on a rebase conflict in the status file or the PR table, keep both rows"
       ],
       "test_ids": [
         "U-WEB-18"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 11,
+      "reviewed_sha": "10afca31ec382c1b3bf85bc52ce7b2c32f77ee72",
+      "merge_effect": "CI only.",
+      "notes": "W5 review R4: domain/labels.ts grade/agency labels are lowercase fragments ('not rated', 'below BBB', 'other agencies') used after 'Rating '/'Rated by '; settle standalone chip wording against the reference design before reusing them. W4 review R10: name the API limits (search text <=64 chars, <=20 distinct issuers) in LLD 3.3 and in this task's tests (W7 refuses more input; W11 drops values past the limits); nothing covers the 64-char cap yet. W6 R13: rewrap the long JSDoc line at InfoButton.tsx:14 to 100 columns. Split from W7 at 756 lines (2026-11-30): W7a = building blocks, W7b = assembly.",
+      "merge_sha": "9feba1862a7ff59124da6598483a2f6084b3920f"
+    },
+    {
+      "id": "W7b",
+      "title": "Filter rail assembly: IssuerFilter, SearchBox, FilterRail with all groups, needs-data entries",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-filter-rail-assembly",
+      "depends_on": [
+        "W7a"
+      ],
+      "estimated_prod_lines": 380,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md §4.2 (Filter rail, Search box)"
+      ],
+      "acceptance": [
+        "AC-4: the agency note 'counted under each'; issuer type, security, seniority, interest payout, structure chip groups; Include matured; Hide recorded payment defaults",
+        "Issuer search with counts, at most 20; SearchBox refuses more than 64 characters and suggests issuers",
+        "AC-7: industry, listing status, tax treatment, open for subscription disabled and labelled needs data",
+        "W6 rule: no InfoButton inside a label",
+        "Adds this PR's row to docs/plans/implementation-status.md and the plan; on a rebase conflict in the status file or the PR table, keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-18"
+      ],
+      "nfr": [],
+      "status": "merged",
+      "pr": 12,
+      "reviewed_sha": "d9bc4ca",
+      "merge_effect": "CI only.",
+      "notes": "W5 review R4: domain/labels.ts grade/agency labels are lowercase fragments ('not rated', 'below BBB', 'other agencies') used after 'Rating '/'Rated by '; settle standalone chip wording against the reference design before reusing them. W4 review R10: name the API limits (search text <=64 chars, <=20 distinct issuers) in LLD 3.3 and in this task's tests (W7 refuses more input; W11 drops values past the limits); nothing covers the 64-char cap yet. W6 R13: rewrap the long JSDoc line at InfoButton.tsx:14 to 100 columns.",
+      "merge_sha": "625decb7a1ce24dd9b98fd243b7089360dd8653a"
     },
     {
       "id": "W8",
@@ -1076,11 +1150,11 @@
       "stack": "SW2",
       "branch": "feat/bond-screener-webapp-header-toolbar",
       "depends_on": [
-        "W7"
+        "W7b"
       ],
       "estimated_prod_lines": 330,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Header, Toolbar)"
+        "docs/specs/bond-screener-web-lld.md §4.2 (Header, Toolbar)"
       ],
       "acceptance": [
         "AC-9: match count, % rated A or better (none when nothing matches), issuer count, removable tags, Clear all",
@@ -1091,10 +1165,41 @@
         "U-WEB-09"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": 14,
       "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "merge_effect": "CI only.",
+      "notes": "W7a round-2 review follow-ups: R6 extend U-WEB-18 catalogue text (partial typing never moves the other end; crossing value held until blur/Enter; Enter commits); R7 assert onChange right after Enter, before blur; R8 typing exactly the other end's value applies at once. Review round 1 on 1d21706: clean; fixing R1, R2, R4, R5, R6 (test strength, live region, base/status docs). R3 carried to W9. Round 2 on 7683e21: clean; CI green. Merged as c268f37a6ccc1bc7dd9fdab4f16ae88d81fad0ba."
+    },
+    {
+      "id": "W9a",
+      "title": "Cell formatting and the row detail",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW2",
+      "branch": "feat/bond-screener-webapp-cells-detail",
+      "depends_on": [
+        "W8"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md §4.2 (Table, Infinite scroll)"
+      ],
+      "acceptance": [
+        "AC-13: the detail lists every AC-13 field, every agency's rating, 'Default on record' naming each agency rated D, and Not on record for NSE symbol, BSE name and outstanding principal",
+        "Cell formatting shared by the table and cards (src/domain/cells.ts)",
+        "Carries W8 R7 (ColumnsMenu doc comment) and R8 (restore spies in Toolbar.test.tsx)",
+        "Adds this PR's row to docs/plans/implementation-status.md and the plan PR table"
+      ],
+      "test_ids": [
+        "U-WEB-14"
+      ],
+      "nfr": [],
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/15",
+      "reviewed_sha": "e5070f34cad389e0c42a251f61ea27a74c3ee36c",
+      "merge_effect": "CI only.",
+      "notes": "Split from W9 on 2026-11-30 (user choice) because W9 came in at about 675 production lines against 380. Opened at 585f350 (231 lines; make check 513 tests, 794/794 lines). Review round 1 on 585f350: changes needed — R1 W8 rows still pr_open (docs); R2 duplicate React key for two unnamed OTHER D ratings; R3/R4 nits. 16/16 mutants killed; make check green. Round-1 fixes e5070f3 pushed (make check 514 tests, 794/794); round 2 review running. Round 2 on e5070f3: clean; CI green. Merged as b70ec7cbe8c97c27f2d8339d843e6fbec0447ea0."
     },
     {
       "id": "W9",
@@ -1104,16 +1209,15 @@
       "stack": "SW2",
       "branch": "feat/bond-screener-webapp-table-detail",
       "depends_on": [
-        "W8"
+        "W9a"
       ],
-      "estimated_prod_lines": 380,
+      "estimated_prod_lines": 400,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Table, Infinite scroll)"
+        "docs/specs/bond-screener-web-lld.md §4.2 (Table, Infinite scroll)"
       ],
       "acceptance": [
         "AC-10, AC-12: sortable headers toggle direction; the Traded volume header holds the period select",
         "AC-11: group rows with count, best-to-worst rating, ranges, volume and 'N with a default on record'; expand on click or Enter",
-        "AC-13: the detail lists every AC-13 field, every agency's rating, 'Default on record' naming each agency rated D, and Not on record for NSE symbol, BSE name and outstanding principal",
         "AC-19: cards at <= 700 px with labelled fields; rows focusable with aria-expanded; infinite-scroll sentinel",
         "Adds this PR's row to docs/plans/implementation-status.md (created by W2) and commits its own tasks.json and PR-table update; on a rebase conflict in the status file or the PR table, keep both rows"
       ],
@@ -1121,10 +1225,11 @@
         "U-WEB-14"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/16",
+      "reviewed_sha": "6b36a79eac7f14f6026a2ea6005e78ec18b84e2c",
+      "merge_effect": "CI only.",
+      "notes": "W5 open question: decide the column-to-sort-key mapping (does the Bond column sort by issuer?); W5 left it out. Carried from W8 review R3: the Toolbar sort select shows the key's default direction even when a column header has reversed it (e.g. coupon asc shows 'Coupon high to low', and re-choosing it fires no change). W9 must expose the true order: aria-sort on the header, and either a reversed-order option in the select or a key+order select value. Also from W8 round 2: R7 fix the ColumnsMenu.tsx doc comment (an outside click closes without moving focus); R8 restore the document listener spies in Toolbar.test.tsx via afterEach(vi.restoreAllMocks) or try/finally. Split on 2026-11-30: cells.ts and BondDetail moved to W9a; W9 stacks on W9a. After the split W9 is about 445 lines (mostly ResultsTable rendering table and card variants); recorded at the 400 budget and accepted as a deviation if the final count stays above it. Opened at 0d0dffb on W9a (444 lines; make check 535 tests, 878/878 lines); W9a+W9 src equal the pre-split c93ee1e. Review round 1 on 0d0dffb: changes needed — R1 blocking: the sentinel observer is not recreated when a new query replaces rows with the same count, so infinite scroll stalls; R2 test switching key while reversed; R3 card aria-controls only when open. 11/11 mutants killed; make check green. Rebased onto W9a e5070f3; round-1 fixes 6b36a79 pushed (make check 538 tests, 878/878; about 450 lines); round 2 review running. Round 2 on 6b36a79: clean. Retargeted to main and rebased past the squashed W9a as ca04ecc (tree identical to 6b36a79). CI green on ca04ecc. Merged as 59724edfc58394833c7cf83ad0a31435df0c697e."
     },
     {
       "id": "W10a",
@@ -1138,7 +1243,7 @@
       ],
       "estimated_prod_lines": 230,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a73.1 (staleness, emptyStateSuggestions), \u00a74.1, \u00a74.2 (Stale banner, Empty state)"
+        "docs/specs/bond-screener-web-lld.md §3.1 (staleness, emptyStateSuggestions), §4.1, §4.2 (Stale banner, Empty state)"
       ],
       "acceptance": [
         "AC-14: staleness in Asia/Kolkata; banner when the latest trade date is more than 7 days old; null shows none",
@@ -1151,10 +1256,11 @@
         "U-WEB-11"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 17,
+      "reviewed_sha": "91fce58373fa9bdbb3ef1f84303767fffa2c4203",
+      "merge_effect": "CI only.",
+      "notes": " From W9 round 2 S1: ResultsTable.test.tsx's same-count replacement test also changes the token, so nothing pins the page.items/page.groups dependency; rerender with the same token to pin it. Also set the W9a and W9 status/plan rows to merged. Implemented as 93e665e (about 280 lines; make check 566 tests, 934/934 lines; 19/19 mutants). Open question: drop zero-count suggestions? Merged as b6756d2a94af97f4d064139ce948ab7576b9796c; review round 1 applied R1 (zero-count suggestions dropped), R2/R3 recorded in LLD 4.2 for W16."
     },
     {
       "id": "W10b",
@@ -1168,7 +1274,7 @@
       ],
       "estimated_prod_lines": 250,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Footer, Responsive, Themes), \u00a76"
+        "docs/specs/bond-screener-web-lld.md §4.2 (Footer, Responsive, Themes), §6"
       ],
       "acceptance": [
         "AC-19: bottom drawer at <= 900 px (modal, focus trap, Esc, close button, 'Show N bonds')",
@@ -1179,10 +1285,11 @@
         "U-WEB-20"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 18,
+      "reviewed_sha": "7056b8fe0f1f9ac3261733b49dc57c16380408d1",
+      "merge_effect": "CI only.",
+      "notes": " Implemented as 1ffdce2: 416 production lines (324 without comments/blanks) vs the 400 budget, a minor overrun recorded as a deviation; component-level styling (chips, histogram bars incl. --bar-height, table, cards, detail, result states) and a drawer scroll lock deferred to tech-debt.md. Review round 1 (R1 footer wording names no source; R3/R4 tests; R5-R8) applied in 7056b8f (424 prod lines). Merged as 9c422a568471f14ff0f143d8bbf2480d43369d3b."
     },
     {
       "id": "W11",
@@ -1196,7 +1303,7 @@
       ],
       "estimated_prod_lines": 170,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a73.3"
+        "docs/specs/bond-screener-web-lld.md §3.3"
       ],
       "acceptance": [
         "AC-18: readFilters/writeFilters round-trip every filter and the sort in canonical order; unknown or invalid parameters dropped; replaceState inside the debounce window, pushState once settled",
@@ -1211,10 +1318,12 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 8,
+      "reviewed_sha": "ee2a9e4",
+      "merge_effect": "CI only.",
+      "notes": "W4 review R10: name the API limits (search text <=64 chars, <=20 distinct issuers) in LLD 3.3 and in this task's tests (W7 refuses more input; W11 drops values past the limits); nothing covers the 64-char cap yet.",
+      "merge_sha": "b341b4b01131e57e55701bf34e435f0d82f2db38"
     },
     {
       "id": "W12a",
@@ -1228,7 +1337,7 @@
       ],
       "estimated_prod_lines": 200,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a73.2"
+        "docs/specs/bond-screener-web-lld.md §3.2"
       ],
       "acceptance": [
         "No DPS dependency: typed against the W4 view types; W12b later checks them against the generated types",
@@ -1244,10 +1353,11 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 10,
+      "reviewed_sha": "d3758cb",
+      "merge_effect": "CI only.",
+      "merge_sha": "1780872ebce04c183384de68bdc4605cd5392469"
     },
     {
       "id": "W13",
@@ -1261,7 +1371,7 @@
       ],
       "estimated_prod_lines": 240,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74.1"
+        "docs/specs/bond-screener-web-lld.md §4.1"
       ],
       "acceptance": [
         "AC-3: at most two calls per filter change; sort, period and grouping send only bonds; issuer search only facets; expansion one bonds call with group",
@@ -1277,10 +1387,11 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 13,
+      "reviewed_sha": "2d7269845b2e96dc5eed9659f6f1f077934b4f09",
+      "merge_effect": "CI only.",
+      "notes": "W12a review: 'Busy, retrying' can come from the injected sleep (called once before each retry) plus a wrapped call, or an optional additive onRetry; record the choice in LLD 3.2. Make W13's sleep reject on abort (it owns sleep and the signal) and add a U-WEB-04 case. W7b-R3: SearchBox suggestions come from facets.issuers (the top 40, narrowed by the rail's issuerSearch). Decide whether the header search should not depend on the rail's issuerSearch text. Round 2 at 43a5dc3 clean; rebased onto main 625decb as 2d72698 (src identical by range-diff). Merged as 6a01b8a7c523561a0ed635b2ceba0218928c3000."
     },
     {
       "id": "W14",
@@ -1294,7 +1405,7 @@
       ],
       "estimated_prod_lines": 260,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a76, \u00a78",
+        "docs/specs/bond-screener-web-lld.md §6, §8",
         "docs/decisions/0001-static-thin-client-on-s3-cloudfront.md"
       ],
       "acceptance": [
@@ -1314,11 +1425,15 @@
         "security",
         "config"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/4",
+      "reviewed_sha": "01bd5a2643aa389bdee72f94e3fa7e4435ca9b04",
       "test_scope": "I-INF-02 and I-INF-03 here cover the site parts only (alias, certificate, TLS, PriceClass, no web ACL, default behaviour and site cache policy; the site headers policy). W15 adds the screener behaviour and screener headers policy assertions",
-      "merge_effect": "CI only."
+      "merge_effect": "CI only.",
+      "notes": [
+        "Review round 1 (d0ea9ac): fix R1 (mock-distinguishable aws_acm_certificate_validation id + assert us-east-1), R2 (status/plan rows in review #4), R3 (zone guard also *.tf.json + module blocks, grep exit 2 fails, catalogue note), R4 (LLD 9.1 stub paragraph + check-infra row/§8 zone guard and init), R5 (record default_tags in LLD §8 or assert tags_all), R6 (parallel stage 7 intended; reword LLD 9.2 to 'gated by dependencies'). R8 skipped. Rebase onto main after W3 merges."
+      ],
+      "merge_commit": "0464c0b199fc2d44031c879ca16d4d6f3a93441a"
     },
     {
       "id": "W15",
@@ -1333,8 +1448,8 @@
       ],
       "estimated_prod_lines": 170,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a78, \u00a79.4",
-        "DPS LLD \u00a720.10"
+        "docs/specs/bond-screener-web-lld.md §8, §9.4",
+        "DPS LLD §20.10"
       ],
       "acceptance": [
         "Waits for DPS D4 merged (it defines /data-processing-service/screener-origin-secret)",
@@ -1354,11 +1469,13 @@
         "runbook",
         "performance"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
+      "status": "merged",
+      "pr": 6,
+      "reviewed_sha": "ff5863cd4092e44c9d02b9f4b04d9b0efb021164",
       "test_scope": "I-INF-02 and I-INF-03 here: the screener behaviour, origin header, cache policy, error caching and screener headers policy",
-      "merge_effect": "CI only."
+      "merge_effect": "CI only.",
+      "notes": "W14 R14: fix the W14 status row punctuation ('. ' before 'Review round 2'). Rebase onto main 0464c0b after W14 squash-merge.",
+      "merge_commit": "7c0782d42abf57bc659231986ced11aaf3ab4cc3"
     },
     {
       "id": "W16",
@@ -1373,7 +1490,7 @@
       ],
       "estimated_prod_lines": 250,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a72 (app), \u00a74.1, \u00a74.2, \u00a79.1"
+        "docs/specs/bond-screener-web-lld.md §2 (app), §4.1, §4.2, §9.1"
       ],
       "acceptance": [
         "AC-1, AC-4: the default load shows the fixture's first 50 rows in API order and the facets' counts with exactly one bonds and one facets request",
@@ -1388,10 +1505,78 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 19,
+      "reviewed_sha": "4cc53f9daf45ebf0f4a0e91cfe46f5f8025c6615",
+      "merge_effect": "CI only.",
+      "notes": "W13 tech debt: follow group nextToken (paging inside an expanded issuer group); DPS LLD 20.7 pages groups. W13 R11: add a lifecycle test that a joint failure (facets fail after bonds answered) clears an expanded group (groups {}); W13 R12 optional: subscribe before dispose to pin listeners.clear(). W10a review hand-offs: (R2) pass `facets` to EmptyState only when the facets slice status is `loaded`, else null, so the suggestion counts never mix two queries; (R3) pass the lifecycle's `list.data` reference as `page` and a stable `createObserver` to ResultsTable, and test that a paging error with the sentinel visible creates no new observer (no retry loop). From W10b: set ScreenerLayout `narrow` from DRAWER_MEDIA_QUERY and ResultsTable layout=\"cards\" from CARDS_MEDIA_QUERY (LLD 4.2). Component-level styling deferred by W10b (tech-debt.md) must land before W18 responsive/accessibility checks; take it in W16 if it fits the budget, else raise a follow-up task. Implemented as 3063726 (~386 prod lines incl. config). Group paging and component styling deferred to W16b/W16c (added after the user chose two follow-up tasks); Firefox does not launch locally on macOS 27.2 (CI covers it). Review round 1 at 3063726: R1 blocking WebKit infinite scroll (zero-height sentinel inside the overflow-x:auto column never re-fires) fixed with a 1px sentinel; R2 fixed test clock; R3-R8 applied in 4cc53f9. About 416 prod lines (incl. CI config), a minor overrun recorded as a deviation. Local npm in the scratchpad Node toolchain is broken; implementers ran npm ci with npm 11.20.0 via npm exec. CI on 4cc53f9 green on Chromium, WebKit and Firefox (run 47477792011). Merged as d35a1a95b0a07eb4aec2ae18f118f701d497062b."
+    },
+    {
+      "id": "W16b",
+      "title": "Component styling (chips, histogram bars via --bar-height, table, cards, detail, result states) and one 'Filters' landmark",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW5",
+      "branch": "feat/bond-screener-webapp-component-styles",
+      "depends_on": [
+        "W16"
+      ],
+      "estimated_prod_lines": 250,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md §4.2, §6",
+        "docs/plans/tech-debt.md (component styling, nested Filters landmarks)"
+      ],
+      "acceptance": [
+        "Styles every component left unstyled by W10b using only palette tokens; histogram bars use --bar-height; numeric cells do not wrap; tables scroll inside .results-column at 360 px",
+        "Exactly one complementary landmark named 'Filters' (the layout aside or FilterRail's, not both)",
+        "Closes the two tech-debt rows; stylesheet tests (scripts/styles.test.mjs) extended; contrast stays WCAG AA in both palettes",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its plan-table update; on a rebase conflict keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-20"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "merged",
+      "pr": 20,
+      "reviewed_sha": "5f762d484e0bcdf771aa209c9e219163cd0f284b",
+      "merge_effect": "CI only.",
+      "notes": "Added 2026-12-02 after W16 deferred it (user chose two follow-up tasks). W16 did not add W16b/W16c rows to the plan table: add the W16b row (and the W16c row as planned) in this PR. Implemented as 5aca2d4; review round 1 (R1 header/toolbar/search styles, R2 legends, R3 nowrap on numeric td only so Essentials fit 1280 px, R4 contrast test by background, R5 hollow out-of-range bars, R6 docs, R7 axe row to W18) fixed in 5f762d4. About 485 prod lines (445 CSS) vs the 400 budget: accepted as a deviation by the plan owner. CI 47480978338 green on all three browsers. Merged as d013d3f887bd27e26596bf450505c174ece67978."
+    },
+    {
+      "id": "W16c",
+      "title": "Paging inside an expanded issuer group: 'Show more bonds in <issuer>' button following the group's nextToken",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "SW5",
+      "branch": "feat/bond-screener-webapp-group-paging",
+      "depends_on": [
+        "W16b"
+      ],
+      "estimated_prod_lines": 100,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md §4.1 (group calls), §4.2 (Groups)",
+        "DPS LLD 20.7 (group expansion pages)"
+      ],
+      "acceptance": [
+        "An expanded group with a nextToken shows a 'Show N more in <issuer>' button after its rows (keyboard operable); it requests the group's next page with that token and appends; rows always equal the API's",
+        "Busy/network retry and failure states for the group page call, with Retry; a list change aborts it and collapses groups",
+        "LLD 4.1/4.2 record the control (the user chose a button over a second scroll sentinel); closes the group-paging tech-debt row; a Playwright case for it",
+        "Adds this PR's row to docs/plans/implementation-status.md and commits its plan-table update; on a rebase conflict keep both rows"
+      ],
+      "test_ids": [
+        "U-WEB-05",
+        "I-WEB-02"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "merged",
+      "pr": 21,
+      "reviewed_sha": "1984c6261f0e0c90814af8772894d2e282ec90b7",
+      "merge_effect": "CI only.",
+      "notes": "Added 2026-12-02 after W16 deferred group paging; control decided by the user: 'Show more' button. Implemented as fb8d058 (229 prod lines): loadMoreInGroup with a per-group slot, GroupMore button (N = bondCount minus rows returned, fallback label), I-WEB-02 extended. Review round 1: plan owner chose a label with no computed number (\"Show more bonds in <issuer>\"); R2 focus across failure/Retry, R3 focus to first appended row, R4-R7 sent to implementer. Round 1 fixed in 1984c62 (251 prod lines). CI 47499561265 green on all three browsers. Merged as 7b56ebb75ca42438c5d7fde2ce3250e43c386d75."
     },
     {
       "id": "W17",
@@ -1401,11 +1586,11 @@
       "stack": "SW5",
       "branch": "feat/bond-screener-webapp-e2e-behaviour",
       "depends_on": [
-        "W16"
+        "W16c"
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74"
+        "docs/specs/bond-screener-web-lld.md §4"
       ],
       "acceptance": [
         "AC-5, AC-18 (I-WEB-03); AC-10, AC-12 (I-WEB-04); AC-11 (I-WEB-05); AC-13 (I-WEB-06); AC-16 (I-WEB-07); AC-14, AC-15 (I-WEB-08); AC-17 (I-WEB-09); AC-18 (I-WEB-12), against the mocked API",
@@ -1425,10 +1610,11 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 22,
+      "reviewed_sha": "da3265acd9c267e3e16ad7f366d189a20c6b6d2c",
+      "merge_effect": "CI only.",
+      "notes": " Implemented as 23f6414: 60 new Playwright tests per browser in 8 spec files, mock harness overrides/answerInTurn/heldInTurn/paused clock; no UI defects found, 0 production lines. Review round 1 at 23f6414 (CI 47502177786 green, 66/66 per browser): changes needed. R1 six tests lacked the other-origin assertion; R2 stale status rows; R3-R7 suggestions (advanceUntil overshoot, Retry facets, aria-busy and more failure paths, AC-5/AC-12 gaps, popover text). Sent to the implementer. Round 1 fixed in da3265a (75 tests per browser). CI 47504084478: 225 passed across 3 browsers. Merged as c3d87cdbce4acb58f54c3a35865ab81ff1c65216."
     },
     {
       "id": "W18",
@@ -1442,7 +1628,7 @@
       ],
       "estimated_prod_lines": 40,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a74.2 (Responsive, Themes), \u00a76, \u00a77"
+        "docs/specs/bond-screener-web-lld.md §4.2 (Responsive, Themes), §6, §7"
       ],
       "acceptance": [
         "AC-19: cards at 700 px, drawer at 900 px, no horizontal scroll at 360 px, on Chromium, WebKit (iPhone) and Firefox; AC-20: axe-core clean in both themes, keyboard reachable, footer text",
@@ -1460,10 +1646,11 @@
         "performance",
         "security"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 23,
+      "reviewed_sha": "1218718007a912d5b7f7a92fe34e1b965d928af0",
+      "merge_effect": "CI only.",
+      "notes": "From W16b review R7: axe aria-conditional-attr (aria-expanded on table tr, W9 markup) on every row will fail I-WEB-11; fix with treegrid semantics or aria-expanded on a button in the first cell (tech-debt row). Budget may need revisiting. Implemented as 23cb2d0 (about 126 prod lines): treegrid role with aria-level fixes aria-conditional-attr; infra/application/site-headers.json single source for CloudFront and vite preview; check_bundle.mjs 200,000-byte budget (86,202 now); FCP about 590 ms; webkit-iphone project. Review round 1 at 23cb2d0: changes needed. CI 47505935985 red (Firefox page crash on the axe drawer scan at 360 px). R2: plan owner chose the disclosure-button pattern (button aria-expanded in the first cell, native table) over treegrid. R3 Tab walk over grouped state; R4 tsconfig.e2e; R5 axe on group loading/error lines; R6 ci step name. Merged as a171e65 after review round 2 (code approved at 9cc82c4; docs-only R7-R9 fix in 1218718 checked by the orchestrator)."
     },
     {
       "id": "W12b",
@@ -1478,7 +1665,7 @@
       ],
       "estimated_prod_lines": 120,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a75",
+        "docs/specs/bond-screener-web-lld.md §5",
         "DPS docs/specs/data-processing-service-read-openapi.yaml 1.1.0"
       ],
       "acceptance": [
@@ -1495,10 +1682,12 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
-      "merge_effect": "CI only."
+      "status": "merged",
+      "pr": 24,
+      "reviewed_sha": "d18bc650e017f5484b7e8ce14b2eac1a875065f0",
+      "merge_effect": "CI only.",
+      "notes": "W12a review R6: name src/api/generated in AGENTS.md's 'Later PRs' sentence / map when adding it. | 2026-12-06: 272 production lines vs 120 estimate; user kept the size. Waits for the DPS follow-up D17b (quote two OpenAPI flow-mapping descriptions that split on a comma), then re-copies the contract and drops the check_fixtures stray-key workaround and its tech-debt row. | D17b merged as 952e73b (#114, [skip ci]); W12b re-copies from 952e73b.",
+      "merge_commit": "0e1f1c1"
     },
     {
       "id": "W19",
@@ -1514,7 +1703,7 @@
       ],
       "estimated_prod_lines": 170,
       "design_refs": [
-        "docs/specs/bond-screener-web-lld.md \u00a79.3",
+        "docs/specs/bond-screener-web-lld.md §9.3",
         "docs/decisions/0002-deploy-inactive-until-oidc-role.md"
       ],
       "acceptance": [
@@ -1532,12 +1721,18 @@
         "security",
         "runbook"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
+      "status": "merged",
+      "pr": 25,
+      "reviewed_sha": "dc87f5f392efad88f0bb71c128de925dcf9b477e",
       "test_scope": "S-WEB-01 runs at release only, once the user has activated deploys",
       "user_action": "After this merges and after the bundled DPS deploy: the user creates the OIDC deploy role (LLD 8.1, ssm:GetParameter, possibly kms:Decrypt) and sets AWS_ROLE_TO_ASSUME and HOSTED_ZONE_ID; the next push or a manual run deploys and runs S-WEB-01.",
-      "merge_effect": "deploy.yml runs on push to main; its gate finds the secrets absent and deploys nothing (decision 0002)."
+      "merge_effect": "deploy.yml runs on push to main; its gate finds the secrets absent and deploys nothing (decision 0002).",
+      "notes": [
+        "From W14 review R7: terraform init must pass -backend-config=region= the same value as TF_VAR_aws_region.",
+        "W15 review: R1 add a check-infra static guard that no output references screener_origin_secret / data.aws_ssm_parameter (or reword testing-strategy I-INF line to 'the three outputs are not sensitive'); R2 state in var.aws_region description that it must equal data-processing-service's region (SSM parameter read via default provider).",
+        "2026-12-06: user kept 312 production lines (est. 170) and chose a main-only gate (refs/heads/main), like DPS."
+      ],
+      "merge_commit": "4449fc2"
     }
   ]
 }

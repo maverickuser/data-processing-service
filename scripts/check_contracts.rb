@@ -5,8 +5,9 @@
 # - each OpenAPI document has the same content in its YAML and JSON forms and the core sections;
 # - every schema in an OpenAPI document uses only JSON Schema 2020-12 and OpenAPI 3.1 keywords (or
 #   x- extensions), with well-formed subschema lists and maps;
-# - no OpenAPI document holds a null value, except as a literal instance (a schema's const, default,
-#   enum, example or examples), inside an example payload, or under an x- extension. A plain YAML
+# - no OpenAPI document holds a null value, except as a literal instance (a schema's const, default
+#   or example, or an item of its enum or examples, which must be lists), inside an example payload
+#   (an `example`, or the `value` of an Example Object), or under an x- extension. A plain YAML
 #   scalar with a comma inside a flow mapping, such as `{ description: a, b }`, parses as a stray key
 #   `b` with a null value, so this catches a description cut short (D17b).
 require 'json'
@@ -32,10 +33,10 @@ SCHEMA_KEYWORDS = %w[
   title description default deprecated readOnly writeOnly examples
   discriminator xml externalDocs example
 ].freeze
-# Keywords whose value is a literal instance, or a list of them, where null is a meaningful value.
-LITERAL_KEYWORDS = %w[const default enum example examples].freeze
-# Document keys whose subtree is an example payload, never a schema or a structural null.
-EXAMPLE_KEYS = %w[example examples].freeze
+# Keywords whose value is a literal instance, where null is a meaningful value.
+LITERAL_KEYWORDS = %w[const default example].freeze
+# Keywords whose value is a list of literal instances; null is meaningful only as an item.
+LITERAL_LIST_KEYWORDS = %w[enum examples].freeze
 # Keywords holding one subschema, a list of subschemas, or a map from names to subschemas.
 SUBSCHEMA_KEYWORDS = %w[
   not if then else items contains additionalProperties propertyNames
@@ -104,6 +105,8 @@ def schema_failures(schema, where)
     path = "#{where}/#{keyword}"
     if LITERAL_KEYWORDS.include?(keyword)
       next
+    elsif LITERAL_LIST_KEYWORDS.include?(keyword)
+      failures << "#{path}: not a list" unless value.is_a?(Array)
     elsif value.nil?
       failures << "#{where}: #{keyword} is null"
     elsif SUBSCHEMA_KEYWORDS.include?(keyword)
@@ -123,9 +126,23 @@ def schema_failures(schema, where)
   failures
 end
 
+# Returns the failures of a map from names to Example Objects (or Reference Objects): each is checked
+# like the rest of the document, except its `value`, which is an example payload.
+def example_map_failures(examples, where)
+  return ["#{where}: not a mapping"] unless examples.is_a?(Hash)
+
+  examples.flat_map do |name, example|
+    path = "#{where}/#{name}"
+    next document_failures(example, path) unless example.is_a?(Hash)
+
+    example.flat_map { |key, value| key.to_s == 'value' ? [] : document_failures({ key => value }, path) }
+  end
+end
+
 # Returns the failures of an OpenAPI document outside and inside its schemas: a null value anywhere,
 # and the schema failures of the named component schemas and of each `schema` of a parameter,
-# header or media type, wherever it appears. Example payloads and x- extensions are not inspected.
+# header or media type, wherever it appears. An `example` payload, the `value` of an Example
+# Object, and x- extensions are not inspected.
 def document_failures(node, where)
   case node
   when nil
@@ -134,8 +151,10 @@ def document_failures(node, where)
     node.flat_map do |key, value|
       key = key.to_s
       path = "#{where}/#{key}"
-      if EXAMPLE_KEYS.include?(key) || key.start_with?('x-')
+      if key == 'example' || key.start_with?('x-')
         []
+      elsif key == 'examples'
+        example_map_failures(value, path)
       elsif key == 'schema'
         schema_failures(value, path)
       elsif key == 'schemas' && where.end_with?('/components')

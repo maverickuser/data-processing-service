@@ -1,11 +1,11 @@
 # 0011 — Screener read endpoints for the bond screener webapp, served from an in-memory copy
 
-Date: 2026-11-28 (revised twice at G2 review and once at G3 review, the same day; G2 and G3 of the [bond-screener-webapp plan](../plans/active/bond-screener-webapp.md) approved 2026-11-28)
+Date: 2026-11-28 (revised twice at G2 review and once at G3 review, the same day; G2 and G3 of the [bond-screener-webapp plan](../plans/completed/bond-screener-webapp.md) approved 2026-11-28)
 Status: accepted
 
 ## Context
 
-The owner approved, at G1 on 2026-11-28, a public bond screener at `https://bonds.kagent.app` ([requirement](../plans/active/bond-screener-webapp/requirement.md), [HLD](../specs/bond-screener-webapp-hld.md)). It must filter, sort, page and count bonds on the server, from the data this service holds, with no snapshot, rebuild job or derived table. The read API serves one ISIN at a time and cannot list, filter or count securities by their attributes.
+The owner approved, at G1 on 2026-11-28, a public bond screener at `https://bonds.kagent.app` ([requirement](../plans/completed/bond-screener-webapp/requirement.md), [HLD](../specs/bond-screener-webapp-hld.md)). It must filter, sort, page and count bonds on the server, from the data this service holds, with no snapshot, rebuild job or derived table. The read API serves one ISIN at a time and cannot list, filter or count securities by their attributes.
 
 The G2 review changed the design twice. Each change is recorded in the requirement as "Amended at G2 review".
 

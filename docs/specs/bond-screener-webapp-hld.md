@@ -1,6 +1,6 @@
 # Bond Screener webapp — high-level design
 
-Status: approved at G2 and G3 (2026-11-28), revised twice at G2 review and once at G3 review · Requirement: [requirement.md](../plans/active/bond-screener-webapp/requirement.md) (with its G2 amendments) · Plan: [bond-screener-webapp.md](../plans/active/bond-screener-webapp.md) · Decision: [0011](../decisions/0011-live-screener-read-api.md)
+Status: approved at G2 and G3 (2026-11-28), revised twice at G2 review and once at G3 review · Requirement: [requirement.md](../plans/completed/bond-screener-webapp/requirement.md) (with its G2 amendments) · Plan: [bond-screener-webapp.md](../plans/completed/bond-screener-webapp.md) · Decision: [0011](../decisions/0011-live-screener-read-api.md)
 
 This document is authoritative for the cross-repository design of the feature. Each repository's LLD is authoritative for its internals: this repository's [LLD sections 20.6–20.11](structured-file-processing-lld.md#206-screener-universe-and-derived-attributes), and the webapp's [bond-screener-web LLD](https://github.com/maverickuser/bond-screener-web/blob/main/docs/specs/bond-screener-web-lld.md).
 
