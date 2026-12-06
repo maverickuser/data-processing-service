@@ -13,6 +13,7 @@ A Java/Spring Boot service on AWS Lambda and API Gateway that turns files fetche
 - The bhavcopy also supplies each security's coupon rate, which takes priority over NSDL's.
 - A trade for an unknown ISIN creates an ISIN-only security and emits a CloudEvent asking the fetch service for its details. A traded security still missing a detail is asked for again, at most 3 requests in all, at least a day apart.
 - Public read APIs serve securities, daily market summaries, job status, and data-completeness metrics.
+- A bond screener lists, filters, groups and counts the traded bonds from an in-memory copy of that data, through `GET /v1/screener/bonds` and `GET /v1/screener/facets`; browsers reach it only through the bond-screener-web CloudFront distribution, which adds the origin secret (decision 0011).
 
 It does not download source files, and it does not expose any write operation on its public API.
 
@@ -21,7 +22,7 @@ It does not download source files, and it does not expose any write operation on
 1. `docs/README.md` — documentation map and which file is authoritative for what.
 2. `docs/specs/structured-file-processing-lld.md` — the design. It is the source of truth for behaviour, and its sections agree with each other; a contradiction is a defect to fix, not resolved by section order. `docs/decisions/` explains each change made after the plan; every record also updates the LLD.
 3. `contracts/*.yaml` — the four processing contracts (two stages per dataset). They override the illustrative YAML in LLD section 6.
-4. `docs/specs/data-processing-service-openapi.yaml` (submission) and `docs/specs/data-processing-service-read-openapi.yaml` (public reads).
+4. `docs/specs/data-processing-service-openapi.yaml` (submission) and `docs/specs/data-processing-service-read-openapi.yaml` (public reads, the screener included since 1.1.0).
 5. `docs/plans/implementation-status.md` — verified progress. `docs/plans/active/` holds the plan of any change that spans several PRs; `docs/plans/completed/` holds finished plans, including the original build plan; `docs/plans/tech-debt.md` lists known gaps.
 6. `docs/plans/implementation-context-spec.md` — toolchain pins, deployment inputs, and what is still pending.
 7. `docs/engineering/java-standards.md`, `docs/engineering/testing-strategy.md`, `docs/engineering/pr-review.md` — how code is written, tested, and reviewed.
@@ -50,7 +51,7 @@ src/main/java/com/bondplatform/dataprocessing/
   outbox/                       outbox table, dispatcher, SQS publishers
   pipeline/                     dataset handlers joining source, both stages, and publication for a job
   review/                       public read APIs
-  screener/                     bond screener: rating values, derived row attributes, origin check of /v1/screener, the copy loader, holder and warm-up, the query parser, the controller of both screener routes, their request log and metrics (no API Gateway route yet)
+  screener/                     bond screener: rating values, derived row attributes, origin check of /v1/screener, the copy loader, holder and warm-up, the query parser, the controller of both screener routes, their request log and metrics
   operations/                   retention cleanup, failing of stuck jobs
   lambda/                       thin Lambda entry points: read API (with the screener warm-up), submission API, queue, sweeper, retention, migration
   shared/                       value types (Isin, Percent), clock and ID suppliers, problem details
@@ -130,7 +131,7 @@ The planned build (nine stacks, plan PRs 00–48) is complete. New work is one P
 
 ## CI and CD
 
-GitHub Actions only. `ci.yml` runs on every pull request, whatever its base branch, without AWS credentials, as staged jobs: compile, then static analysis, unit tests and coverage, and contracts and documentation; integration tests after unit tests; package last. The `ci passed` job succeeds only when every stage did and is the check required on `main`. `load.yml` runs `make test-load`, also without AWS credentials, on pull requests that touch `screener/**` or `db/migration/**`; it is not part of `ci passed` (LLD 20.9). **Every merge to `main` deploys to production** (`deploy.yml`, also runnable by hand), so a PR must be safe to release as it stands. Deployment and the manual application teardown (`destroy-application.yml`) assume an AWS role through OIDC using the `AWS_ROLE_TO_ASSUME` secret. Teardown removes only `infra/application`; it never removes the database or any S3 bucket. It does delete the SQS queues (dead-letter messages included) and the function log groups. Smoke tests (`smoke.yml`) run after each successful deployment, send only unsigned requests, and need no AWS credentials. Pull requests never touch real AWS.
+GitHub Actions only. `ci.yml` runs on every pull request, whatever its base branch, without AWS credentials, as staged jobs: compile, then static analysis, unit tests and coverage, and contracts and documentation; integration tests after unit tests; package last. The `ci passed` job succeeds only when every stage did and is the check required on `main`. `load.yml` runs `make test-load`, also without AWS credentials, on pull requests that touch `screener/**` or `db/migration/**`; it is not part of `ci passed` (LLD 20.9). **Every merge to `main` deploys to production** (`deploy.yml`, also runnable by hand), so a PR must be safe to release as it stands. Deployment and the manual application teardown (`destroy-application.yml`) assume an AWS role through OIDC using the `AWS_ROLE_TO_ASSUME` secret. Teardown removes only `infra/application`; it never removes the database or any S3 bucket. It does delete the SQS queues (dead-letter messages included) and the function log groups. Smoke tests (`smoke.yml`: S-01, S-02, and the screener's S-06 and S-07) run after each successful deployment, never on a pull request, send only unsigned requests without the origin secret, and need no AWS credentials. Pull requests never touch real AWS.
 
 ## Context management
 

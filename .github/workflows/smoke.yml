@@ -1,5 +1,5 @@
 name: Smoke
-# S-01 and S-02 against the deployed service, after every successful deployment and on demand.
+# S-01, S-02, S-06 and S-07 against the deployed service, after every successful deployment and on demand.
 # The requests are unsigned, so this workflow needs no AWS role and no secrets.
 on:
   workflow_run:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   smoke:
-    name: Smoke cases S-01 and S-02
+    name: Smoke cases S-01, S-02, S-06 and S-07
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'

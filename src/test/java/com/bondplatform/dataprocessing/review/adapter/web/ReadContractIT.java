@@ -108,11 +108,14 @@ class ReadContractIT extends PostgresIntegrationTest {
     check(http, SECURITIES, 400, get(SECURITIES).param("pageToken", "changed"));
     check(http, METRICS, 200, get(METRICS));
 
-    // A 500 cannot be caused from outside; HttpErrorResponsesIT checks its problem shape
+    // A 500 cannot be caused from outside; HttpErrorResponsesIT checks its problem shape. The
+    // screener operations need the origin header and a movable clock: ScreenerContractIT covers
+    // them
     assertThat(covered)
         .containsAll(
             ReadOpenApi.documentedResponses().stream()
                 .filter(response -> !response.endsWith(" 500"))
+                .filter(response -> !response.startsWith("/v1/screener/"))
                 .toList());
     String all = String.join("\n", bodies);
     assertThat(all).contains(ISIN, "BSE_fgroup01012026.csv");

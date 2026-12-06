@@ -140,6 +140,7 @@ The G2 review changed the design twice. Each change is recorded in the requireme
 - Until the routes exist, the additions live in `docs/specs/screener-read-openapi-proposal.yaml`. Two reasons:
   - the read function serves the committed read OpenAPI at `/docs` as the description of the deployed API;
   - `ReadContractIT` requires every documented response to be exercised.
+- The routes PR (D17) merged the proposal into the read OpenAPI YAML and its generated JSON as 1.1.0 and deleted the proposal file.
 
 **Wording fix.**
 

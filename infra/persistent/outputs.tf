@@ -39,3 +39,8 @@ output "screener_origin_secrets" {
   value       = local.screener_origin_secrets
   sensitive   = true
 }
+
+output "database_identifier" {
+  description = "The DB instance identifier, the DBInstanceIdentifier dimension of its AWS/RDS metrics."
+  value       = aws_db_instance.database.identifier
+}

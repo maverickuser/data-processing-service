@@ -37,6 +37,14 @@ variable "enable_live_triggers" {
   description = "Enable API routes, queue consumption, and schedule targets only after a successful migration and alias promotion."
 }
 
+# LLD section 23.6: the deploy that introduces the screener creates its routes and warm-up only
+# after the read alias points at a version with ReadApiHandler, so the old version never gets them.
+variable "enable_screener_triggers" {
+  type        = bool
+  default     = true
+  description = "Create the two screener routes and the warm-up target and permission; off in the first apply of the deploy that introduces them."
+}
+
 variable "persistent_state_bucket" {
   type    = string
   default = "data-processing-service-terraform-state"
@@ -96,6 +104,12 @@ variable "read_throttle" {
   type        = object({ rate_limit = number, burst_limit = number })
   default     = { rate_limit = 20, burst_limit = 40 }
   description = "API Gateway throttling for the public read routes, per second."
+}
+
+variable "screener_throttle" {
+  type        = object({ rate_limit = number, burst_limit = number })
+  default     = { rate_limit = 10, burst_limit = 20 }
+  description = "API Gateway throttling of each screener route, per second (LLD section 20.10)."
 }
 
 variable "submission_throttle" {
