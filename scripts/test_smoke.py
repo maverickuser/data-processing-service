@@ -39,7 +39,7 @@ elif url.endswith("/v1/screener/facets") or url.endswith("/v1/screener/bonds?rat
     if has_header != (route == "BONDS"):
         raise SystemExit("Wrong origin header use: " + " ".join(args))
     status = os.environ.get(route + "_STATUS", "403")
-    content_type = "application/problem+json"
+    content_type = os.environ.get(route + "_TYPE", "application/problem+json")
     body = os.environ.get(route + "_BODY", '{"status":403,"code":"FORBIDDEN"}')
     headers.append("cache-control: " + os.environ.get(route + "_CACHE", "no-store"))
 else:
@@ -127,6 +127,7 @@ class SmokeScriptTest(unittest.TestCase):
                 ("STATUS", "200"),
                 ("BODY", '{"status":403,"code":"OTHER"}'),
                 ("CACHE", "public, max-age=60"),
+                ("TYPE", "application/json"),
             ):
                 with self.subTest(route=route, **{name: value}):
                     self.environment[route + "_" + name] = value

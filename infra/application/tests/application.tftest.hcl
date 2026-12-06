@@ -650,9 +650,11 @@ run "five_screener_alarms_follow_the_design" {
       aws_cloudwatch_metric_alarm.database_cpu_credits.evaluation_periods == 3 &&
       aws_cloudwatch_metric_alarm.database_cpu_credits.datapoints_to_alarm == 3 &&
       aws_cloudwatch_metric_alarm.database_cpu_credits.comparison_operator == "LessThanThreshold" &&
-      aws_cloudwatch_metric_alarm.database_cpu_credits.threshold == 50
+      aws_cloudwatch_metric_alarm.database_cpu_credits.threshold == 50 &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.statistic == "Minimum" &&
+      aws_cloudwatch_metric_alarm.database_cpu_credits.treat_missing_data == "notBreaching"
     )
-    error_message = "The credit alarm fires when the database's CPU credit balance is below 50 for 3 five-minute periods."
+    error_message = "The credit alarm fires when the database's minimum CPU credit balance is below 50 for 3 five-minute periods; missing data is not breaching."
   }
 
   assert {
