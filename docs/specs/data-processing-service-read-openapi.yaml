@@ -520,7 +520,7 @@ components:
         allotmentDate: { type: [string, 'null'], format: date }
         redemptionDate: { type: [string, 'null'], format: date }
         originalFaceValue: { type: [number, 'null'], description: NSDL instrument issuePrice. }
-        totalIssueSize: { type: [number, 'null'], description: NSDL instrument totalIssueSize, in crore rupees. }
+        totalIssueSize: { type: [number, 'null'], description: 'NSDL instrument totalIssueSize, in crore rupees.' }
         seniorityRepayment: { type: [string, 'null'], description: NSDL instrument seniorityRepayment. }
         couponRate:
           oneOf: [{ $ref: '#/components/schemas/Percent' }, { type: 'null' }]
@@ -773,7 +773,7 @@ components:
           required: [matching, ratedAOrBetter, issuers]
           properties:
             matching: { type: integer, minimum: 0 }
-            ratedAOrBetter: { type: integer, minimum: 0, description: Matching bonds rated AAA, AA or A. }
+            ratedAOrBetter: { type: integer, minimum: 0, description: 'Matching bonds rated AAA, AA or A.' }
             issuers: { type: integer, minimum: 0, description: Distinct issuer names among matching bonds. }
         groups:
           type: object
