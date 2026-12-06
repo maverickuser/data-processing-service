@@ -202,6 +202,54 @@ class CheckContractsTest(unittest.TestCase):
         for keyword in ("allOf", "anyOf", "oneOf", "prefixItems"):
             self.assertIn(f"components/schemas/Malformed/{keyword}: not a list", result.stderr)
 
+    def test_enum_and_examples_that_are_not_lists_fail(self):
+        document = self.read_openapi()
+        properties = document["components"]["schemas"]["IsinPage"]["properties"]
+        properties["nextToken"].update({"enum": None, "examples": {"a": 1}})
+        properties["items"]["items"].update({"enum": "a", "examples": None})
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        for location in ("nextToken", "items/items"):
+            for keyword in ("enum", "examples"):
+                self.assertIn(f"components/schemas/IsinPage/properties/{location}/{keyword}: not a list", result.stderr)
+
+    def test_example_object_is_checked_except_its_value(self):
+        document = self.read_openapi()
+        media = document["paths"]["/v1/securities"]["get"]["responses"]["200"]["content"]["application/json"]
+        media["examples"] = {
+            "first": {"summary": None, "description": None, "value": None},
+            "second": None,
+            "third": {"value": {"items": [None]}, "x-note": None},
+        }
+        document["components"]["parameters"]["Isin"]["examples"] = ["not", "a", "mapping"]
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        examples = "paths//v1/securities/get/responses/200/content/application/json/examples"
+        for failure in (
+            f"{examples}/first/summary: null value",
+            f"{examples}/first/description: null value",
+            f"{examples}/second: null value",
+            "components/parameters/Isin/examples: not a mapping",
+        ):
+            self.assertIn(failure, result.stderr)
+        self.assertNotIn("first/value", result.stderr)
+        self.assertNotIn("/third", result.stderr)
+
+    def test_extension_inside_a_schema_keyword_value_is_not_inspected(self):
+        document = self.read_openapi()
+        next_token = document["components"]["schemas"]["IsinPage"]["properties"]["nextToken"]
+        next_token["xml"] = {"name": "token", "x-note": None}
+        next_token["externalDocs"] = {"url": "https://example.com", "x-owner": {"team": None}}
+        self.write_read_openapi(document)
+        self.assertEqual(self.run_check().returncode, 0, self.run_check().stderr)
+        next_token["xml"]["name"] = None
+        self.write_read_openapi(document)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("components/schemas/IsinPage/properties/nextToken/xml/name: null value", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

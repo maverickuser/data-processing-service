@@ -64,7 +64,7 @@ test-load:
 	fi; \
 	echo "test-load: ScreenerCopyRefreshLoadIT ran $$tests tests ($${skipped:-0} skipped)"
 
-## check-contracts: the four processing contracts are present and well formed; each OpenAPI document is equal in YAML and JSON, and its schemas use only JSON Schema 2020-12 and OpenAPI 3.1 keywords, none null
+## check-contracts: the four processing contracts are present and well formed; each OpenAPI document is equal in YAML and JSON, its schemas use only JSON Schema 2020-12 and OpenAPI 3.1 keywords, and it holds no null value except a schema's literal values, example payloads and x- extensions
 check-contracts:
 	python3 scripts/test_check_contracts.py
 	ruby scripts/check_contracts.rb
