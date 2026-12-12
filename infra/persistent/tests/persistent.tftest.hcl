@@ -108,6 +108,53 @@ run "database_is_private_encrypted_and_iam_authenticated" {
   }
 }
 
+# The instance deleted by hand on 2026-11-02 comes back from its final snapshot, with
+# every protection of the original. ignore_changes and prevent_destroy are not visible to a test;
+# the configuration review checks them.
+run "database_is_restored_from_the_final_snapshot_and_stays_protected" {
+  command = plan
+
+  assert {
+    condition     = aws_db_instance.database.snapshot_identifier == "data-processing-service-final"
+    error_message = "The database must be restored from the snapshot data-processing-service-final, not created empty."
+  }
+
+  assert {
+    condition = (
+      aws_db_instance.database.identifier == "data-processing-service" &&
+      aws_db_instance.database.replicate_source_db == null &&
+      length(aws_db_instance.database.restore_to_point_in_time) == 0 &&
+      length(aws_db_instance.database.s3_import) == 0
+    )
+    error_message = "The restore keeps the instance identifier and uses no other creation source."
+  }
+
+  assert {
+    condition = (
+      aws_db_instance.database.deletion_protection &&
+      !aws_db_instance.database.skip_final_snapshot &&
+      aws_db_instance.database.final_snapshot_identifier == "data-processing-service-final" &&
+      aws_db_instance.database.backup_retention_period == 7 &&
+      !aws_db_instance.database.delete_automated_backups
+    )
+    error_message = "The restored database keeps deletion protection, its backups and a final snapshot."
+  }
+
+  assert {
+    condition = (
+      aws_db_instance.database.storage_encrypted &&
+      !aws_db_instance.database.publicly_accessible &&
+      aws_db_instance.database.iam_database_authentication_enabled &&
+      aws_db_instance.database.manage_master_user_password &&
+      aws_db_instance.database.password == null &&
+      aws_db_instance.database.username == "processing_master" &&
+      aws_db_instance.database.db_name == "data_processing" &&
+      aws_db_instance.database.parameter_group_name == "data-processing-service"
+    )
+    error_message = "The restored database stays encrypted, private, IAM-authenticated, with an RDS-managed master password and the snapshot's names."
+  }
+}
+
 run "database_admits_only_the_processing_functions" {
   command = plan
 
