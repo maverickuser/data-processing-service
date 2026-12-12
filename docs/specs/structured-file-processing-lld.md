@@ -2041,7 +2041,7 @@ Agreed 2026-10-02. Accepted business data in `securities_data` is retained indef
 | `rejected_records`, `validation_issues` | PostgreSQL | 1 year, then deleted by a weekly scheduled cleanup |
 | Delivered `outbox_events` | PostgreSQL | Deleted 30 days after successful delivery; undelivered events are never purged |
 
-After the one-year cleanup a job still reports its stored `errorCount` and counts, while the error preview and error list return no entries; the rejected records remain in the run's canonical file. RDS automated daily backups are retained for 7 days with deletion protection enabled.
+After the one-year cleanup a job still reports its stored `errorCount` and counts, while the error preview and error list return no entries; the rejected records remain in the run's canonical file. RDS automated daily backups are retained for 7 days with deletion protection enabled. The instance was deleted by hand on 2026-11-02, leaving the manual snapshot `data-processing-service-final`; since 2026-12-12 the persistent root creates the instance by restoring that snapshot (its data and Flyway history), and a later change to the snapshot never replaces the instance ([infra README](../../infra/README.md#persistent-resources)).
 
 ### 21.2 Deployment sizing and network layout
 

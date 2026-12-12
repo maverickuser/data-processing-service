@@ -3,9 +3,16 @@
 # snapshot. The functions log in with IAM tokens as their own roles; the master password is
 # generated and kept by RDS in Secrets Manager, so this root creates and rotates no
 # database secret (the screener origin secret is in screener_origin_secret.tf).
+#
+# The instance is created by restoring restore_snapshot_identifier: the manual snapshot taken when
+# the first instance was deleted by hand on 2026-11-02, holding all data and the Flyway history up
+# to V11. It equals the final snapshot name, so a future destroy fails until that snapshot is
+# deleted or renamed (infra/README.md). snapshot_identifier is in ignore_changes, so changing or
+# deleting the snapshot later never replaces the restored instance.
 
 locals {
-  database_identifier = "data-processing-service"
+  database_identifier         = "data-processing-service"
+  restore_snapshot_identifier = "data-processing-service-final"
 }
 
 resource "aws_db_subnet_group" "database" {
@@ -59,7 +66,13 @@ resource "aws_cloudwatch_log_group" "postgres" {
 }
 
 resource "aws_db_instance" "database" {
-  identifier     = local.database_identifier
+  identifier          = local.database_identifier
+  snapshot_identifier = local.restore_snapshot_identifier
+
+  # On a restore the provider ignores db_name for PostgreSQL and does not send username or
+  # storage_encrypted; the snapshot carries the same values, so they cause no diff afterwards.
+  # It sets engine_version, allocated_storage, storage_type and manage_master_user_password with a
+  # ModifyDBInstance right after the restore; RDS then creates a new master secret.
   engine         = "postgres"
   engine_version = "16"
   instance_class = "db.t4g.micro"
@@ -99,5 +112,6 @@ resource "aws_db_instance" "database" {
 
   lifecycle {
     prevent_destroy = true
+    ignore_changes  = [snapshot_identifier]
   }
 }
