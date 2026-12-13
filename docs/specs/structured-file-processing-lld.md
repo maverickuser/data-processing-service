@@ -1406,9 +1406,22 @@ The rank orders the notches as listed in step 5, from `AAA` (1) to `D` (18).
 **Interest frequency.** The interest dates are the distinct `due_date`s of the row's `security_cash_flows` entries that meet all of these: from either source category, an `event_type` that is `INTEREST` after trimming and uppercasing, and a `due_date` that is set.
 
 1. `AT_MATURITY` when the whole schedule has exactly one distinct interest date and it equals `redemption_date`.
-2. Otherwise take up to 5 distinct dates nearest the as-of date: the latest date on or before the as-of date (if any) and the dates after it, in ascending order. A matured row takes its last 5 dates instead.
+2. Otherwise take up to 5 distinct dates nearest the as-of date: the latest date on or before the as-of date (if any) and the dates after it, in ascending order. When these reach the end of the schedule (their last date is the schedule's last date), take the schedule's last 5 dates instead, which contain them; a matured row also takes its last 5 dates (decision 0012).
 3. Fewer than 2 dates: `OTHER`.
-4. Otherwise classify each gap in days between consecutive dates. The frequency is the class of strictly more than half of the gaps; otherwise `OTHER`.
+4. Otherwise classify each gap in days between consecutive dates. The majority class of a list of gaps is the class of strictly more than half of them, unclassified gaps counted; with no gaps, or no such class, it is `OTHER`.
+5. **Short final period.** When the dates end on `redemption_date` and the final gap is shorter than the window of the majority class of the other gaps (below its lower bound), the frequency is that class. The final gap is then a stub, a shortened last period before redemption, as in a monthly bond paying on the 1st and redeemed on the 14th.
+6. Otherwise the frequency is the majority class of all the gaps.
+
+The stub is set aside only when it is shorter than the other gaps' class. A long final period (45 days after monthly gaps) stays in the majority rule, and a schedule whose other gaps have no majority class stays `OTHER`. A final gap that happens to fit a shorter class's window (30 days after quarterly gaps) is still a stub of the longer class.
+
+| Dates (redemption last) | Gaps | Frequency |
+|---|---|---|
+| As of 2026-12-13, the dates from as-of 2026-12-01, 2026-12-14 reach the end, so the last 5: 2026-09-01, 2026-10-01, 2026-11-01, 2026-12-01, 2026-12-14 | 30, 31, 30, 13 | `MONTHLY` |
+| 2026-10-01, 2026-11-01, 2026-11-14 | 31, 13 | `MONTHLY` |
+| 2026-03-31, 2026-06-30, 2026-07-20 | 91, 20 | `QUARTERLY` |
+| 2026-10-01, 2026-11-01, 2026-12-16 | 31, 45 | `OTHER` |
+| 2026-01-15, 2026-03-15, 2026-05-15, 2026-05-20 | 59, 61, 5 | `OTHER` |
+| 2026-12-01, 2026-12-14 (the whole schedule) | 13 | `OTHER` |
 
 | Gap in days | Class |
 |---|---|
@@ -1716,7 +1729,7 @@ Targets:
 3. **Cash flows.** Per universe ISIN, read on `security_cash_flows_interest_by_due_date`:
    - the count of distinct interest dates, capped at 2 (for the `AT_MATURITY` rule);
    - the up to 5 dates from the latest one on or before the as-of date;
-   - the last 5 dates.
+   - the last 5 dates, read for every row: a matured row and a row whose dates from the as-of date reach the end of the schedule classify these (section 20.6). Redemption comes from statement 1.
 
    Each ISIN's partial-redemption flag comes from `security_cash_flows_partial_redemptions`.
 

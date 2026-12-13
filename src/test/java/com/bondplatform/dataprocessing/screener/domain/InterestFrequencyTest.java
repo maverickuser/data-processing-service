@@ -8,7 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** Test case U-SCR-14: the gap windows of the interest frequencies (LLD section 20.6). */
+/**
+ * Test case U-SCR-14: the gap windows of the interest frequencies and the gaps shorter than them
+ * (LLD section 20.6).
+ */
 class InterestFrequencyTest {
 
   @ParameterizedTest(name = "{0} days -> {1}")
@@ -39,6 +42,29 @@ class InterestFrequencyTest {
   void classifiesEachGapByItsWindowWithBothEdgesIncluded(
       long gapDays, @Nullable InterestFrequency frequency) {
     assertThat(InterestFrequency.forGap(gapDays).orElse(null)).isEqualTo(frequency);
+  }
+
+  /** The short final period of LLD section 20.6: a gap below a periodic window, edges included. */
+  @ParameterizedTest(name = "{0} before {1} days -> {2}")
+  @CsvSource({
+    "MONTHLY, 24, true",
+    "MONTHLY, 25, false",
+    "MONTHLY, 40, false",
+    "QUARTERLY, 30, true",
+    "QUARTERLY, 84, true",
+    "QUARTERLY, 85, false",
+    "HALF_YEARLY, 174, true",
+    "HALF_YEARLY, 175, false",
+    "YEARLY, 354, true",
+    "YEARLY, 355, false",
+    "AT_MATURITY, -1, false",
+    "AT_MATURITY, 1, false",
+    "OTHER, -1, false",
+    "OTHER, 1, false"
+  })
+  void startsItsWindowAfterShorterGaps(
+      InterestFrequency frequency, long gapDays, boolean startsAfter) {
+    assertThat(frequency.windowStartsAfter(gapDays)).isEqualTo(startsAfter);
   }
 
   @Test
