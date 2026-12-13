@@ -43,6 +43,18 @@ public enum InterestFrequency {
   }
 
   /**
+   * Returns whether a gap is shorter than every gap this frequency's window covers, as a short
+   * final interest period of a bond paying at this frequency is (LLD section 20.6).
+   *
+   * @param gapDays the days between two consecutive interest dates
+   * @return true when this is a periodic frequency and the gap is below its window; always false
+   *     for {@link #AT_MATURITY} and {@link #OTHER}
+   */
+  public boolean windowStartsAfter(long gapDays) {
+    return PERIODIC.contains(this) && gapDays < shortestGapDays;
+  }
+
+  /**
    * Returns the periodic frequency whose window, bounds included, holds a gap.
    *
    * @param gapDays the days between two consecutive interest dates

@@ -251,6 +251,48 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
     assertThat(bond(copy, C).interestFrequency()).isEqualTo(InterestFrequency.AT_MATURITY);
   }
 
+  /**
+   * I-SCR-08: a short final interest period ending at redemption, read from the database the day
+   * before redemption (INE01CY077B7 was shown as {@code OTHER}).
+   */
+  @Test
+  void shortFinalInterestPeriodKeepsTheBondsFrequency() {
+    List.of(A, B, C).forEach(JdbcScreenerSourceIT.this::security);
+    List.of(A, B, C).forEach(isin -> summary(isin, "2026-06-12", "BSE", "1"));
+    // A: monthly on the 1st from 2024-07-01, then 13 days to redemption on 2026-06-14.
+    for (LocalDate due = LocalDate.parse("2024-07-01");
+        !due.isAfter(LocalDate.parse("2026-06-01"));
+        due = due.plusMonths(1)) {
+      cashFlow(A, "INTEREST", "Interest", due.toString(), "1");
+    }
+    cashFlow(A, "INTEREST", "Interest", "2026-06-14", "1");
+    cashFlow(A, "SCHEDULE", "Redemption", "2026-06-14", "1000");
+    // B: quarterly twice, then 20 days to redemption.
+    for (String due : List.of("2026-03-31", "2026-06-30", "2026-07-20")) {
+      cashFlow(B, "SCHEDULE", "Interest", due, "20");
+    }
+    // C: irregular gaps of 61 and 60 days, then 6 days to redemption.
+    for (String due : List.of("2026-04-15", "2026-06-15", "2026-08-14", "2026-08-20")) {
+      cashFlow(C, "SCHEDULE", "Interest", due, "20");
+    }
+    redeemOn(A, "2026-06-14");
+    redeemOn(B, "2026-07-20");
+    redeemOn(C, "2026-08-20");
+    LocalDate asOf = LocalDate.parse("2026-06-13");
+
+    InterestSchedule a = row(source.load(asOf), A).interestSchedule();
+    assertThat(a.datesFromAsOf()).containsExactlyElementsOf(dates("2026-06-01", "2026-06-14"));
+    assertThat(a.lastDates())
+        .containsExactlyElementsOf(
+            dates("2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-06-14"));
+
+    ScreenerCopy copy = loader(Instant.parse("2026-06-13T06:00:00Z")).load();
+    assertThat(copy.asOfDate()).isEqualTo(asOf);
+    assertThat(bond(copy, A).interestFrequency()).isEqualTo(InterestFrequency.MONTHLY);
+    assertThat(bond(copy, B).interestFrequency()).isEqualTo(InterestFrequency.QUARTERLY);
+    assertThat(bond(copy, C).interestFrequency()).isEqualTo(InterestFrequency.OTHER);
+  }
+
   /** I-SCR-06: each agency's loaded rating is the one the security API shows as current. */
   @Test
   void currentRatingsMatchTheSecurityApi() {
@@ -447,6 +489,15 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
 
   private static List<LocalDate> dates(String... values) {
     return Arrays.stream(values).map(LocalDate::parse).toList();
+  }
+
+  private void redeemOn(String isin, String redemptionDate) {
+    jdbc.sql(
+            "UPDATE securities_data.securities SET redemption_date = CAST(:date AS DATE)"
+                + " WHERE isin = :isin")
+        .param("date", redemptionDate)
+        .param("isin", isin)
+        .update();
   }
 
   private void security(String isin) {

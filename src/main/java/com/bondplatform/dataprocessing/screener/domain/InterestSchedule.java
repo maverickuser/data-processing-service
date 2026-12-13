@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.domain;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -53,10 +54,13 @@ public record InterestSchedule(
    *
    * <p>It is {@link InterestFrequency#AT_MATURITY} when the schedule has exactly one date and it is
    * the redemption date. Otherwise the dates are {@code lastDates} for a row that is {@linkplain
-   * Maturity#isMatured matured} at the as-of date and {@code datesFromAsOf} for any other; with
-   * fewer than 2 of them it is {@link InterestFrequency#OTHER}. Otherwise it is the periodic
-   * frequency whose window holds strictly more than half of the gaps between consecutive dates, or
-   * {@link InterestFrequency#OTHER} when none does.
+   * Maturity#isMatured matured} at the as-of date or whose {@code datesFromAsOf} reach the end of
+   * the schedule with their last date after the as-of date, and {@code datesFromAsOf} for any
+   * other; with fewer than 2 of them it is {@link InterestFrequency#OTHER}. When the dates end on
+   * the redemption date and the final gap is shorter than the window of the class holding strictly
+   * more than half of the other gaps, that final gap is a short final period and the frequency is
+   * that class. Otherwise it is the periodic frequency whose window holds strictly more than half
+   * of all the gaps, or {@link InterestFrequency#OTHER} when none does.
    *
    * @param redemptionDate the row's redemption date, or {@code null} when not known
    * @param asOfDate the copy's as-of date, the date {@code datesFromAsOf} was loaded for
@@ -66,20 +70,50 @@ public record InterestSchedule(
     if (distinctDateCount == 1 && lastDates.getFirst().equals(redemptionDate)) {
       return InterestFrequency.AT_MATURITY;
     }
-    List<LocalDate> dates =
-        Maturity.isMatured(redemptionDate, asOfDate) ? lastDates : datesFromAsOf;
+    List<LocalDate> dates = classifiedDates(redemptionDate, asOfDate);
     if (dates.size() < 2) {
       return InterestFrequency.OTHER;
     }
-    Map<InterestFrequency, Integer> gapsByClass = new EnumMap<>(InterestFrequency.class);
+    List<Long> gaps = new ArrayList<>();
     for (int index = 1; index < dates.size(); index++) {
-      long gapDays = ChronoUnit.DAYS.between(dates.get(index - 1), dates.get(index));
+      gaps.add(ChronoUnit.DAYS.between(dates.get(index - 1), dates.get(index)));
+    }
+    if (dates.getLast().equals(redemptionDate)) {
+      InterestFrequency beforeFinalGap = majorityClass(gaps.subList(0, gaps.size() - 1));
+      if (beforeFinalGap.windowStartsAfter(gaps.getLast())) {
+        return beforeFinalGap;
+      }
+    }
+    return majorityClass(gaps);
+  }
+
+  /**
+   * The dates the frequency is read from: the last dates for a matured row, and for a row whose
+   * dates from the as-of date reach the end of the schedule with an interest date still after the
+   * as-of date, which the last dates then contain; otherwise the dates from the as-of date.
+   */
+  private List<LocalDate> classifiedDates(@Nullable LocalDate redemptionDate, LocalDate asOfDate) {
+    if (Maturity.isMatured(redemptionDate, asOfDate) || datesFromAsOf.isEmpty()) {
+      return lastDates;
+    }
+    LocalDate lastFromAsOf = datesFromAsOf.getLast();
+    boolean endsAfterAsOf =
+        lastFromAsOf.equals(lastDates.getLast()) && lastFromAsOf.isAfter(asOfDate);
+    return endsAfterAsOf ? lastDates : datesFromAsOf;
+  }
+
+  /**
+   * Returns the periodic class holding strictly more than half of the gaps, unclassified gaps
+   * counted, or {@link InterestFrequency#OTHER} when none does or there are no gaps.
+   */
+  private static InterestFrequency majorityClass(List<Long> gaps) {
+    Map<InterestFrequency, Integer> gapsByClass = new EnumMap<>(InterestFrequency.class);
+    for (long gapDays : gaps) {
       InterestFrequency.forGap(gapDays)
           .ifPresent(frequency -> gapsByClass.merge(frequency, 1, Integer::sum));
     }
-    int gapCount = dates.size() - 1;
     return gapsByClass.entrySet().stream()
-        .filter(entry -> 2 * entry.getValue() > gapCount)
+        .filter(entry -> 2 * entry.getValue() > gaps.size())
         .map(Map.Entry::getKey)
         .findFirst()
         .orElse(InterestFrequency.OTHER);
