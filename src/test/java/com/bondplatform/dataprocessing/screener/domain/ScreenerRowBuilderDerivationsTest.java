@@ -20,10 +20,7 @@ class ScreenerRowBuilderDerivationsTest {
 
   private static final LocalDate AS_OF = LocalDate.parse("2026-11-28");
 
-  /**
-   * Quarterly up to 2025-12-15, all before the as-of date: the dates from the as-of date reach the
-   * end of the schedule, so matured or not the row reads its last dates (LLD section 20.6).
-   */
+  /** Quarterly up to 2025-12-15, so only a matured row, which takes its last dates, reads it. */
   private static final InterestSchedule ENDED_QUARTERLY =
       new InterestSchedule(
           2,
@@ -53,11 +50,11 @@ class ScreenerRowBuilderDerivationsTest {
       value = {
         "2025-12-15, true, QUARTERLY",
         "2026-11-27, true, QUARTERLY",
-        "2026-11-28, false, QUARTERLY",
-        "2026-11-29, false, QUARTERLY",
-        "-, false, QUARTERLY"
+        "2026-11-28, false, OTHER",
+        "2026-11-29, false, OTHER",
+        "-, false, OTHER"
       })
-  void isMaturedOnlyWhenRedemptionIsBeforeTheAsOfDateAndReadsTheLastDatesOfAnEndedSchedule(
+  void isMaturedOnlyWhenRedemptionIsBeforeTheAsOfDateAndThenReadsItsLastDates(
       @Nullable LocalDate redemptionDate, boolean matured, InterestFrequency frequency) {
     ScreenerBond bond =
         builder.build(

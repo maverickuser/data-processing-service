@@ -79,11 +79,13 @@ class InterestScheduleTest {
           matured with dates after redemption, so the last dates \
             | 2 | 2025-01-15 2025-02-15 2025-03-15 2025-04-15 2025-05-15 \
             | 2025-09-15 2025-12-15 2026-03-15 2026-06-15 2026-09-15 | 2025-03-31 | 2026-11-28 | QUARTERLY
-          not matured: redemption on the as-of date, the end reached, so the last dates \
-            | 2 | 2025-12-15 | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | 2025-12-15 \
-            | 2025-12-15 | QUARTERLY
-          not matured without a redemption date, the end reached, so the last dates | 2 | 2025-12-15 \
-            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | - | 2026-11-28 | QUARTERLY
+          not matured: redemption on the as-of date, so the dates from as-of | 2 | 2025-12-15 \
+            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | 2025-12-15 | 2025-12-15 | OTHER
+          not matured without a redemption date, so the dates from as-of | 2 | 2025-12-15 \
+            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | - | 2026-11-28 | OTHER
+          end reached with the last date after as-of, so the last dates \
+            | 2 | 2025-10-15 2025-12-15 \
+            | 2025-01-15 2025-04-15 2025-07-15 2025-10-15 2025-12-15 | - | 2025-12-14 | QUARTERLY
           exactly half with unclassified gaps: 2 monthly of 4 gaps \
             | 2 | 2026-01-15 2026-02-15 2026-03-15 2026-05-15 2026-07-15 \
             | 2026-01-15 2026-02-15 2026-03-15 2026-05-15 2026-07-15 | - | 2026-11-28 | OTHER
@@ -138,9 +140,9 @@ class InterestScheduleTest {
           INE01CY077B7: 2 dates from as-of, one gap of 13 days \
             | 2026-08-01 2026-09-01 2026-10-01 2026-11-01 2026-12-01 2026-12-14 | 2026-12-14 \
             | 2026-12-13 | MONTHLY
-          INE01CY077B7: on the redemption date \
+          INE01CY077B7: on the redemption date no date follows, so one date from as-of \
             | 2026-08-01 2026-09-01 2026-10-01 2026-11-01 2026-12-01 2026-12-14 | 2026-12-14 \
-            | 2026-12-14 | MONTHLY
+            | 2026-12-14 | OTHER
           INE01CY077B7: matured \
             | 2026-08-01 2026-09-01 2026-10-01 2026-11-01 2026-12-01 2026-12-14 | 2026-12-14 \
             | 2026-12-15 | MONTHLY
@@ -158,6 +160,16 @@ class InterestScheduleTest {
             | 2026-10-01 2026-11-01 2026-12-16 | 2026-12-16 | 2026-11-20 | OTHER
           long final period: 45 days after monthly, three regular gaps \
             | 2026-08-01 2026-09-01 2026-10-01 2026-11-01 2026-12-16 | 2026-12-16 | 2026-11-20 | MONTHLY
+          ended before as-of without a redemption date: one date from as-of \
+            | 2026-07-15 2026-08-15 2026-09-15 2026-10-15 | - | 2026-11-28 | OTHER
+          ended before as-of, redemption later: one date from as-of \
+            | 2026-07-15 2026-08-15 2026-09-15 2026-10-15 | 2027-01-15 | 2026-11-28 | OTHER
+          last date the day after as-of: the look-back \
+            | 2026-07-15 2026-08-15 2026-09-15 2026-10-15 | - | 2026-10-14 | MONTHLY
+          short first period: the look-back adds a 40-day gap \
+            | 2026-02-19 2026-03-31 2026-06-30 | 2026-06-30 | 2026-05-01 | OTHER
+          late change from monthly to one quarterly gap: the look-back reads the older class \
+            | 2026-03-01 2026-04-01 2026-05-01 2026-06-01 2026-09-01 | 2026-09-01 | 2026-07-01 | MONTHLY
           irregular: gaps of 59 and 61 days | 2026-01-15 2026-03-15 2026-05-15 | 2026-05-15 \
             | 2026-04-01 | OTHER
           irregular before a 5-day stub: no majority to compare it with \
