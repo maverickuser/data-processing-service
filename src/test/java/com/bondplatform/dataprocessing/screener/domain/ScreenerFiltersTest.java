@@ -37,11 +37,11 @@ class ScreenerFiltersTest {
   }
 
   @Test
-  void countsAllThirteenRows() {
+  void countsAllFifteenRows() {
     Builder all = new Builder();
     eachFilterRowSet().forEach(arguments -> setter(arguments).accept(all));
 
-    assertThat(all.build().activeGroupCount()).isEqualTo(13);
+    assertThat(all.build().activeGroupCount()).isEqualTo(15);
   }
 
   @Test
@@ -148,7 +148,9 @@ class ScreenerFiltersTest {
         row("seniority", b -> b.priorities = Set.of(RepaymentPriority.SENIOR)),
         row("interestFrequency", b -> b.frequencies = Set.of(InterestFrequency.MONTHLY)),
         row("structure", b -> b.structures = Set.of(Structure.REGULAR)),
-        row("hideDefaults", b -> b.hideDefaults = true));
+        row("hideDefaults", b -> b.hideDefaults = true),
+        row("price", b -> b.price = new PriceRange(new BigDecimal("1000"), null)),
+        row("creditEnhanced", b -> b.creditEnhancedOnly = true));
   }
 
   private static Arguments row(String name, Consumer<Builder> set) {
@@ -175,6 +177,8 @@ class ScreenerFiltersTest {
     Set<InterestFrequency> frequencies = Set.of();
     Set<Structure> structures = Set.of();
     boolean hideDefaults;
+    PriceRange price = PriceRange.WHOLE;
+    boolean creditEnhancedOnly;
 
     ScreenerFilters build() {
       return new ScreenerFilters(
@@ -190,7 +194,9 @@ class ScreenerFiltersTest {
           priorities,
           frequencies,
           structures,
-          hideDefaults);
+          hideDefaults,
+          price,
+          creditEnhancedOnly);
     }
   }
 }

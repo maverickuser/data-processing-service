@@ -6,6 +6,7 @@ import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroupKey;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.MaturityRange;
+import com.bondplatform.dataprocessing.screener.domain.PriceRange;
 import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
 import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
@@ -59,7 +60,10 @@ public final class ScreenerQueryParser {
           "seniority",
           "interestFrequency",
           "structure",
-          "hideDefaults");
+          "hideDefaults",
+          "priceMin",
+          "priceMax",
+          "creditEnhanced");
 
   /** The parameters only the bond list accepts. */
   private static final Set<String> LIST_NAMES =
@@ -70,6 +74,9 @@ public final class ScreenerQueryParser {
 
   /** No sign, no exponent, no leading zero, at most two decimals. */
   private static final Pattern DECIMAL = Pattern.compile("(?:0|[1-9][0-9]?)(?:\\.[0-9]{1,2})?");
+
+  /** A price in rupees: no sign, no exponent, no leading zero, at most 10 digits and 2 decimals. */
+  private static final Pattern PRICE = Pattern.compile("(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?");
 
   private static final BigDecimal QUARTER = new BigDecimal("0.25");
   private static final Pattern WHITE_SPACE = Pattern.compile("\\p{IsWhite_Space}");
@@ -166,7 +173,9 @@ public final class ScreenerQueryParser {
         enums(query, "seniority", RepaymentPriority.values()),
         enums(query, "interestFrequency", InterestFrequency.values()),
         enums(query, "structure", Structure.values()),
-        flag(query, "hideDefaults"));
+        flag(query, "hideDefaults"),
+        priceRange(query),
+        flag(query, "creditEnhanced"));
   }
 
   private static @Nullable String searchText(Map<String, List<String>> query) {
@@ -226,6 +235,26 @@ public final class ScreenerQueryParser {
     BigDecimal max = gridValue(query, "maturityMaxYears", top, top);
     requireOrdered(min, max, "maturityMinYears", "maturityMaxYears");
     return new MaturityRange(min, max);
+  }
+
+  private static PriceRange priceRange(Map<String, List<String>> query) {
+    BigDecimal min = price(query, "priceMin");
+    BigDecimal max = price(query, "priceMax");
+    if (min != null && max != null) {
+      requireOrdered(min, max, "priceMin", "priceMax");
+    }
+    return new PriceRange(min, max);
+  }
+
+  private static @Nullable BigDecimal price(Map<String, List<String>> query, String name) {
+    String text = single(query, name);
+    if (text == null) {
+      return null;
+    }
+    if (!PRICE.matcher(text).matches()) {
+      throw invalid(name);
+    }
+    return new BigDecimal(text);
   }
 
   private static BigDecimal gridValue(

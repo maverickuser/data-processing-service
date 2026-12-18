@@ -11,6 +11,7 @@ import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroupKey;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.MaturityRange;
+import com.bondplatform.dataprocessing.screener.domain.PriceRange;
 import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
 import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
@@ -296,6 +297,17 @@ class ScreenerQueryParserTest {
         refused(Map.of("includeMatured", List.of("TRUE")), notValid("includeMatured")),
         refused(Map.of("hideDefaults", List.of("True")), notValid("hideDefaults")),
         refused(Map.of("couponMin", List.of("16.25")), notValid("couponMin")),
+        refused(Map.of("priceMin", List.of("-1")), notValid("priceMin")),
+        refused(Map.of("priceMin", List.of("01")), notValid("priceMin")),
+        refused(Map.of("priceMax", List.of("1e5")), notValid("priceMax")),
+        refused(Map.of("priceMax", List.of("1.005")), notValid("priceMax")),
+        refused(Map.of("priceMax", List.of("12345678901")), notValid("priceMax")),
+        refused(Map.of("priceMax", List.of(MARKER)), notValid("priceMax")),
+        refused(Map.of("priceMin", List.of("1", "2")), oneValue("priceMin")),
+        refused(
+            Map.of("priceMin", List.of("1000.5"), "priceMax", List.of("1000")),
+            "The priceMin parameter must not exceed priceMax."),
+        refused(Map.of("creditEnhanced", List.of("yes")), notValid("creditEnhanced")),
         refused(Map.of("maturityMinYears", List.of("10.25")), notValid("maturityMinYears")),
         refused(Map.of("q", List.of(MARKER + "a".repeat(62))), tooLong("q")),
         refused(Map.of("q", List.of("a", "b")), oneValue("q")),
@@ -364,6 +376,31 @@ class ScreenerQueryParserTest {
   void keepsIssuerSearchAsSent() {
     assertThat(parser.parseFacets(Map.of("issuerSearch", List.of(" bank "))).issuerSearch())
         .isEqualTo(" bank ");
+  }
+
+  /**
+   * U-SCR-01, decision 0013: price bounds in rupees, either alone, and the credit-enhanced flag.
+   */
+  @Test
+  void readsPriceBoundsAndCreditEnhancedFlagOnBothRoutes() {
+    Map<String, List<String>> query =
+        Map.of(
+            "priceMin", List.of("0"),
+            "priceMax", List.of("9999999999.99"),
+            "creditEnhanced", List.of("true"));
+
+    ScreenerFilters list = parser.parseBondList(query).filters();
+    ScreenerFilters facets = parser.parseFacets(query).filters();
+
+    assertThat(list.priceRange())
+        .isEqualTo(new PriceRange(BigDecimal.ZERO, new BigDecimal("9999999999.99")));
+    assertThat(list.creditEnhancedOnly()).isTrue();
+    assertThat(facets).isEqualTo(list);
+    assertThat(parse("priceMax", "1000.5").priceRange())
+        .isEqualTo(new PriceRange(null, new BigDecimal("1000.5")));
+    assertThat(parse("priceMin", "100").priceRange())
+        .isEqualTo(new PriceRange(new BigDecimal("100"), null));
+    assertThat(parse("creditEnhanced", "false").creditEnhancedOnly()).isFalse();
   }
 
   private void assertRefusedFacets(Map<String, List<String>> query, String detail) {

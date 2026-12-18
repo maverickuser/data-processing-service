@@ -34,6 +34,8 @@ import org.jspecify.annotations.Nullable;
  * @param repaymentPriority the repayment priority
  * @param issuerType the issuer type
  * @param defaultOnRecord whether any agency's current rating has notch {@code D}
+ * @param creditEnhanced whether any agency's current rating is marked {@code (CE)} or {@code (SO)}
+ *     ({@link CreditEnhancement})
  */
 public record ScreenerBond(
     Isin isin,
@@ -53,7 +55,8 @@ public record ScreenerBond(
     Backing backing,
     RepaymentPriority repaymentPriority,
     IssuerType issuerType,
-    boolean defaultOnRecord)
+    boolean defaultOnRecord,
+    boolean creditEnhanced)
     implements BondSortKey {
 
   /**

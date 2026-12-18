@@ -206,6 +206,20 @@ class ScreenerRowBuilderTest {
     assertThat(bond.ratings()).hasSameSizeAs(currentRatings);
   }
 
+  /** U-SCR-17, decision 0013: any current rating marked (CE) or (SO), notched or not. */
+  @Test
+  void marksBondCreditEnhancedWhenAnyCurrentRatingCarriesTheMark() {
+    ScreenerBond enhanced =
+        builder.build(
+            security(), List.of(rating(CRISIL, "CRISIL AA"), rating(CARE, "CARE A (CE)")), AS_OF);
+    ScreenerBond plain = builder.build(security(), List.of(rating(CRISIL, "CRISIL AA")), AS_OF);
+    ScreenerBond unrated = builder.build(security(), List.of(), AS_OF);
+
+    assertThat(enhanced.creditEnhanced()).isTrue();
+    assertThat(plain.creditEnhanced()).isFalse();
+    assertThat(unrated.creditEnhanced()).isFalse();
+  }
+
   @Test
   void ordersRatingsByAgencyPreferenceThenNameWithMissingNameLast() {
     List<CurrentRatingRow> currentRatings =

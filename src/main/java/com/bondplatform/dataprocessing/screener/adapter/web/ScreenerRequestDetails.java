@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param mode {@code list}, {@code groups}, {@code group} or {@code facets}
  * @param sort the sort's wire name, or {@code null} for the facets
- * @param activeFilterGroups how many filter rows are set to other than their default, 0 to 13
+ * @param activeFilterGroups how many filter rows are set to other than their default, 0 to 15
  * @param pageSize the rows or groups returned; 0 until the use case has answered
  */
 record ScreenerRequestDetails(

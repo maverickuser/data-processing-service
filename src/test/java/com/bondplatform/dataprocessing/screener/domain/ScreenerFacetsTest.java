@@ -587,6 +587,69 @@ class ScreenerFacetsTest {
     return matches(rows, base, override).size();
   }
 
+  /**
+   * U-SCR-16, decision 0013: 17 price bins on a 1–2–5 scale from 0, the last open from ₹1 crore,
+   * edges inclusive below; unknown prices counted apart; the price range left out of its own
+   * histogram only.
+   */
+  @Test
+  void priceHistogramBinsCloseOnTheLogScaleAndIgnoresOnlyThePriceRange() {
+    List<ScreenerBond> rows =
+        List.of(
+            bond("INE000000001").price("99.99").build(),
+            bond("INE000000002").price("100").build(),
+            bond("INE000000003").price("1000.00").build(),
+            bond("INE000000004").price("101250.5").build(),
+            bond("INE000000005").price("10000000").build(),
+            bond("INE000000006").price("250000000").build(),
+            bond("INE000000007").price(null).build(),
+            bond("INE000000008").price("1000").rated("CARE", "CARE AAA").build());
+
+    ScreenerFacets priced =
+        ScreenerFacets.of(
+            rows,
+            filters(
+                b -> {
+                  b.price = new PriceRange(new BigDecimal("1000"), new BigDecimal("1000"));
+                  b.grades = Set.of(RatingGrade.UNRATED);
+                }),
+            AS_OF,
+            null);
+
+    PriceHistogram histogram = priced.priceHistogram();
+    assertThat(histogram.bins()).hasSize(17);
+    assertThat(histogram.bins().getFirst().from()).isEqualByComparingTo("0");
+    assertThat(histogram.bins().get(1).from()).isEqualByComparingTo("100");
+    assertThat(histogram.bins().get(1).to()).isEqualByComparingTo("200");
+    assertThat(histogram.bins().getLast().from()).isEqualByComparingTo("10000000");
+    assertThat(histogram.bins().getLast().to()).isNull();
+    assertThat(binCounts(histogram.bins(), PriceHistogram.Bin::count))
+        .isEqualTo(Map.of(0, 1, 1, 1, 4, 1, 10, 1, 16, 2));
+    assertThat(histogram.unknownCount()).isEqualTo(1);
+    assertThat(priced.totals().matching()).isEqualTo(1);
+  }
+
+  /** U-SCR-16, decision 0013: the credit-enhanced count leaves out only its own filter. */
+  @Test
+  void creditEnhancedCountIgnoresOnlyItsOwnFilter() {
+    List<ScreenerBond> rows =
+        List.of(
+            bond("INE000000001").rated("CRISIL", "CRISIL AA (CE)").build(),
+            bond("INE000000002").rated("CARE", "CARE A(SO)").build(),
+            bond("INE000000003").rated("ICRA", "[ICRA]AA").build(),
+            bond("INE000000004").rated("CRISIL", "CRISIL BBB (CE)").build());
+
+    ScreenerFacets onlyEnhanced =
+        ScreenerFacets.of(rows, filters(b -> b.creditEnhancedOnly = true), AS_OF, null);
+    ScreenerFacets ratedA =
+        ScreenerFacets.of(
+            rows, filters(b -> b.grades = Set.of(RatingGrade.AA, RatingGrade.A)), AS_OF, null);
+
+    assertThat(onlyEnhanced.creditEnhancedCount()).isEqualTo(3);
+    assertThat(onlyEnhanced.totals().matching()).isEqualTo(3);
+    assertThat(ratedA.creditEnhancedCount()).isEqualTo(2);
+  }
+
   private static List<ScreenerBond> matches(
       Collection<ScreenerBond> rows,
       Consumer<ScreenerFiltersTest.Builder> base,

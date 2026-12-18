@@ -273,6 +273,38 @@ class ScreenerBondMatcherTest {
     assertThat(matching(filters(b -> b.query = "ABCDEFGHIJKLMNOPQ"), row)).isEmpty();
   }
 
+  /** U-SCR-02, decision 0013: the price range through the matcher, ends inclusive. */
+  @Test
+  void priceRangeKeepsPricesWithinItsInclusiveEndsAndDropsUnknownPricesOnlyWhenActive() {
+    ScreenerBond atMin = bond("INE000000101").price("1000").build();
+    ScreenerBond atMax = bond("INE000000102").price("2000.00").build();
+    ScreenerBond above = bond("INE000000103").price("2000.01").build();
+    ScreenerBond unknown = bond("INE000000104").price(null).build();
+    ScreenerBond[] rows = {atMin, atMax, above, unknown};
+
+    assertThat(
+            matching(
+                filters(
+                    b -> b.price = new PriceRange(new BigDecimal("1000"), new BigDecimal("2000"))),
+                rows))
+        .containsExactly(atMin, atMax);
+    assertThat(matching(filters(b -> b.price = new PriceRange(new BigDecimal("2000"), null)), rows))
+        .containsExactly(atMax, above);
+    assertThat(matching(ScreenerFilters.NONE, rows)).containsExactly(rows);
+  }
+
+  /** U-SCR-02, decision 0013: creditEnhanced=true keeps marked rows; false keeps every row. */
+  @Test
+  void creditEnhancedKeepsOnlyMarkedRowsWhenSet() {
+    ScreenerBond marked = bond("INE000000111").rated("CRISIL", "CRISIL AA (CE)").build();
+    ScreenerBond plain = bond("INE000000112").rated("CRISIL", "CRISIL AA").build();
+
+    assertThat(matching(filters(b -> b.creditEnhancedOnly = true), marked, plain))
+        .containsExactly(marked);
+    assertThat(matching(filters(b -> b.creditEnhancedOnly = false), marked, plain))
+        .containsExactly(marked, plain);
+  }
+
   @Test
   void failedFacetGroupsNamesEachLeftOutGroupTheRowFails() {
     ScreenerBond row =
@@ -281,6 +313,7 @@ class ScreenerBondMatcherTest {
             .rated("CARE", "CARE BBB")
             .coupon("3")
             .redeems(AS_OF.plusYears(5), AS_OF)
+            .price("100500")
             .build();
     ScreenerFilters every =
         filters(
@@ -295,6 +328,8 @@ class ScreenerBondMatcherTest {
               b.issuers = Set.of("Other");
               b.coupon = new CouponRange(new BigDecimal("8"), new BigDecimal("16"));
               b.maturity = new MaturityRange(BigDecimal.ZERO, BigDecimal.ONE);
+              b.price = new PriceRange(null, new BigDecimal("1000"));
+              b.creditEnhancedOnly = true;
             });
     int allGroups = 0;
     for (FacetGroup group : FacetGroup.values()) {

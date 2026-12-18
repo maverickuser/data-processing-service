@@ -152,6 +152,54 @@ class ScreenerFacetsIT extends ScreenerHttpTest {
     assertThat(withinAYear.at("/couponHistogram/unknownCount").asInt()).isZero();
   }
 
+  /**
+   * I-SCR-10, decision 0013: stored NUMERIC close prices land in their log-scale bins, unknown
+   * prices apart, and the histogram leaves out only the price range; I-SCR-09: the credit-enhanced
+   * count leaves out only its own filter.
+   */
+  @Test
+  void priceHistogramAndCreditEnhancedCountIgnoreOnlyTheirOwnFilter() throws Exception {
+    String[] prices = {"99.99", "100.00", "10000000", null};
+    for (int index = 0; index < prices.length; index++) {
+      String isin = isin('P', index);
+      security(isin, "Priced", "8");
+      priced(isin, prices[index]);
+    }
+    rating(isin('P', 0), "CRISIL", "CRISIL AA (CE)");
+    rating(isin('P', 1), "CARE", "CARE A (SO)");
+    rating(isin('P', 2), "ICRA", "ICRA AA");
+
+    JsonNode all = facets("");
+    assertThat(counts(all.at("/priceHistogram/bins"))).isEqualTo(binned(17, 0, 1, 16));
+    assertThat(all.at("/priceHistogram/unknownCount").asInt()).isEqualTo(1);
+    assertThat(all.at("/creditEnhancedCount").asInt()).isEqualTo(2);
+
+    JsonNode cheap = facets("priceMax=100&creditEnhanced=true");
+    assertThat(cheap.at("/totals/matching").asInt()).isEqualTo(2);
+    assertThat(counts(cheap.at("/priceHistogram/bins"))).isEqualTo(binned(17, 0, 1));
+    assertThat(cheap.at("/priceHistogram/unknownCount").asInt()).isZero();
+    assertThat(cheap.at("/creditEnhancedCount").asInt()).isEqualTo(2);
+
+    JsonNode rated = facets("ratingGrade=AA");
+    assertThat(rated.at("/creditEnhancedCount").asInt()).isEqualTo(1);
+  }
+
+  private void priced(String isin, @Nullable String closePrice) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_daily_market_summaries
+              (isin, trade_date, exchange_name, security_code, close_price, traded_volume,
+               face_value, source_request_id, source_file, source_location, created_at,
+               updated_at)
+            VALUES (:isin, :tradeDate, 'BSE', '974000', CAST(:price AS NUMERIC), 1, 1000,
+                    gen_random_uuid(), 'f.csv', '1', now(), now())
+            """)
+        .param("isin", isin)
+        .param("tradeDate", asOf().minusDays(1))
+        .param("price", closePrice)
+        .update();
+  }
+
   /** I-SCR-11: the 40 largest issuers, the search, and the selected issuers added. */
   @Test
   void issuersAreTheFortyLargestWithSelectedOnesAdded() throws Exception {

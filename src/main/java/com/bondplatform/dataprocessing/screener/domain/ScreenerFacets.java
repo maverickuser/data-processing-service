@@ -18,8 +18,8 @@ import org.jspecify.annotations.Nullable;
  * Totals apply every filter; every other part applies every filter except its own group's.
  *
  * <p>Cost: one pass over {@code n} rows doing the filter checks of {@link ScreenerBondMatcher} once
- * per row, a constant number of counter updates, and a binary search over 32 or 20 bin edges; then
- * a sort of the {@code i} issuer names, {@code O(n + i log i)} in all.
+ * per row, a constant number of counter updates, and a binary search over 32, 20 or 17 bin edges;
+ * then a sort of the {@code i} issuer names, {@code O(n + i log i)} in all.
  *
  * @param totals the counts over the matching rows
  * @param ratingGrade every rating grade with its count, in wire order
@@ -32,6 +32,9 @@ import org.jspecify.annotations.Nullable;
  * @param issuers the top issuers by count then name, then each selected issuer that is missing
  * @param couponHistogram the coupon bins
  * @param maturityHistogram the maturity bins
+ * @param priceHistogram the close-price bins (decision 0013)
+ * @param creditEnhancedCount the credit-enhanced rows that pass every filter except {@code
+ *     creditEnhanced} (decision 0013)
  */
 public record ScreenerFacets(
     Totals totals,
@@ -44,7 +47,9 @@ public record ScreenerFacets(
     List<ValueCount<Structure>> structure,
     List<IssuerCount> issuers,
     CouponHistogram couponHistogram,
-    MaturityHistogram maturityHistogram) {
+    MaturityHistogram maturityHistogram,
+    PriceHistogram priceHistogram,
+    int creditEnhancedCount) {
 
   /** The most issuers listed by count. */
   public static final int TOP_ISSUERS = 40;
@@ -89,7 +94,8 @@ public record ScreenerFacets(
    *     from it
    * @param issuerSearch text the listed issuer names contain, ignoring case, or {@code null} for
    *     all
-   * @return the totals, the seven chip groups, the issuers and both histograms
+   * @return the totals, the seven chip groups, the issuers, the three histograms and the
+   *     credit-enhanced count
    * @throws IllegalArgumentException if {@code issuerSearch} is longer than 64 characters
    */
   public static ScreenerFacets of(
@@ -114,6 +120,9 @@ public record ScreenerFacets(
     Tally<Structure> structures = new Tally<>(Structure.class);
     int[] couponBins = new int[COUPON_BINS];
     int[] maturityBins = new int[MATURITY_BINS];
+    int[] priceBins = new int[PriceHistogram.EDGES.size()];
+    int priceUnknown = 0;
+    int creditEnhanced = 0;
     int matching = 0;
     int ratedAtLeastA = 0;
     int couponUnknown = 0;
@@ -166,6 +175,17 @@ public record ScreenerFacets(
           maturityBins[lastEdgeAtOrBelow(maturityEdges, redemption)]++;
         }
       }
+      if (counts(failed, FacetGroup.PRICE)) {
+        BigDecimal price = row.closePrice();
+        if (price == null) {
+          priceUnknown++;
+        } else {
+          priceBins[lastEdgeAtOrBelow(PriceHistogram.EDGES, price)]++;
+        }
+      }
+      if (counts(failed, FacetGroup.CREDIT_ENHANCEMENT) && row.creditEnhanced()) {
+        creditEnhanced++;
+      }
     }
     return new ScreenerFacets(
         new Totals(matching, ratedAtLeastA, matchingIssuers.size()),
@@ -178,7 +198,9 @@ public record ScreenerFacets(
         structures.counts(),
         issuers(issuerCounts, issuerSearch, filters.issuers()),
         new CouponHistogram(couponBins(couponBins), couponUnknown),
-        new MaturityHistogram(maturityBins(maturityBins), maturityUnknown, matured));
+        new MaturityHistogram(maturityBins(maturityBins), maturityUnknown, matured),
+        PriceHistogram.of(priceBins, priceUnknown),
+        creditEnhanced);
   }
 
   /**

@@ -75,7 +75,10 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
         | bit(FacetGroup.STRUCTURE, allows(filters.structures(), bond.structure()))
         | bit(FacetGroup.COUPON, filters.couponRange().matches(bond.couponRate()))
         | bit(FacetGroup.MATURITY, matchesMaturity(bond.redemptionDate()))
-        | bit(FacetGroup.ISSUER, matchesIssuer(bond.issuerName()));
+        | bit(FacetGroup.ISSUER, matchesIssuer(bond.issuerName()))
+        | bit(FacetGroup.PRICE, filters.priceRange().matches(bond.closePrice()))
+        | bit(
+            FacetGroup.CREDIT_ENHANCEMENT, !filters.creditEnhancedOnly() || bond.creditEnhanced());
   }
 
   private static int bit(FacetGroup group, boolean passes) {
