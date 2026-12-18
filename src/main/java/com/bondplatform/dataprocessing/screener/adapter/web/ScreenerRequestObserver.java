@@ -57,6 +57,9 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
   /** The slashes of {@code /v1/screener/bonds/{isin}}. */
   private static final long BOND_PATH_SLASHES = 4;
 
+  /** The last segment of {@code /v1/screener/bonds/{isin}/volumes} (decision 0015). */
+  private static final String VOLUMES = "/volumes";
+
   private final ScreenerCopyHolder holder;
   private final Metrics metrics;
   private final Clock clock;
@@ -183,8 +186,9 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
   }
 
   /**
-   * Returns {@code bonds}, {@code facets} or, for {@code /v1/screener/bonds/{isin}} (decision
-   * 0014), {@code bond} for a screener route, otherwise {@code null}.
+   * Returns {@code bonds}, {@code facets}, for {@code /v1/screener/bonds/{isin}} (decision 0014)
+   * {@code bond}, or for {@code /v1/screener/bonds/{isin}/volumes} (decision 0015) {@code volumes}
+   * for a screener route, otherwise {@code null}.
    */
   static @Nullable String routeOf(HttpServletRequest request) {
     String uri = request.getRequestURI();
@@ -194,24 +198,36 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
     return switch (path) {
       case BONDS -> "bonds";
       case FACETS -> "facets";
-      default -> isBondPath(path) && hasOneBondSegment(uri) ? "bond" : null;
+      default -> bondRoute(path, uri);
     };
   }
 
+  private static @Nullable String bondRoute(String path, String uri) {
+    if (!isBondPath(path)) {
+      return null;
+    }
+    long slashes = rawSlashes(uri);
+    if (slashes == BOND_PATH_SLASHES) {
+      return "bond";
+    }
+    boolean volumes =
+        path.endsWith(VOLUMES) && path.length() > BONDS.length() + 1 + VOLUMES.length();
+    return volumes && slashes == BOND_PATH_SLASHES + 1 ? "volumes" : null;
+  }
+
   /**
-   * Whether the raw path, before decoding, has one segment after {@code /bonds/}: an encoded slash
-   * inside the ISIN, which the controller still answers, keeps the request on the route {@code
-   * bond}.
+   * The slashes of the raw path, before decoding, or -1 with a trailing slash: an encoded slash
+   * inside the ISIN, which the controller still answers, keeps the request on its route.
    */
-  private static boolean hasOneBondSegment(String rawUri) {
+  private static long rawSlashes(String rawUri) {
     String raw = RAW_MATRIX_PARAMETERS.matcher(rawUri).replaceAll("");
     raw = RAW_REPEATED_SLASHES.matcher(raw).replaceAll("/");
-    return !raw.endsWith("/") && raw.chars().filter(c -> c == '/').count() == BOND_PATH_SLASHES;
+    return raw.endsWith("/") ? -1 : raw.chars().filter(c -> c == '/').count();
   }
 
   /**
    * Whether a normalized path starts as one bond's: {@code /v1/screener/bonds/} and more; {@link
-   * #hasOneBondSegment} checks, before decoding, that the rest is one segment.
+   * #rawSlashes} counts, before decoding, the segments of the rest.
    */
   private static boolean isBondPath(String path) {
     return path.startsWith(BONDS + "/") && path.length() > BONDS.length() + 1;

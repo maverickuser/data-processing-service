@@ -4,11 +4,13 @@ import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser;
 import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyHolder;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
 import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
 import com.bondplatform.dataprocessing.screener.application.ScreenerWarmUp;
+import com.bondplatform.dataprocessing.screener.application.VolumeSource;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.shared.application.Metrics;
 import java.time.Clock;
@@ -67,6 +69,12 @@ public class ScreenerConfiguration {
   public GetScreenerBondDetail getScreenerBondDetail(
       ScreenerCopyHolder holder, BondDetailSource source) {
     return new GetScreenerBondDetail(holder, source);
+  }
+
+  /** Answers volume series from the serving copy and a per-window read (decision 0015). */
+  @Bean
+  public GetScreenerVolumes getScreenerVolumes(ScreenerCopyHolder holder, VolumeSource source) {
+    return new GetScreenerVolumes(holder, source);
   }
 
   /** Reads the screener routes' query; stateless, so one serves every request. */

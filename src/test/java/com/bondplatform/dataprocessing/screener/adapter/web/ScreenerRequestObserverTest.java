@@ -18,6 +18,7 @@ import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerRequestObser
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyHolder;
@@ -126,6 +127,7 @@ class ScreenerRequestObserverTest {
   private final ListScreenerBonds listBonds = mock(ListScreenerBonds.class);
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
   private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);
+  private final GetScreenerVolumes getVolumes = mock(GetScreenerVolumes.class);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final List<Logger> loggers =
       List.of(
@@ -478,7 +480,7 @@ class ScreenerRequestObserverTest {
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
                 new ScreenerController(
-                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail))
+                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail, getVolumes))
             .addFilters(observer(), failing)
             .build();
 
@@ -541,6 +543,26 @@ class ScreenerRequestObserverTest {
     verifyNoInteractions(getBondDetail);
   }
 
+  /** U-SCR-08, decision 0015: a volume series is logged as route and mode volumes. */
+  @Test
+  void bondOutsideTheUniverseLogsRouteVolumesAndModeVolumes() throws Exception {
+    when(getVolumes.find(any(), any(), any(), any())).thenReturn(Optional.empty());
+
+    MockHttpServletResponse response =
+        send(get("/v1/screener/bonds/" + ISIN + "/volumes?scope=ISSUER"));
+
+    assertThat(response.getStatus()).isEqualTo(404);
+    assertThat(fields(requestLine()))
+        .containsEntry("route", "volumes")
+        .containsEntry("status", "404")
+        .containsEntry("mode", "volumes");
+    assertThat(metrics.of(Metric.SCREENER_REQUEST))
+        .contains(
+            new Recorded(
+                Metric.SCREENER_REQUEST, 1, Map.of("Route", "volumes", "Outcome", "CLIENT_ERROR")));
+    assertNothingQuoted();
+  }
+
   @Test
   void onlyTheTwoScreenerRoutesAreObserved() throws Exception {
     send(get("/v1/screener/other"));
@@ -564,6 +586,15 @@ class ScreenerRequestObserverTest {
     assertThat(routeOf("/v1/screener//Bonds//INE831R08076;x=1")).isEqualTo("bond");
     assertThat(routeOf("/v1/screener/bonds/")).isNull();
     assertThat(routeOf("/v1/screener/bonds/x/y")).isNull();
+    // Decision 0015: a bond's volume series is the route "volumes"
+    assertThat(routeOf("/v1/screener/bonds/INE831R08076/volumes")).isEqualTo("volumes");
+    assertThat(routeOf("/v1/screener//bonds/INE831R08076;x=1/Volumes")).isEqualTo("volumes");
+    assertThat(routeOf("/v1/screener/bonds/AB%2FCDEFGHIJK/volumes")).isEqualTo("volumes");
+    assertThat(routeOf("/v1/screener/bonds/volumes")).isEqualTo("bond");
+    assertThat(routeOf("/v1/screener/bonds//volumes")).isEqualTo("bond");
+    assertThat(routeOf("/v1/screener/bonds/x/volumes/")).isNull();
+    assertThat(routeOf("/v1/screener/bonds/x/other")).isNull();
+    assertThat(routeOf("/v1/screener/bonds/x/y/volumes")).isNull();
   }
 
   private static @Nullable String routeOf(String path) {
@@ -588,7 +619,7 @@ class ScreenerRequestObserverTest {
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
                 new ScreenerController(
-                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail))
+                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail, getVolumes))
             .setControllerAdvice(
                 new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID)))
             .addFilters(new SecurityHeadersFilter(), observer(), originFilter())

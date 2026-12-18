@@ -17,7 +17,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
 import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -73,6 +75,10 @@ public final class ScreenerQueryParser {
 
   private static final String ISSUER_SEARCH = "issuerSearch";
   private static final String QUANTITY_NAME = "quantity";
+  private static final String SCOPE_NAME = "scope";
+  private static final String PERIOD_NAME = "period";
+  private static final String BUCKET_NAME = "bucket";
+  private static final Set<String> VOLUMES_NAMES = Set.of(SCOPE_NAME, PERIOD_NAME, BUCKET_NAME);
   private static final String GROUP_BY_ISSUER = "issuer";
 
   /** No sign, no exponent, no leading zero, at most two decimals. */
@@ -97,6 +103,17 @@ public final class ScreenerQueryParser {
    * @param quantity the number of bonds of the cash-flow table, 1 by default
    */
   public record BondDetailQuery(Isin isin, int quantity) {}
+
+  /**
+   * A volume series query (decision 0015).
+   *
+   * @param isin the bond
+   * @param scope the bond alone or its issuer
+   * @param period the window's length, ending on the anchor date
+   * @param bucket the bar length
+   */
+  public record VolumesQuery(
+      Isin isin, VolumeScope scope, VolumePeriod period, VolumeBucket bucket) {}
 
   /** The validated query of {@code GET /v1/screener/bonds}. */
   public record BondListQuery(ScreenerFilters filters, ScreenerListOptions options) {}
@@ -192,6 +209,46 @@ public final class ScreenerQueryParser {
       quantity = Integer.parseInt(text);
     }
     return new BondDetailQuery(Isin.of(isinText), quantity);
+  }
+
+  /**
+   * Parses a volume series request (LLD section 20.13, decision 0015): {@code scope} {@code BOND}
+   * (default) or {@code ISSUER}, {@code period} a volume period (default {@code 3M}), {@code
+   * bucket} {@code DAY} (default), {@code WEEK} or {@code MONTH}.
+   *
+   * @param isinText the path segment
+   * @param query the query parameters
+   * @return the parsed query
+   * @throws ApiProblemException 400 for an invalid ISIN, an unknown name or an invalid value
+   */
+  public VolumesQuery parseVolumes(String isinText, Map<String, List<String>> query) {
+    if (!ISIN.matcher(isinText).matches()) {
+      throw problem("The isin path segment is not valid.");
+    }
+    for (String name : query.keySet()) {
+      if (!VOLUMES_NAMES.contains(name)) {
+        throw problem("The query has an unknown parameter.");
+      }
+    }
+    return new VolumesQuery(
+        Isin.of(isinText),
+        choice(query, SCOPE_NAME, VolumeScope::forWireName, VolumeScope.BOND),
+        choice(query, PERIOD_NAME, ScreenerQueryParser::seriesPeriod, VolumePeriod.THREE_MONTHS),
+        choice(query, BUCKET_NAME, VolumeBucket::forWireName, VolumeBucket.DAY));
+  }
+
+  /** A volume series' period: a volume period of at least a week, as the read OpenAPI lists. */
+  private static Optional<VolumePeriod> seriesPeriod(String wireName) {
+    return VolumePeriod.forWireName(wireName).filter(period -> period != VolumePeriod.ONE_DAY);
+  }
+
+  private static <T> T choice(
+      Map<String, List<String>> query,
+      String name,
+      Function<String, Optional<T>> byWireName,
+      T fallback) {
+    String text = single(query, name);
+    return text == null ? fallback : byWireName.apply(text).orElseThrow(() -> invalid(name));
   }
 
   private static void requireAccepted(Map<String, List<String>> query, Set<String> routeNames) {

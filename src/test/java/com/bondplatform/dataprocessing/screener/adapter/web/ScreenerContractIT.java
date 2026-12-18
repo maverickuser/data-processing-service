@@ -23,18 +23,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
- * I-READ-06 for the screener operations of the read OpenAPI 1.3.0 (decisions 0011 and 0014): every
- * response the three routes serve, {@code 200} in each mode, {@code 400}, {@code 403}, {@code 500}
- * and {@code 503}, holds to the document's schema for its status and content type and carries the
- * headers it documents with their documented values. A facets or bond {@code 500} cannot be caused
- * from outside; {@code HttpErrorResponsesIT} and U-SCR-07 check the shared problem shape and its
- * {@code no-store}.
+ * I-READ-06 for the screener operations of the read OpenAPI 1.4.0 (decisions 0011, 0014 and 0015):
+ * every response the four routes serve, {@code 200} in each mode, {@code 400}, {@code 403}, {@code
+ * 404}, {@code 500} and {@code 503}, holds to the document's schema for its status and content type
+ * and carries the headers it documents with their documented values. A facets, bond or volumes
+ * {@code 500} cannot be caused from outside; {@code HttpErrorResponsesIT} and U-SCR-07 check the
+ * shared problem shape and its {@code no-store}.
  */
 class ScreenerContractIT extends ScreenerHttpTest {
 
   private static final String BONDS = "/v1/screener/bonds";
   private static final String FACETS = "/v1/screener/facets";
   private static final String BOND = "/v1/screener/bonds/{isin}";
+  private static final String VOLUMES = "/v1/screener/bonds/{isin}/volumes";
 
   @Autowired private DataSource dataSource;
 
@@ -67,6 +68,16 @@ class ScreenerContractIT extends ScreenerHttpTest {
     check(BOND, 400, send(get(URI.create(bond(isin('C', 1)) + "?quantity=0"))));
     check(BOND, 403, sendAsIs(get(URI.create(bond(isin('C', 1))))));
     check(BOND, 404, send(get(URI.create(bond(isin('Z', 9))))));
+    // Decision 0015: a bond's and its issuer's volume series, and their problems
+    check(VOLUMES, 200, send(get(URI.create(bond(isin('C', 3)) + "/volumes"))));
+    check(
+        VOLUMES,
+        200,
+        send(get(URI.create(bond(isin('C', 1)) + "/volumes?scope=ISSUER&period=12M&bucket=WEEK"))));
+    check(VOLUMES, 400, send(get(URI.create(bond(isin('C', 1)) + "/volumes?bucket=YEAR"))));
+    check(VOLUMES, 403, sendAsIs(get(URI.create(bond(isin('C', 1)) + "/volumes"))));
+    check(VOLUMES, 404, send(get(URI.create(bond(isin('Z', 9)) + "/volumes"))));
+    check(VOLUMES, 404, send(get(URI.create(bond(isin('C', 3)) + "/volumes?scope=ISSUER"))));
     unavailable();
     tokensThatCannotFit();
 
@@ -76,6 +87,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
                 .filter(response -> response.startsWith("/v1/screener/"))
                 .filter(response -> !response.equals(FACETS + " 500"))
                 .filter(response -> !response.equals(BOND + " 500"))
+                .filter(response -> !response.equals(VOLUMES + " 500"))
                 .toList());
   }
 
@@ -117,6 +129,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
           check(path, 503, send(get(path)));
         }
         check(BOND, 503, send(get(URI.create(bond(isin('C', 1))))));
+        check(VOLUMES, 503, send(get(URI.create(bond(isin('C', 1)) + "/volumes"))));
       } finally {
         locker.rollback();
       }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondDetailQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondListQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.FacetsQuery;
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.VolumesQuery;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.CouponRange;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
@@ -21,7 +22,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
 import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -417,6 +420,54 @@ class ScreenerQueryParserTest {
                 .parseBondDetail("INE831R08076", Map.of("quantity", List.of("7", "7")))
                 .quantity())
         .isEqualTo(7);
+  }
+
+  /** U-SCR-01, decision 0015: a volume series' scope, period and bucket, with their defaults. */
+  @Test
+  void readsTheVolumesQueryWithBondThreeMonthsAndDayByDefault() {
+    Isin isin = Isin.of("INE831R08076");
+    assertThat(parser.parseVolumes("ine831r08076", Map.of()))
+        .isEqualTo(
+            new VolumesQuery(isin, VolumeScope.BOND, VolumePeriod.THREE_MONTHS, VolumeBucket.DAY));
+    assertThat(
+            parser.parseVolumes(
+                "INE831R08076",
+                Map.of(
+                    "scope", List.of("ISSUER"),
+                    "period", List.of("12M"),
+                    "bucket", List.of("MONTH", "MONTH"))))
+        .isEqualTo(
+            new VolumesQuery(
+                isin, VolumeScope.ISSUER, VolumePeriod.TWELVE_MONTHS, VolumeBucket.MONTH));
+  }
+
+  /** U-SCR-01, decision 0015: refused volume requests never show the value sent. */
+  @ParameterizedTest
+  @MethodSource("refusedVolumes")
+  void refusesVolumesWithProblemNamingAtMostTheParameter(
+      String isin, Map<String, List<String>> query, String detail) {
+    ApiProblemException problem =
+        catchThrowableOfType(ApiProblemException.class, () -> parser.parseVolumes(isin, query));
+
+    assertThat(problem.type()).isEqualTo(ProblemType.INVALID_REQUEST);
+    assertThat(problem.detail()).isEqualTo(detail).doesNotContain(MARKER);
+  }
+
+  static Stream<Arguments> refusedVolumes() {
+    String isin = "INE831R08076";
+    return Stream.of(
+        Arguments.of(MARKER + "831R0807", Map.of(), "The isin path segment is not valid."),
+        Arguments.of(isin, Map.of(MARKER, List.of("1")), "The query has an unknown parameter."),
+        Arguments.of(isin, Map.of("quantity", List.of("1")), "The query has an unknown parameter."),
+        Arguments.of(isin, Map.of("scope", List.of(MARKER)), "The scope parameter is not valid."),
+        Arguments.of(isin, Map.of("scope", List.of("issuer")), "The scope parameter is not valid."),
+        Arguments.of(isin, Map.of("period", List.of("13M")), "The period parameter is not valid."),
+        Arguments.of(isin, Map.of("period", List.of("1D")), "The period parameter is not valid."),
+        Arguments.of(isin, Map.of("bucket", List.of("YEAR")), "The bucket parameter is not valid."),
+        Arguments.of(
+            isin,
+            Map.of("bucket", List.of("DAY", "WEEK")),
+            "The bucket parameter must have one value."));
   }
 
   /** U-SCR-01, decision 0014: refused bond detail requests never show the value sent. */
