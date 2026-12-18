@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -60,6 +62,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -487,6 +490,55 @@ class ScreenerRequestObserverTest {
         .containsEntry("outcome", "SERVER_ERROR")
         .containsEntry("exceptionClass", escaping.getClass().getName());
     assertThat(MDC.get("correlationId")).isNull();
+  }
+
+  /**
+   * U-SCR-08, decision 0014: a bond outside the universe logs its route and mode, never the ISIN.
+   */
+  @Test
+  void bondOutsideTheUniverseLogsRouteBondAndModeBond() throws Exception {
+    when(getBondDetail.find(any(), anyInt())).thenReturn(Optional.empty());
+
+    MockHttpServletResponse response = send(get("/v1/screener/bonds/" + ISIN));
+
+    assertThat(response.getStatus()).isEqualTo(404);
+    assertThat(fields(requestLine()))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "route", "bond",
+                "status", "404",
+                "outcome", "CLIENT_ERROR",
+                "refreshed", "false",
+                "durationMs", "0",
+                "pageSize", "0",
+                "activeFilterGroups", "0",
+                "mode", "bond",
+                "sort", "null"));
+    assertThat(metrics.of(Metric.SCREENER_REQUEST))
+        .contains(
+            new Recorded(
+                Metric.SCREENER_REQUEST, 1, Map.of("Route", "bond", "Outcome", "CLIENT_ERROR")));
+    assertNothingQuoted();
+  }
+
+  /** U-SCR-08, decision 0014: a refused quantity, or an encoded slash in the ISIN, has no mode. */
+  @Test
+  void refusedBondRequestsLogRouteBondWithoutMode() throws Exception {
+    for (String path :
+        List.of(
+            "/v1/screener/bonds/" + ISIN + "?quantity=0", "/v1/screener/bonds/AB%2FCDEFGHIJK")) {
+      log.list.clear();
+
+      MockHttpServletResponse response = send(get(java.net.URI.create(path)));
+
+      assertThat(response.getStatus()).as(path).isEqualTo(400);
+      assertThat(fields(requestLine()))
+          .as(path)
+          .containsEntry("route", "bond")
+          .containsEntry("outcome", "CLIENT_ERROR")
+          .containsEntry("mode", "null");
+    }
+    verifyNoInteractions(getBondDetail);
   }
 
   @Test

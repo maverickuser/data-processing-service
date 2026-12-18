@@ -127,8 +127,8 @@ public class ScreenerController {
       @PathVariable("isin") String isin,
       @RequestParam MultiValueMap<String, String> query,
       HttpServletRequest request) {
-    ScreenerRequestDetails.ofBond().storeIn(request);
     BondDetailQuery parsed = parser.parseBondDetail(isin, query);
+    ScreenerRequestDetails.ofBond().storeIn(request);
     return cacheable(
         ScreenerBondDetailResponse.of(
             getBondDetail

@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.adapter.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
@@ -8,12 +9,20 @@ import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataRetrievalFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
  * Test case I-SCR-16, decision 0014: one bond's details read from the real schema (LLD section
@@ -26,6 +35,15 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
   private static final String OTHER = "INE831R08076";
 
   @Autowired private BondDetailSource source;
+
+  @Value("${spring.datasource.url}")
+  private String databaseUrl;
+
+  @Value("${spring.datasource.username}")
+  private String databaseUser;
+
+  @Value("${spring.datasource.password}")
+  private String databasePassword;
 
   @Test
   void readsTheSecurityItsCollateralAssetsAndOnlyItsScheduledCashFlows() {
@@ -81,6 +99,52 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
         .isEqualTo(
             new BondDetailFacts(null, null, null, null, java.util.List.of(), java.util.List.of()));
     assertThat(source.read(Isin.of("INE000000Z01")).scheduledCashFlows()).isEmpty();
+  }
+
+  /** Review R1: a statement held past the 5-second timeout fails as a timeout, then reads again. */
+  @Test
+  void statementOverTheTimeoutFailsAsATimeout() throws SQLException {
+    security(OTHER);
+    try (Connection locker =
+        new DriverManagerDataSource(databaseUrl, databaseUser, databasePassword).getConnection()) {
+      locker.setAutoCommit(false);
+      try (Statement lock = locker.createStatement()) {
+        lock.execute(
+            "LOCK TABLE securities_data.security_collateral_assets IN ACCESS EXCLUSIVE MODE");
+      }
+      long started = System.nanoTime();
+
+      assertThatThrownBy(() -> source.read(Isin.of(OTHER)))
+          .isInstanceOf(QueryTimeoutException.class);
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isBetween(Duration.ofSeconds(4), Duration.ofSeconds(15));
+      locker.rollback();
+    }
+    assertThat(source.read(Isin.of(OTHER)).collateralAssets()).isEmpty();
+  }
+
+  /** Review R1: a stored cash flow without its recording time fails naming the column only. */
+  @Test
+  void cashFlowWithoutItsRecordingTimeFailsNamingTheColumn() {
+    security(OTHER);
+    cashFlow(OTHER, "SCHEDULE", "Interest", "2026-06-10", "1", null);
+    jdbc.sql(
+            "ALTER TABLE securities_data.security_cash_flows"
+                + " ALTER COLUMN first_recorded_at DROP NOT NULL")
+        .update();
+    try {
+      jdbc.sql("UPDATE securities_data.security_cash_flows SET first_recorded_at = NULL").update();
+
+      assertThatThrownBy(() -> source.read(Isin.of(OTHER)))
+          .isInstanceOf(DataRetrievalFailureException.class)
+          .hasMessage("Column first_recorded_at has no value");
+    } finally {
+      jdbc.sql("DELETE FROM securities_data.security_cash_flows").update();
+      jdbc.sql(
+              "ALTER TABLE securities_data.security_cash_flows"
+                  + " ALTER COLUMN first_recorded_at SET NOT NULL")
+          .update();
+    }
   }
 
   private void security(String isin) {

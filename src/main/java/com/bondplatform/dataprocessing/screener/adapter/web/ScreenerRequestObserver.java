@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +51,11 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
   private static final Logger LOG = LoggerFactory.getLogger(ScreenerRequestObserver.class);
   private static final String BONDS = "/v1/screener/bonds";
   private static final String FACETS = "/v1/screener/facets";
+  private static final Pattern RAW_MATRIX_PARAMETERS = Pattern.compile(";[^/]*");
+  private static final Pattern RAW_REPEATED_SLASHES = Pattern.compile("/{2,}");
+
+  /** The slashes of {@code /v1/screener/bonds/{isin}}. */
+  private static final long BOND_PATH_SLASHES = 4;
 
   private final ScreenerCopyHolder holder;
   private final Metrics metrics;
@@ -188,15 +194,27 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
     return switch (path) {
       case BONDS -> "bonds";
       case FACETS -> "facets";
-      default -> isBondPath(path) ? "bond" : null;
+      default -> isBondPath(path) && hasOneBondSegment(uri) ? "bond" : null;
     };
   }
 
-  /** Whether a normalized path is one bond's: {@code /v1/screener/bonds/} and one segment. */
+  /**
+   * Whether the raw path, before decoding, has one segment after {@code /bonds/}: an encoded slash
+   * inside the ISIN, which the controller still answers, keeps the request on the route {@code
+   * bond}.
+   */
+  private static boolean hasOneBondSegment(String rawUri) {
+    String raw = RAW_MATRIX_PARAMETERS.matcher(rawUri).replaceAll("");
+    raw = RAW_REPEATED_SLASHES.matcher(raw).replaceAll("/");
+    return !raw.endsWith("/") && raw.chars().filter(c -> c == '/').count() == BOND_PATH_SLASHES;
+  }
+
+  /**
+   * Whether a normalized path starts as one bond's: {@code /v1/screener/bonds/} and more; {@link
+   * #hasOneBondSegment} checks, before decoding, that the rest is one segment.
+   */
   private static boolean isBondPath(String path) {
-    return path.startsWith(BONDS + "/")
-        && path.length() > BONDS.length() + 1
-        && path.indexOf('/', BONDS.length() + 1) < 0;
+    return path.startsWith(BONDS + "/") && path.length() > BONDS.length() + 1;
   }
 
   /** When a request arrived, the holder's load attempts then, and the request's identifier. */

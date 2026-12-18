@@ -26,4 +26,4 @@ NSDL gives two cash-flow lists. The `SCHEDULE` list holds per-bond rupee amounts
 - No processing contract changes, so no job needs a rerun and the release can be deployed at any time.
 - Each uncached request reads the database: three indexed statements on one ISIN. The route throttle, the edge's 60-second cache and the read function's reserved concurrency bound the load.
 - Yield to maturity, guarantor, and the payments' record dates stay out (gap analysis B and C).
-- Tests: U-SCR-01, U-SCR-07 and U-SCR-08 are extended; U-SCR-18, U-SCR-19 and I-SCR-16 are new; I-READ-06 covers the new path's responses against the OpenAPI document; I-ADM-07c covers the route, throttle and alarms.
+- Tests: U-SCR-01, U-SCR-07 and U-SCR-08 are extended; U-SCR-18, U-SCR-19 and I-SCR-16 (with a timeout and a missing recording time) are new; I-READ-06 covers the new path's responses against the OpenAPI document; I-ADM-07c covers the route, throttle and alarms.
