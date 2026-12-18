@@ -19,7 +19,8 @@ The bond screener prototype opens a liquidity chart from any volume figure: dail
 
 ## Consequences
 
-- LLD section 20.13 is new; sections 20.10 (request log, alarms) and 23.2 name the new route.
+- LLD section 20.13 is new; sections 20 (route table), 20.10 (request log, alarms and their runbook), 20.11 and 23.2 name the new route.
+- `period=1D`, a list volume period, is refused here: a one-day window has one bar.
 - Terraform adds the API Gateway route `GET /v1/screener/bonds/{isin}/volumes` with the screener throttle and two alarms (`infra/application`). CloudFront needs no change.
 - No processing contract changes, so no job needs a rerun and the release can be deployed at any time.
 - Each uncached request reads the database: at most about 250 index probes for the market days and one indexed sum per chosen bond over the window. The route throttle, the edge's 60-second cache and the read function's reserved concurrency bound the load.

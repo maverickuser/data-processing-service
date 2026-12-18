@@ -296,6 +296,32 @@ class ScreenerControllerTest {
     assertThat(body.get("band").get("high").asInt()).isEqualTo(40);
   }
 
+  /** Review R7: a window without market days is a 200 with no bars and a null band. */
+  @Test
+  void volumesOfWindowWithoutMarketDaysHaveNoBarsAndNullBand() throws Exception {
+    when(getVolumes.find(any(), any(), any(), any()))
+        .thenReturn(
+            Optional.of(
+                new DatedVolumeSeries(
+                    ANCHOR,
+                    AS_OF,
+                    VolumeScope.BOND,
+                    VolumePeriod.THREE_MONTHS,
+                    VolumeBucket.WEEK,
+                    LocalDate.parse("2026-08-28"),
+                    1,
+                    VolumeSeries.of(new DailyVolumes(List.of(), Map.of()), VolumeBucket.WEEK))));
+
+    JsonNode body =
+        JSON.readTree(
+            send(get("/v1/screener/bonds/INE831R08076/volumes?bucket=WEEK")).getContentAsString());
+
+    assertThat(body.get("bars")).isEmpty();
+    assertThat(body.get("totalUnits").asInt()).isZero();
+    assertThat(body.has("band")).isTrue();
+    assertThat(body.get("band").isNull()).isTrue();
+  }
+
   /** U-SCR-07, decision 0015: no series for a bond outside the universe or an unnamed issuer. */
   @Test
   void volumesOutsideTheUniverseOrWithoutAnIssuerNameAreNotFound() throws Exception {

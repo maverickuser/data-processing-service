@@ -462,6 +462,7 @@ class ScreenerQueryParserTest {
         Arguments.of(isin, Map.of("scope", List.of(MARKER)), "The scope parameter is not valid."),
         Arguments.of(isin, Map.of("scope", List.of("issuer")), "The scope parameter is not valid."),
         Arguments.of(isin, Map.of("period", List.of("13M")), "The period parameter is not valid."),
+        Arguments.of(isin, Map.of("period", List.of("1D")), "The period parameter is not valid."),
         Arguments.of(isin, Map.of("bucket", List.of("YEAR")), "The bucket parameter is not valid."),
         Arguments.of(
             isin,

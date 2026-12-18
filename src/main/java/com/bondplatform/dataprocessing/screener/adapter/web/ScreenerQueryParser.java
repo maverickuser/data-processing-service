@@ -233,8 +233,13 @@ public final class ScreenerQueryParser {
     return new VolumesQuery(
         Isin.of(isinText),
         choice(query, SCOPE_NAME, VolumeScope::forWireName, VolumeScope.BOND),
-        choice(query, PERIOD_NAME, VolumePeriod::forWireName, VolumePeriod.THREE_MONTHS),
+        choice(query, PERIOD_NAME, ScreenerQueryParser::seriesPeriod, VolumePeriod.THREE_MONTHS),
         choice(query, BUCKET_NAME, VolumeBucket::forWireName, VolumeBucket.DAY));
+  }
+
+  /** A volume series' period: a volume period of at least a week, as the read OpenAPI lists. */
+  private static Optional<VolumePeriod> seriesPeriod(String wireName) {
+    return VolumePeriod.forWireName(wireName).filter(period -> period != VolumePeriod.ONE_DAY);
   }
 
   private static <T> T choice(

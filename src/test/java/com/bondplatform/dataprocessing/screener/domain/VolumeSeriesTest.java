@@ -62,6 +62,36 @@ class VolumeSeriesTest {
             new VolumeSeries.Bar(MON, TUE, BigInteger.valueOf(17), 56));
   }
 
+  /** Review R4: a week across a month end is one week bar and two month bars; Sunday stays in. */
+  @Test
+  void weekAcrossMonthEndDiffersFromItsMonthsAndKeepsSundaySession() {
+    LocalDate tue = LocalDate.parse("2026-02-24");
+    LocalDate fri = LocalDate.parse("2026-02-27");
+    LocalDate sun = LocalDate.parse("2026-03-01");
+    LocalDate mon = LocalDate.parse("2026-03-02");
+    DailyVolumes volumes =
+        new DailyVolumes(
+            List.of(tue, fri, sun, mon),
+            Map.of(
+                tue,
+                BigInteger.ONE,
+                fri,
+                BigInteger.TWO,
+                sun,
+                BigInteger.valueOf(4),
+                mon,
+                BigInteger.valueOf(8)));
+
+    assertThat(VolumeSeries.of(volumes, VolumeBucket.WEEK).bars())
+        .containsExactly(
+            new VolumeSeries.Bar(tue, sun, BigInteger.valueOf(7), 87),
+            new VolumeSeries.Bar(mon, mon, BigInteger.valueOf(8), 100));
+    assertThat(VolumeSeries.of(volumes, VolumeBucket.MONTH).bars())
+        .containsExactly(
+            new VolumeSeries.Bar(tue, fri, BigInteger.valueOf(3), 25),
+            new VolumeSeries.Bar(sun, mon, BigInteger.valueOf(12), 100));
+  }
+
   @Test
   void windowWithoutTradesHasFlatBarsAndZeroBand() {
     VolumeSeries series =
