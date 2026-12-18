@@ -36,6 +36,10 @@ record ScreenerRequestDetails(
   }
 
   /** Returns the details of a parsed bond details request (decision 0014): no filter, no page. */
+  static ScreenerRequestDetails ofVolumes() {
+    return new ScreenerRequestDetails("volumes", null, 0, 0);
+  }
+
   static ScreenerRequestDetails ofBond() {
     return new ScreenerRequestDetails("bond", null, 0, 0);
   }

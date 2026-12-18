@@ -16,7 +16,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.InvalidPageTokenException;
+import com.bondplatform.dataprocessing.screener.application.IssuerNotOnRecordException;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyUnavailableException;
@@ -25,6 +27,8 @@ import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
+import com.bondplatform.dataprocessing.screener.domain.DailyVolumes;
+import com.bondplatform.dataprocessing.screener.domain.DatedVolumeSeries;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroup;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
@@ -45,7 +49,10 @@ import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
+import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
+import com.bondplatform.dataprocessing.screener.domain.VolumeSeries;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
 import com.bondplatform.dataprocessing.shared.adapter.web.SecurityHeadersFilter;
@@ -150,10 +157,11 @@ class ScreenerControllerTest {
   private final ListScreenerBonds listBonds = mock(ListScreenerBonds.class);
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
   private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);
+  private final GetScreenerVolumes getVolumes = mock(GetScreenerVolumes.class);
   private final MockMvc http =
       MockMvcBuilders.standaloneSetup(
               new ScreenerController(
-                  new ScreenerQueryParser(), listBonds, getFacets, getBondDetail))
+                  new ScreenerQueryParser(), listBonds, getFacets, getBondDetail, getVolumes))
           .setControllerAdvice(
               new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID)))
           .addFilters(new SecurityHeadersFilter(), originFilter())
@@ -241,6 +249,77 @@ class ScreenerControllerTest {
     JsonNode problem = assertProblem(response, 404, "NOT_FOUND");
     assertThat(problem.get("detail").asString()).isEqualTo("No screener bond has this ISIN.");
     assertThat(response.getHeaders("Cache-Control")).containsExactly("no-store");
+  }
+
+  /**
+   * U-SCR-07, decision 0015: a volume series is public for 60 seconds and carries every bar's units
+   * and height, the total and the band, as worked out by the use case.
+   */
+  @Test
+  void volumesArePublicForSixtySecondsWithEveryBarWorkedOut() throws Exception {
+    LocalDate day = LocalDate.parse("2026-11-26");
+    DatedVolumeSeries series =
+        new DatedVolumeSeries(
+            ANCHOR,
+            AS_OF,
+            VolumeScope.ISSUER,
+            VolumePeriod.ONE_WEEK,
+            VolumeBucket.DAY,
+            LocalDate.parse("2026-11-21"),
+            2,
+            VolumeSeries.of(
+                new DailyVolumes(List.of(day, ANCHOR), Map.of(day, BigInteger.valueOf(40))),
+                VolumeBucket.DAY));
+    when(getVolumes.find(
+            Isin.of("INE831R08076"), VolumeScope.ISSUER, VolumePeriod.ONE_WEEK, VolumeBucket.DAY))
+        .thenReturn(Optional.of(series));
+
+    MockHttpServletResponse response =
+        send(get("/v1/screener/bonds/INE831R08076/volumes?scope=ISSUER&period=1W"));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(response.getHeaders("Cache-Control")).containsExactly("public, max-age=60");
+    assertNoCorsHeader(response);
+    JsonNode body = JSON.readTree(response.getContentAsString());
+    assertThat(body.get("latestTradeDate").asString()).isEqualTo(ANCHOR.toString());
+    assertThat(body.get("scope").asString()).isEqualTo("ISSUER");
+    assertThat(body.get("period").asString()).isEqualTo("1W");
+    assertThat(body.get("bucket").asString()).isEqualTo("DAY");
+    assertThat(body.get("firstDay").asString()).isEqualTo("2026-11-21");
+    assertThat(body.get("bondCount").asInt()).isEqualTo(2);
+    assertThat(body.get("totalUnits").asInt()).isEqualTo(40);
+    assertThat(body.get("bars")).hasSize(2);
+    assertThat(body.get("bars").get(0).get("units").asInt()).isEqualTo(40);
+    assertThat(body.get("bars").get(0).get("heightPercent").asInt()).isEqualTo(100);
+    assertThat(body.get("bars").get(1).get("heightPercent").asInt()).isZero();
+    assertThat(body.get("band").get("low").asInt()).isZero();
+    assertThat(body.get("band").get("high").asInt()).isEqualTo(40);
+  }
+
+  /** U-SCR-07, decision 0015: no series for a bond outside the universe or an unnamed issuer. */
+  @Test
+  void volumesOutsideTheUniverseOrWithoutAnIssuerNameAreNotFound() throws Exception {
+    when(getVolumes.find(any(), any(), any(), any()))
+        .thenReturn(Optional.empty())
+        .thenThrow(new IssuerNotOnRecordException());
+
+    MockHttpServletResponse outside = send(get("/v1/screener/bonds/INE000000000/volumes"));
+    MockHttpServletResponse nameless =
+        send(get("/v1/screener/bonds/INE000000000/volumes?scope=ISSUER"));
+
+    assertThat(assertProblem(outside, 404, "NOT_FOUND").get("detail").asString())
+        .isEqualTo("No screener bond has this ISIN.");
+    assertThat(assertProblem(nameless, 404, "NOT_FOUND").get("detail").asString())
+        .isEqualTo("The bond has no issuer name on record.");
+    assertThat(nameless.getHeaders("Cache-Control")).containsExactly("no-store");
+  }
+
+  /** U-SCR-07, decision 0015: a refused parameter is a 400 before the use case runs. */
+  @Test
+  void volumesWithRefusedParameterIsBadRequest() throws Exception {
+    assertProblem(
+        send(get("/v1/screener/bonds/INE831R08076/volumes?bucket=YEAR")), 400, "INVALID_REQUEST");
+    verifyNoInteractions(getVolumes);
   }
 
   /** U-SCR-07, decision 0014: a refused ISIN or quantity is a 400 before the use case runs. */

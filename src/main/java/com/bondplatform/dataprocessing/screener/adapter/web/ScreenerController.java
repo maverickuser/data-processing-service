@@ -3,9 +3,12 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondDetailQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondListQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.FacetsQuery;
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.VolumesQuery;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.InvalidPageTokenException;
+import com.bondplatform.dataprocessing.screener.application.IssuerNotOnRecordException;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
@@ -50,17 +53,20 @@ public class ScreenerController {
   private final ListScreenerBonds listBonds;
   private final GetScreenerFacets getFacets;
   private final GetScreenerBondDetail getBondDetail;
+  private final GetScreenerVolumes getVolumes;
 
   /** Creates the controller. */
   public ScreenerController(
       ScreenerQueryParser parser,
       ListScreenerBonds listBonds,
       GetScreenerFacets getFacets,
-      GetScreenerBondDetail getBondDetail) {
+      GetScreenerBondDetail getBondDetail,
+      GetScreenerVolumes getVolumes) {
     this.parser = parser;
     this.listBonds = listBonds;
     this.getFacets = getFacets;
     this.getBondDetail = getBondDetail;
+    this.getVolumes = getVolumes;
   }
 
   /**
@@ -137,6 +143,34 @@ public class ScreenerController {
                     () ->
                         new ApiProblemException(
                             ProblemType.NOT_FOUND, "No screener bond has this ISIN."))));
+  }
+
+  /**
+   * Answers the traded volume of a bond or its issuer in day, week or month bars (LLD section
+   * 20.13, decision 0015).
+   */
+  @GetMapping(
+      path = "/v1/screener/bonds/{isin}/volumes",
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<ScreenerVolumesResponse> volumes(
+      @PathVariable("isin") String isin,
+      @RequestParam MultiValueMap<String, String> query,
+      HttpServletRequest request) {
+    VolumesQuery parsed = parser.parseVolumes(isin, query);
+    ScreenerRequestDetails.ofVolumes().storeIn(request);
+    try {
+      return cacheable(
+          ScreenerVolumesResponse.of(
+              getVolumes
+                  .find(parsed.isin(), parsed.scope(), parsed.period(), parsed.bucket())
+                  .orElseThrow(
+                      () ->
+                          new ApiProblemException(
+                              ProblemType.NOT_FOUND, "No screener bond has this ISIN."))));
+    } catch (IssuerNotOnRecordException e) {
+      throw new ApiProblemException(
+          ProblemType.NOT_FOUND, "The bond has no issuer name on record.");
+    }
   }
 
   private static <T> ResponseEntity<T> cacheable(T body) {
