@@ -136,6 +136,25 @@ class CashFlowSchedulerTest {
     assertAmounts(table.payments().get(1).perBond(), null, null, "100");
   }
 
+  /** Review R3: a redemption stored again under a moved date repays nothing, so it has no split. */
+  @Test
+  void redemptionThatRepaysNothingAfterAnEarlierOneHasNoSplit() {
+    List<StoredCashFlow> flows =
+        List.of(
+            flow("Partial Redemption", "2026-07-02", "1340.41", "8750"),
+            flow("Partial Redemption", "2026-07-03", "1340.41", "8750"),
+            flow("Full Redemption", "2027-07-02", "8800", null),
+            flow("Full Redemption", "2027-07-03", "8800", null));
+
+    CashFlowTable table = CashFlowScheduler.schedule(flows, new BigDecimal("10000"), AS_OF, 1);
+
+    assertAmounts(table.payments().get(0).perBond(), "90.41", "1250", "1340.41");
+    assertAmounts(table.payments().get(1).perBond(), null, null, "1340.41");
+    assertAmounts(table.payments().get(2).perBond(), "50", "8750", "8800");
+    assertAmounts(table.payments().get(3).perBond(), null, null, "8800");
+    assertAmounts(table.totalPerBond(), null, null, "20280.82");
+  }
+
   @Test
   void otherEventsAndMissingAmountsAndDatesAreHandledApart() {
     List<StoredCashFlow> flows = new ArrayList<>();

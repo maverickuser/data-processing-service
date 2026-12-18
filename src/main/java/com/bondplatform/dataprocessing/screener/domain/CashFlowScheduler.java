@@ -114,9 +114,11 @@ public final class CashFlowScheduler {
           yield null;
         }
         BigDecimal repaid = faceValue.subtract(newFaceValue);
-        yield repaid.signum() < 0 ? null : repaid;
+        // A redemption that repays nothing is not told apart: it is likely a stored entry NSDL has
+        // since moved to another date, and calling its whole amount interest would inflate totals
+        yield repaid.signum() <= 0 ? null : repaid;
       }
-      case FULL_REDEMPTION -> faceValue;
+      case FULL_REDEMPTION -> faceValue == null || faceValue.signum() <= 0 ? null : faceValue;
       case OTHER -> null;
     };
   }
