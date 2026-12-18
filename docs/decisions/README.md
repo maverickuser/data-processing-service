@@ -18,6 +18,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0010 — Store each security's total issue size and seniority in repayment](0010-issue-size-and-seniority.md)
 - [0011 — Screener read endpoints for the bond screener webapp, served from an in-memory copy](0011-live-screener-read-api.md)
 - [0012 — A short final interest period keeps a bond's interest frequency](0012-interest-frequency-final-stub.md)
+- [0013 — The screener filters by price and by credit enhancement](0013-screener-price-filter-and-credit-enhancement.md)
 
 ## Template
 

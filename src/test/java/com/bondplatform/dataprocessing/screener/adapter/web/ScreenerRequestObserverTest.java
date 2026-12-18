@@ -611,7 +611,9 @@ class ScreenerRequestObserverTest {
             counted.structure(),
             counted.issuers(),
             couponHistogram,
-            counted.maturityHistogram()));
+            counted.maturityHistogram(),
+            counted.priceHistogram(),
+            counted.creditEnhancedCount()));
   }
 
   private static ScreenerBond bond(String isin) {
@@ -642,6 +644,7 @@ class ScreenerRequestObserverTest {
         Backing.NOT_KNOWN,
         RepaymentPriority.NOT_KNOWN,
         IssuerType.GOVERNMENT_PSU,
+        false,
         false);
   }
 

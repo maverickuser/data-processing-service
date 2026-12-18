@@ -78,6 +78,9 @@ final class ScreenerListScope {
     parameters.put("interestFrequency", names(filters.interestFrequencies()));
     parameters.put("structure", names(filters.structures()));
     parameters.put("hideDefaults", List.of(Boolean.toString(filters.hideDefaults())));
+    parameters.put("priceMin", optional(filters.priceRange().min()));
+    parameters.put("priceMax", optional(filters.priceRange().max()));
+    parameters.put("creditEnhanced", List.of(Boolean.toString(filters.creditEnhancedOnly())));
     parameters.put("sort", List.of(sort.wireName()));
     parameters.put("order", List.of(order.wireName()));
     parameters.put("volumePeriod", List.of(period.wireName()));
@@ -114,6 +117,10 @@ final class ScreenerListScope {
   /** Enum sets iterate in declaration order, the allow-list order of section 20.7. */
   private static List<String> names(Collection<? extends Enum<?>> values) {
     return values.stream().map(Enum::name).toList();
+  }
+
+  private static List<String> optional(@Nullable BigDecimal value) {
+    return value == null ? List.of() : List.of(plain(value));
   }
 
   private static String plain(BigDecimal value) {

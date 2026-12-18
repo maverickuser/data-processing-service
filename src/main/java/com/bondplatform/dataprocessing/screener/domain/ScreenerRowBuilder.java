@@ -26,7 +26,8 @@ public final class ScreenerRowBuilder {
    * order. The lead rating is the first rating with a notch in {@link CurrentRatingOrder#forLead()}
    * order, so ratings without a notch are skipped; with none the row is unrated. The rated-by set
    * holds the agency groups of the ratings with a notch, and the row is a recorded default when any
-   * current rating has notch {@code D}, whatever the lead rating is.
+   * current rating has notch {@code D}, whatever the lead rating is. It is credit enhanced when any
+   * current rating, with or without a notch, is marked {@code (CE)} or {@code (SO)}.
    *
    * <p>The row is {@linkplain Maturity#isMatured matured} when its redemption date is before the
    * as-of date; without a redemption date it never is. The interest frequency is {@link
@@ -68,7 +69,8 @@ public final class ScreenerRowBuilder {
         Backing.forCollateralStatus(security.collateralStatus()),
         RepaymentPriority.forSeniorityRepayment(security.seniorityRepayment()),
         IssuerType.forOwnershipType(security.issuerOwnershipType()),
-        ratings.stream().anyMatch(rating -> rating.notch() == Notch.D));
+        ratings.stream().anyMatch(rating -> rating.notch() == Notch.D),
+        CreditEnhancement.anyMarked(ratings));
   }
 
   private static @Nullable BigDecimal incomePerLakhFaceValuePerYear(

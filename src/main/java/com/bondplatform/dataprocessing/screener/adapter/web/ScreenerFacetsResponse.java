@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
+import com.bondplatform.dataprocessing.screener.domain.PriceHistogram;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.CouponHistogram;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.IssuerCount;
@@ -23,7 +24,9 @@ record ScreenerFacetsResponse(
     Groups groups,
     List<IssuerCount> issuers,
     CouponHistogram couponHistogram,
-    MaturityHistogram maturityHistogram) {
+    MaturityHistogram maturityHistogram,
+    PriceHistogram priceHistogram,
+    int creditEnhancedCount) {
 
   /** Maps the counts of one copy. */
   static ScreenerFacetsResponse of(DatedScreenerFacets dated) {
@@ -43,7 +46,9 @@ record ScreenerFacetsResponse(
             chips(facets.structure())),
         facets.issuers(),
         facets.couponHistogram(),
-        facets.maturityHistogram());
+        facets.maturityHistogram(),
+        facets.priceHistogram(),
+        facets.creditEnhancedCount());
   }
 
   private static List<Chip> chips(List<? extends ValueCount<?>> counts) {

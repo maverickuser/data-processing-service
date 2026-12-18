@@ -2,7 +2,8 @@ package com.bondplatform.dataprocessing.screener.domain;
 
 /**
  * The filter groups that a facet of LLD section 20.8 leaves out: the seven chip groups, the issuer
- * list, and the two histograms. Each has one bit in {@link ScreenerBondMatcher#failedFacetGroups}.
+ * list, the three histograms and the credit-enhancement count. Each has one bit in {@link
+ * ScreenerBondMatcher#failedFacetGroups}.
  */
 enum FacetGroup {
   /** The {@code ratingGrade} chips. */
@@ -24,7 +25,11 @@ enum FacetGroup {
   /** The coupon histogram. */
   COUPON(1 << 8),
   /** The maturity histogram. */
-  MATURITY(1 << 9);
+  MATURITY(1 << 9),
+  /** The price histogram. */
+  PRICE(1 << 10),
+  /** The credit-enhancement count. */
+  CREDIT_ENHANCEMENT(1 << 11);
 
   private final int bit;
 

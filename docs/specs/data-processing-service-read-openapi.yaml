@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -144,6 +144,9 @@ paths:
         - $ref: '#/components/parameters/ScreenerInterestFrequency'
         - $ref: '#/components/parameters/ScreenerStructure'
         - $ref: '#/components/parameters/ScreenerHideDefaults'
+        - $ref: '#/components/parameters/ScreenerPriceMin'
+        - $ref: '#/components/parameters/ScreenerPriceMax'
+        - $ref: '#/components/parameters/ScreenerCreditEnhanced'
         - name: sort
           in: query
           schema: { type: string, enum: [rating, coupon, maturity, price, issuer, volume], default: rating }
@@ -202,6 +205,9 @@ paths:
         - $ref: '#/components/parameters/ScreenerInterestFrequency'
         - $ref: '#/components/parameters/ScreenerStructure'
         - $ref: '#/components/parameters/ScreenerHideDefaults'
+        - $ref: '#/components/parameters/ScreenerPriceMin'
+        - $ref: '#/components/parameters/ScreenerPriceMax'
+        - $ref: '#/components/parameters/ScreenerCreditEnhanced'
         - name: issuerSearch
           in: query
           description: Limits the issuers list to names containing this text, ignoring case. At most 64 characters, counted in UTF-16 code units.
@@ -326,6 +332,23 @@ components:
       name: hideDefaults
       in: query
       description: Leaves out recorded defaults, bonds for which any agency's current rating is D, even when the lead rating is not.
+      schema: { type: boolean, default: false }
+    ScreenerPriceMin:
+      name: priceMin
+      in: query
+      description: >-
+        Lowest latest BSE close price of one bond, in rupees, inclusive (since 1.2.0). Bonds without
+        a close price are left out while either price bound is set.
+      schema: { type: string, pattern: '^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$' }
+    ScreenerPriceMax:
+      name: priceMax
+      in: query
+      description: Highest latest BSE close price of one bond, in rupees, inclusive (since 1.2.0). Must not be below priceMin.
+      schema: { type: string, pattern: '^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$' }
+    ScreenerCreditEnhanced:
+      name: creditEnhanced
+      in: query
+      description: Keeps only credit-enhanced bonds (creditEnhanced true) when true; false does not restrict (since 1.2.0).
       schema: { type: boolean, default: false }
   responses:
     BadRequest:
@@ -675,7 +698,7 @@ components:
         tradedVolume: { type: [integer, 'null'], description: Units traded on that day. }
     ScreenerBond:
       type: object
-      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord]
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced]
       properties:
         isin: { type: string }
         issuerName: { type: [string, 'null'] }
@@ -699,6 +722,7 @@ components:
         repaymentPriority: { $ref: '#/components/schemas/ScreenerRepaymentPriority' }
         issuerType: { $ref: '#/components/schemas/ScreenerIssuerType' }
         defaultOnRecord: { type: boolean, description: "True when any agency's current rating has notch D, whatever the lead rating is." }
+        creditEnhanced: { type: boolean, description: "True when any agency's current rating is marked (CE) or (SO): the rating rests on a guarantee or other credit enhancement (since 1.2.0)." }
     ScreenerGradeNotch:
       type: object
       required: [grade, notch]
@@ -764,7 +788,7 @@ components:
         count: { type: integer, minimum: 0 }
     ScreenerFacets:
       type: object
-      required: [latestTradeDate, asOfDate, totals, groups, issuers, couponHistogram, maturityHistogram]
+      required: [latestTradeDate, asOfDate, totals, groups, issuers, couponHistogram, maturityHistogram, priceHistogram, creditEnhancedCount]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date }
         asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
@@ -829,3 +853,24 @@ components:
                   count: { type: integer, minimum: 0 }
             unknownCount: { type: integer, minimum: 0 }
             maturedCount: { type: integer, minimum: 0 }
+        priceHistogram:
+          type: object
+          description: >-
+            Latest BSE close prices of one bond, in rupees, over every filter except priceMin and
+            priceMax (since 1.2.0). 17 bins on a 1-2-5 scale: 0, 100, 200, 500, 1,000 … 50,00,000,
+            then open from 1,00,00,000. The bin edges are the stops of the site's price slider.
+          required: [bins, unknownCount]
+          properties:
+            bins:
+              type: array
+              minItems: 17
+              maxItems: 17
+              items:
+                type: object
+                required: [from, to, count]
+                properties:
+                  from: { type: number }
+                  to: { type: [number, 'null'], description: Exclusive; null for the open last bin. }
+                  count: { type: integer, minimum: 0 }
+            unknownCount: { type: integer, minimum: 0, description: Bonds without a close price. }
+        creditEnhancedCount: { type: integer, minimum: 0, description: 'Credit-enhanced bonds over every filter except creditEnhanced (since 1.2.0).' }

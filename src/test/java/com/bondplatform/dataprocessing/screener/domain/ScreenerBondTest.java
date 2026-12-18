@@ -75,6 +75,7 @@ class ScreenerBondTest {
         Backing.NOT_KNOWN,
         RepaymentPriority.NOT_KNOWN,
         IssuerType.NOT_KNOWN,
+        false,
         false);
   }
 }

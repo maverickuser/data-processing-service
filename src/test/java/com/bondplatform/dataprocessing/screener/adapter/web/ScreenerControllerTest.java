@@ -102,7 +102,8 @@ class ScreenerControllerTest {
           "backing",
           "repaymentPriority",
           "issuerType",
-          "defaultOnRecord");
+          "defaultOnRecord",
+          "creditEnhanced");
   private static final List<String> RATING_PROPERTIES =
       List.of("grade", "notch", "text", "agency", "agencyName", "ratingDate", "outlook");
   private static final List<String> GROUP_PROPERTIES =
@@ -316,7 +317,9 @@ class ScreenerControllerTest {
             "groups",
             "issuers",
             "couponHistogram",
-            "maturityHistogram");
+            "maturityHistogram",
+            "priceHistogram",
+            "creditEnhancedCount");
     assertThat(body.get("latestTradeDate").isNull()).isTrue();
     assertThat(body.get("totals").propertyNames())
         .containsExactly("matching", "ratedAOrBetter", "issuers");
@@ -340,6 +343,10 @@ class ScreenerControllerTest {
         .extracting(chip -> chip.get("value").asString())
         .containsExactly("CRISIL", "ICRA", "INDIA_RATINGS", "CARE", "OTHER");
     assertThat(body.at("/groups/security")).hasSize(3);
+    assertThat(body.at("/priceHistogram/bins")).hasSize(17);
+    assertThat(body.at("/priceHistogram/bins/0/from").isNumber()).isTrue();
+    assertThat(body.at("/priceHistogram/bins/16/to").isNull()).isTrue();
+    assertThat(body.at("/creditEnhancedCount").isInt()).isTrue();
     assertThat(body.at("/groups/seniority")).hasSize(3);
     assertThat(body.at("/groups/issuerType")).hasSize(3);
     assertThat(body.at("/groups/interestFrequency")).hasSize(6);
@@ -447,7 +454,9 @@ class ScreenerControllerTest {
             counted.structure(),
             counted.issuers(),
             failing,
-            counted.maturityHistogram());
+            counted.maturityHistogram(),
+            counted.priceHistogram(),
+            counted.creditEnhancedCount());
     when(getFacets.facets(any(), any())).thenReturn(new DatedScreenerFacets(ANCHOR, AS_OF, facets));
 
     MockHttpServletResponse response = send(get("/v1/screener/facets"));
@@ -563,6 +572,7 @@ class ScreenerControllerTest {
         Backing.UNSECURED,
         RepaymentPriority.SUBORDINATED,
         IssuerType.NON_PSU,
+        false,
         false);
   }
 
@@ -588,6 +598,7 @@ class ScreenerControllerTest {
         Backing.NOT_KNOWN,
         RepaymentPriority.NOT_KNOWN,
         IssuerType.GOVERNMENT_PSU,
+        false,
         false);
   }
 
@@ -611,6 +622,7 @@ class ScreenerControllerTest {
         Backing.NOT_KNOWN,
         RepaymentPriority.NOT_KNOWN,
         IssuerType.NOT_KNOWN,
+        false,
         false);
   }
 

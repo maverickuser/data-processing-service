@@ -223,7 +223,13 @@ class ScreenerBondsIT extends ScreenerHttpTest {
         Arguments.of("q=_", List.of("B3")),
         Arguments.of("q=%25", List.of("B3")),
         Arguments.of("q=ine00002", List.of("B2")),
-        Arguments.of("q=975004", List.of("B4")));
+        Arguments.of("q=975004", List.of("B4")),
+        Arguments.of("priceMin=100&priceMax=101.25", List.of("B1", "B2", "B3")),
+        Arguments.of("priceMax=101.24", List.of()),
+        Arguments.of("priceMin=0", List.of("B1", "B2", "B3")),
+        Arguments.of("creditEnhanced=true", List.of("B4")),
+        Arguments.of("creditEnhanced=false", List.of("B1", "B2", "B3", "B4")),
+        Arguments.of("creditEnhanced=true&ratingGrade=AA", List.of()));
   }
 
   /** I-SCR-04: each filter alone and two together, over one seed. */
@@ -243,7 +249,7 @@ class ScreenerBondsIT extends ScreenerHttpTest {
     rating(b1, "ICRA", "ICRA A");
     rating(b2, "CRISIL", "CRISIL AAA");
     rating(b2, "ICRA", "ICRA D");
-    rating(b4, "CARE", "CARE BBB");
+    rating(b4, "CARE", "CARE BBB (CE)");
     interest(
         b1,
         asOf().minusDays(30),

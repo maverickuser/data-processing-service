@@ -31,6 +31,8 @@ import org.jspecify.annotations.Nullable;
  * @param structures the values of the structure parameter
  * @param hideDefaults whether rows that are a recorded default are excluded; {@code false} by
  *     default
+ * @param priceRange the close-price range; {@link PriceRange#WHOLE} by default
+ * @param creditEnhancedOnly whether only credit-enhanced rows are kept; {@code false} by default
  */
 public record ScreenerFilters(
     @Nullable String query,
@@ -45,7 +47,9 @@ public record ScreenerFilters(
     Set<RepaymentPriority> repaymentPriorities,
     Set<InterestFrequency> interestFrequencies,
     Set<Structure> structures,
-    boolean hideDefaults) {
+    boolean hideDefaults,
+    PriceRange priceRange,
+    boolean creditEnhancedOnly) {
 
   /** The longest {@code q} text, in characters. */
   public static final int MAX_QUERY_LENGTH = 64;
@@ -78,6 +82,8 @@ public record ScreenerFilters(
           Set.of(),
           Set.of(),
           Set.of(),
+          false,
+          PriceRange.WHOLE,
           false);
 
   /**
@@ -106,11 +112,12 @@ public record ScreenerFilters(
   }
 
   /**
-   * Returns how many of the 13 filter rows are set to other than their default: each non-empty
-   * group, a {@code q} text, an active coupon or maturity range, {@code includeMatured=true} and
-   * {@code hideDefaults=true}. A whole range is not counted.
+   * Returns how many of the 15 filter rows are set to other than their default: each non-empty
+   * group, a {@code q} text, an active coupon, maturity or price range, {@code
+   * includeMatured=true}, {@code hideDefaults=true} and {@code creditEnhanced=true}. A whole range
+   * is not counted.
    *
-   * @return a count from 0 to 13
+   * @return a count from 0 to 15
    */
   public int activeGroupCount() {
     boolean[] active = {
@@ -126,7 +133,9 @@ public record ScreenerFilters(
       !repaymentPriorities.isEmpty(),
       !interestFrequencies.isEmpty(),
       !structures.isEmpty(),
-      hideDefaults
+      hideDefaults,
+      priceRange.isActive(),
+      creditEnhancedOnly
     };
     int count = 0;
     for (boolean set : active) {

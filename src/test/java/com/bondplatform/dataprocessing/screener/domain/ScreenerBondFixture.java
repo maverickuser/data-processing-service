@@ -131,6 +131,7 @@ final class ScreenerBondFixture {
         backing,
         repaymentPriority,
         issuerType,
-        defaultOnRecord);
+        defaultOnRecord,
+        CreditEnhancement.anyMarked(ratings));
   }
 }

@@ -281,6 +281,7 @@ class ScreenerBondMatcherTest {
             .rated("CARE", "CARE BBB")
             .coupon("3")
             .redeems(AS_OF.plusYears(5), AS_OF)
+            .price("100500")
             .build();
     ScreenerFilters every =
         filters(
@@ -295,6 +296,8 @@ class ScreenerBondMatcherTest {
               b.issuers = Set.of("Other");
               b.coupon = new CouponRange(new BigDecimal("8"), new BigDecimal("16"));
               b.maturity = new MaturityRange(BigDecimal.ZERO, BigDecimal.ONE);
+              b.price = new PriceRange(null, new BigDecimal("1000"));
+              b.creditEnhancedOnly = true;
             });
     int allGroups = 0;
     for (FacetGroup group : FacetGroup.values()) {

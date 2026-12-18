@@ -1379,6 +1379,8 @@ The rank orders the notches as listed in step 5, from `AAA` (1) to `D` (18).
 
 **Default on record** (G2 review). A row is a recorded default (`defaultOnRecord`) when **any** of its agencies' current ratings has notch `D`, whatever the lead rating is (G1: a recorded payment default is a current rating of D). `hideDefaults=true` excludes such rows. The webapp shows a "Default on record" tag on them, and the row detail names each agency whose current rating is D (from `ratings`). The lead grade `DEFAULT` (grade chips, sort) still means only that the lead rating is D, so every lead-`DEFAULT` row is a recorded default, but not the other way round.
 
+**Credit enhanced** (decision 0013). A row is credit enhanced (`creditEnhanced`) when **any** of its agencies' current ratings, with or without a notch, contains `(CE)` or `(SO)` in any letter case, with any whitespace inside the brackets (`CRISIL AA (CE)`, `IND AAA(SO)`, `CARE A (CE); Withdrawn`). Indian agencies use these suffixes for a rating that rests on a guarantee or another credit enhancement, or on a structured obligation. The mark is read from the stored text only; the guarantor is not stored (gap analysis C6). `creditEnhanced=true` keeps only such rows.
+
 **Issuer type.** From `issuer_ownership_type`, trimmed (G1 assumption 2). Listed or private status has no source and is not derived.
 
 | Value | Issuer type |
@@ -1486,6 +1488,8 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
 | `interestFrequency` | Repeated: `MONTHLY`, `QUARTERLY`, `HALF_YEARLY`, `YEARLY`, `AT_MATURITY`, `OTHER` | The frequency is one of them |
 | `structure` | Repeated: `REGULAR`, `ZERO_COUPON`, `PART_REPAYMENT`, `NOT_KNOWN` | The structure is one of them |
 | `hideDefaults` | `true` or `false` (default) | `true` excludes rows that are a recorded default: any agency's current rating has notch `D` (section 20.6), even when the lead rating is not `D` |
+| `priceMin`, `priceMax` (decision 0013) | Rupees for one bond: plain digits, no sign, exponent or leading zero, at most 10 integer digits and 2 decimals; either may be sent alone; `priceMin ≤ priceMax` when both are | Active when either is sent. When active: the latest close price (`lastTrade.closePrice`, section 20.6) is known, at least `priceMin` and at most `priceMax`, both inclusive. The webapp's slider sends only the bin edges of the price histogram (section 20.8); its two boxes send any value |
+| `creditEnhanced` (decision 0013) | `true` or `false` (default) | `true` keeps only credit-enhanced rows (section 20.6) |
 
 The webapp's presets are filters:
 
@@ -1597,7 +1601,8 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
       "backing": "UNSECURED",
       "repaymentPriority": "SUBORDINATED",
       "issuerType": "NON_PSU",
-      "defaultOnRecord": false
+      "defaultOnRecord": false,
+      "creditEnhanced": false
     }
   ],
   "groups": null,
@@ -1614,6 +1619,7 @@ Item fields:
 - `lastTrade` is never `null` inside the universe; its fields may be.
 - `tradedVolume` is for the response's `volumePeriod`.
 - `defaultOnRecord` is `true` when any entry of `ratings` has notch `D` (section 20.6), whatever `rating` is.
+- `creditEnhanced` is `true` when any entry of `ratings` has text marked `(CE)` or `(SO)` (section 20.6, decision 0013).
 
 Group mode:
 
@@ -1663,7 +1669,12 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter
     "bins": [ { "fromMonths": 0, "toMonths": 6, "count": 50 }, { "fromMonths": 114, "toMonths": null, "count": 7 } ],
     "unknownCount": 10,
     "maturedCount": 0
-  }
+  },
+  "priceHistogram": {
+    "bins": [ { "from": 0, "to": 100, "count": 0 }, { "from": 100000, "to": 200000, "count": 412 }, { "from": 10000000, "to": null, "count": 0 } ],
+    "unknownCount": 5
+  },
+  "creditEnhancedCount": 37
 }
 ```
 
@@ -1700,6 +1711,15 @@ The webapp computes "% rated A or better" from the two counts for display; the A
 - The last bin is open-ended from 114 months.
 - `unknownCount` counts rows without a redemption date.
 - `maturedCount` counts matured rows, which are present only with `includeMatured=true`.
+
+**`priceHistogram`** (decision 0013) applies every filter except the price range.
+
+- 17 bins on a 1–2–5 scale. Their lower edges in rupees are 0, 100, 200, 500, 1,000, 2,000, 5,000, 10,000, 20,000, 50,000, 1,00,000, 2,00,000, 5,00,000, 10,00,000, 20,00,000, 50,00,000 and 1,00,00,000. Bin `k` holds close prices in `[edge k, edge k+1)`, compared as `BigDecimal`s. One scale covers bonds of ₹1,000, ₹1 lakh and ₹10 lakh face value.
+- The last bin is open-ended from ₹1 crore.
+- `unknownCount` counts rows without a close price.
+- The edges are also the stops of the webapp's log-scale price slider, so the browser computes no scale.
+
+**`creditEnhancedCount`** (decision 0013) counts the credit-enhanced rows over every filter except `creditEnhanced`: the rows the list would hold with `creditEnhanced=true`.
 
 `latestTradeDate` drives the webapp's stale banner (more than 7 days before today in IST).
 
@@ -1920,7 +1940,7 @@ An `infra/application` teardown and re-apply changes nothing, because the values
 | `refreshed` | whether this request attempted to load the copy; a failed load is `true`. It is `ScreenerCopyHolder.loadAttempts()`, the count of load attempts, changed during the request; Lambda gives an environment one invocation at a time, so no other request can load in between. The `Refreshed` dimension of `ScreenerLatency` is the same value, so the latency targets (section 20.9) cover only requests served from the copy |
 | `durationMs` | from the injected clock |
 | `pageSize` | rows or groups returned; 0 for facets and problems |
-| `activeFilterGroups` | 0–13: the filter rows of section 20.7 set to other than their default; 0 for a forbidden request or one the parser refused. A refused `pageToken` is a `400` raised after the parse, so it keeps its count and mode |
+| `activeFilterGroups` | 0–15 (0–13 before decision 0013): the filter rows of section 20.7 set to other than their default; 0 for a forbidden request or one the parser refused. A refused `pageToken` is a `400` raised after the parse, so it keeps its count and mode |
 | `mode` | `list`, `groups`, `group` or `facets`; `null` when the query was not parsed (a `403`, or a `400` from the parser) |
 | `sort` | the sort used; `null` for the facets and when the query was not parsed |
 | `exceptionClass` | only on a `SERVER_ERROR` caused by an exception: its class name, never its message. A page whose tokens cannot fit (section 20.7) shows `java.lang.IllegalStateException`, a failed load `ScreenerCopyUnavailableException` |
@@ -1978,7 +1998,7 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | Package | Type | Contract |
 |---|---|---|
 | `screener.domain` | `ScreenerFilters` (record) | The validated filter groups of section 20.7, one component per filter row; `activeGroupCount()`; `queryWords()`, the `q` text split at every run of Unicode whitespace (`\p{IsWhite_Space}`), empty without `q`; built only by `ScreenerQueryParser`, and checks the same caps (`q` trimmed of Unicode whitespace as in section 20.7, 1–64 characters, so it has at least one word; at most 20 issuers of 1–256 characters) |
-| `screener.domain` | `ScreenerBondMatcher` | `new ScreenerBondMatcher(filters, asOfDate)`, a `Predicate<ScreenerBond>` built once per request: splits the `q` words and works out the maturity bounds once, so testing a row allocates nothing. For the facets, `failedFacetGroups(row)` (package-private) gives the bits of the `FacetGroup`s the row fails (the seven chip groups, `issuer`, the coupon range and the maturity range), or `EXCLUDED` when it fails `q`, `includeMatured` or `hideDefaults`, which no facet leaves out; `test` is "no bit". `q` words are matched as plain text, ignoring case character by character (`String.regionMatches`), over issuer name, ISIN and BSE scrip code. One pass over `n` rows is `O(n)` set and range checks plus the `q` substring scans |
+| `screener.domain` | `ScreenerBondMatcher` | `new ScreenerBondMatcher(filters, asOfDate)`, a `Predicate<ScreenerBond>` built once per request: splits the `q` words and works out the maturity bounds once, so testing a row allocates nothing. For the facets, `failedFacetGroups(row)` (package-private) gives the bits of the `FacetGroup`s the row fails (the seven chip groups, `issuer`, the coupon, maturity and price ranges, and `creditEnhanced`), or `EXCLUDED` when it fails `q`, `includeMatured` or `hideDefaults`, which no facet leaves out; `test` is "no bit". `q` words are matched as plain text, ignoring case character by character (`String.regionMatches`), over issuer name, ISIN and BSE scrip code. One pass over `n` rows is `O(n)` set and range checks plus the `q` substring scans |
 | `screener.domain` | `SortOrder` (enum) | `asc` and `desc` with their wire names |
 | `screener.domain` | `RatingGrade`, `RatingAgencyGroup` (with its preference order), `IssuerType`, `Backing`, `RepaymentPriority`, `InterestFrequency`, `Structure`, `VolumePeriod`, `ScreenerSort` (enums) | The allow-lists of section 20.7 with their wire names; `ScreenerSort` carries its default order and builds its `Comparator` with `comparator(order, volumePeriod)` (nulls last in both orders; ISIN ascending as the last tie-break of every sort, so no two rows compare equal; the comparators read stored values and enum ordinals, so a comparison allocates nothing) and its group order with `groupComparator(order)` (the group sort value of section 20.7, unknown last, then issuer name ascending in `C` order with the unnamed group last). Both are built over the sort keys that a row or group and a `ScreenerPosition` share, so one comparator both orders rows and finds the rows after a position; decimals compare with `compareTo` |
 | `screener.domain` | `Notch` | `Notch.read(text)`: the notch of section 20.6, or empty |

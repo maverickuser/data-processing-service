@@ -66,7 +66,8 @@ record ScreenerBondPageResponse(
       Backing backing,
       RepaymentPriority repaymentPriority,
       IssuerType issuerType,
-      boolean defaultOnRecord) {
+      boolean defaultOnRecord,
+      boolean creditEnhanced) {
 
     static Bond of(ScreenerBond bond, VolumePeriod period) {
       ScreenerRating lead = bond.rating();
@@ -89,7 +90,8 @@ record ScreenerBondPageResponse(
           bond.backing(),
           bond.repaymentPriority(),
           bond.issuerType(),
-          bond.defaultOnRecord());
+          bond.defaultOnRecord(),
+          bond.creditEnhanced());
     }
   }
 
