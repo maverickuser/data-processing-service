@@ -21,6 +21,7 @@ import com.bondplatform.dataprocessing.screener.adapter.config.ScreenerOriginCon
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerController;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerOriginFilter;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.shared.adapter.web.PublicApiProperties;
@@ -59,6 +60,7 @@ class ApiRoutesTest {
           .withBean(ScreenerQueryParser.class, ScreenerQueryParser::new)
           .withBean(ListScreenerBonds.class, () -> mock(ListScreenerBonds.class))
           .withBean(GetScreenerFacets.class, () -> mock(GetScreenerFacets.class))
+          .withBean(GetScreenerBondDetail.class, () -> mock(GetScreenerBondDetail.class))
           .withUserConfiguration(
               EventIngestionController.class,
               SecurityController.class,

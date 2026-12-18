@@ -22,7 +22,8 @@ locals {
   # The bond screener (LLD sections 20.10 and 23.2): public routes on the read function, reached by
   # browsers through the webapp's CloudFront distribution, so no CORS configuration. Created only
   # once the read alias runs ReadApiHandler (enable_screener_triggers, LLD section 23.6).
-  screener_routes   = toset(["GET /v1/screener/bonds", "GET /v1/screener/facets"])
+  # Decision 0014 adds one bond's details, GET /v1/screener/bonds/{isin}.
+  screener_routes   = toset(["GET /v1/screener/bonds", "GET /v1/screener/bonds/{isin}", "GET /v1/screener/facets"])
   screener_triggers = var.enable_live_triggers && var.enable_screener_triggers
 }
 

@@ -8,6 +8,7 @@ import java.net.URI;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -15,23 +16,25 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
- * I-READ-06 for the screener operations of the read OpenAPI 1.1.0 (decision 0011): every response
- * the two routes serve, {@code 200} in each mode, {@code 400}, {@code 403}, {@code 500} and {@code
- * 503}, holds to the document's schema for its status and content type and carries the headers it
- * documents with their documented values. A facets {@code 500} cannot be caused from outside;
- * {@code HttpErrorResponsesIT} and U-SCR-07 check the shared problem shape and its {@code
- * no-store}.
+ * I-READ-06 for the screener operations of the read OpenAPI 1.3.0 (decisions 0011 and 0014): every
+ * response the three routes serve, {@code 200} in each mode, {@code 400}, {@code 403}, {@code 500}
+ * and {@code 503}, holds to the document's schema for its status and content type and carries the
+ * headers it documents with their documented values. A facets or bond {@code 500} cannot be caused
+ * from outside; {@code HttpErrorResponsesIT} and U-SCR-07 check the shared problem shape and its
+ * {@code no-store}.
  */
 class ScreenerContractIT extends ScreenerHttpTest {
 
   private static final String BONDS = "/v1/screener/bonds";
   private static final String FACETS = "/v1/screener/facets";
+  private static final String BOND = "/v1/screener/bonds/{isin}";
 
   @Autowired private DataSource dataSource;
 
@@ -58,6 +61,12 @@ class ScreenerContractIT extends ScreenerHttpTest {
       check(path, 403, sendAsIs(get(path).header(ScreenerOriginFilter.HEADER, "wrong")));
     }
     check(BONDS, 400, send(get(BONDS).queryParam("pageToken", "changed")));
+    // Decision 0014: one bond's details, with and without payments, and its problems
+    check(BOND, 200, send(get(URI.create(bond(isin('C', 1)) + "?quantity=25"))));
+    check(BOND, 200, send(get(URI.create(bond(isin('C', 3))))));
+    check(BOND, 400, send(get(URI.create(bond(isin('C', 1)) + "?quantity=0"))));
+    check(BOND, 403, sendAsIs(get(URI.create(bond(isin('C', 1))))));
+    check(BOND, 404, send(get(URI.create(bond(isin('Z', 9))))));
     unavailable();
     tokensThatCannotFit();
 
@@ -66,6 +75,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
             ReadOpenApi.documentedResponses().stream()
                 .filter(response -> response.startsWith("/v1/screener/"))
                 .filter(response -> !response.equals(FACETS + " 500"))
+                .filter(response -> !response.equals(BOND + " 500"))
                 .toList());
   }
 
@@ -82,6 +92,9 @@ class ScreenerContractIT extends ScreenerHttpTest {
     rating(isin('C', 1), "CRISIL", "CRISIL AA+");
     rating(isin('C', 1), "ICRA", "ICRA AA");
     interest(isin('C', 1), asOf().plusMonths(6), asOf().plusMonths(12));
+    // Without a face value, the redemption's parts are null and the interest's are not
+    scheduled(isin('C', 1), "Interest", asOf().plusMonths(6), "87.50");
+    scheduled(isin('C', 1), "Full Redemption", asOf().plusMonths(12), "1087.50");
     summary(isin('C', 1), asOf().minusDays(1), "BSE", 25L);
     security(isin('C', 2), "TWO BOND ISSUER", "9.10", asOf().plusYears(5), "PSU", null, null);
     rating(isin('C', 2), "CARE", "CARE D");
@@ -103,6 +116,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
         for (String path : List.of(BONDS, FACETS)) {
           check(path, 503, send(get(path)));
         }
+        check(BOND, 503, send(get(URI.create(bond(isin('C', 1))))));
       } finally {
         locker.rollback();
       }
@@ -138,6 +152,28 @@ class ScreenerContractIT extends ScreenerHttpTest {
         .isEmpty();
     covered.add(path + " " + status);
     return body;
+  }
+
+  private void scheduled(String isin, String eventType, LocalDate dueDate, String amount) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_cash_flows
+              (id, isin, source_category, event_type, due_date, amount_payable,
+               source_request_id, source_file, source_location, first_recorded_at)
+            VALUES (:id, :isin, 'SCHEDULE', :eventType, :dueDate, CAST(:amount AS NUMERIC),
+                    :request, 'a.json', '$.s', now())
+            """)
+        .param("id", UUID.randomUUID())
+        .param("isin", isin)
+        .param("eventType", eventType)
+        .param("dueDate", dueDate)
+        .param("amount", amount)
+        .param("request", UUID.randomUUID())
+        .update();
+  }
+
+  private static String bond(String isin) {
+    return "/v1/screener/bonds/" + isin;
   }
 
   private static String groupKey(String page) {

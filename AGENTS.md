@@ -13,7 +13,7 @@ A Java/Spring Boot service on AWS Lambda and API Gateway that turns files fetche
 - The bhavcopy also supplies each security's coupon rate, which takes priority over NSDL's.
 - A trade for an unknown ISIN creates an ISIN-only security and emits a CloudEvent asking the fetch service for its details. A traded security still missing a detail is asked for again, at most 3 requests in all, at least a day apart.
 - Public read APIs serve securities, daily market summaries, job status, and data-completeness metrics.
-- A bond screener lists, filters, groups and counts the traded bonds from an in-memory copy of that data, through `GET /v1/screener/bonds` and `GET /v1/screener/facets`; browsers reach it only through the bond-screener-web CloudFront distribution, which adds the origin secret (decision 0011).
+- A bond screener lists, filters, groups and counts the traded bonds from an in-memory copy of that data, through `GET /v1/screener/bonds`, `GET /v1/screener/facets` and one bond's details at `GET /v1/screener/bonds/{isin}`; browsers reach it only through the bond-screener-web CloudFront distribution, which adds the origin secret (decision 0011).
 
 It does not download source files, and it does not expose any write operation on its public API.
 

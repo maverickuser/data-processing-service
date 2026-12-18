@@ -14,6 +14,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerRequestObserver.Outcome;
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
@@ -121,6 +122,7 @@ class ScreenerRequestObserverTest {
           new ScreenerCopyLoader(this::load, new ScreenerRowBuilder(), clock), clock, metrics);
   private final ListScreenerBonds listBonds = mock(ListScreenerBonds.class);
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
+  private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final List<Logger> loggers =
       List.of(
@@ -472,7 +474,8 @@ class ScreenerRequestObserverTest {
         };
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
-                new ScreenerController(new ScreenerQueryParser(), listBonds, getFacets))
+                new ScreenerController(
+                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail))
             .addFilters(observer(), failing)
             .build();
 
@@ -503,7 +506,12 @@ class ScreenerRequestObserverTest {
     assertThat(routeOf("/v1/Screener/FACETS;x=1")).isEqualTo("facets");
     assertThat(routeOf("/v1/screener/%62onds")).isEqualTo("bonds");
     assertThat(routeOf("/v1/screener")).isNull();
-    assertThat(routeOf("/v1/screener/bonds/x")).isNull();
+    // Decision 0014: one bond's details are the route "bond"; a deeper path is no route
+    assertThat(routeOf("/v1/screener/bonds/x")).isEqualTo("bond");
+    assertThat(routeOf("/v1/screener/bonds/INE831R08076")).isEqualTo("bond");
+    assertThat(routeOf("/v1/screener//Bonds//INE831R08076;x=1")).isEqualTo("bond");
+    assertThat(routeOf("/v1/screener/bonds/")).isNull();
+    assertThat(routeOf("/v1/screener/bonds/x/y")).isNull();
   }
 
   private static @Nullable String routeOf(String path) {
@@ -527,7 +535,8 @@ class ScreenerRequestObserverTest {
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
-                new ScreenerController(new ScreenerQueryParser(), listBonds, getFacets))
+                new ScreenerController(
+                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail))
             .setControllerAdvice(
                 new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID)))
             .addFilters(new SecurityHeadersFilter(), observer(), originFilter())

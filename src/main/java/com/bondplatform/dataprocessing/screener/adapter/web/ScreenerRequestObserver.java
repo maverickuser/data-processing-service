@@ -176,7 +176,10 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
     return route;
   }
 
-  /** Returns {@code bonds} or {@code facets} for a screener route, otherwise {@code null}. */
+  /**
+   * Returns {@code bonds}, {@code facets} or, for {@code /v1/screener/bonds/{isin}} (decision
+   * 0014), {@code bond} for a screener route, otherwise {@code null}.
+   */
   static @Nullable String routeOf(HttpServletRequest request) {
     String uri = request.getRequestURI();
     String path =
@@ -185,8 +188,15 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
     return switch (path) {
       case BONDS -> "bonds";
       case FACETS -> "facets";
-      default -> null;
+      default -> isBondPath(path) ? "bond" : null;
     };
+  }
+
+  /** Whether a normalized path is one bond's: {@code /v1/screener/bonds/} and one segment. */
+  private static boolean isBondPath(String path) {
+    return path.startsWith(BONDS + "/")
+        && path.length() > BONDS.length() + 1
+        && path.indexOf('/', BONDS.length() + 1) < 0;
   }
 
   /** When a request arrived, the holder's load attempts then, and the request's identifier. */

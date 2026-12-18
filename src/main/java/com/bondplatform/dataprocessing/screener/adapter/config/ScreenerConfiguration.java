@@ -1,6 +1,8 @@
 package com.bondplatform.dataprocessing.screener.adapter.config;
 
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser;
+import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyHolder;
@@ -58,6 +60,13 @@ public class ScreenerConfiguration {
   @Bean
   public GetScreenerFacets getScreenerFacets(ScreenerCopyHolder holder) {
     return new GetScreenerFacets(holder);
+  }
+
+  /** Answers one bond's details over the environment's copy and a per-ISIN read. */
+  @Bean
+  public GetScreenerBondDetail getScreenerBondDetail(
+      ScreenerCopyHolder holder, BondDetailSource source) {
+    return new GetScreenerBondDetail(holder, source);
   }
 
   /** Reads the screener routes' query; stateless, so one serves every request. */
