@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -13,12 +14,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.InvalidPageTokenException;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyUnavailableException;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
+import com.bondplatform.dataprocessing.screener.domain.BondDetail;
+import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
+import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroup;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
@@ -35,8 +41,10 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
 import com.bondplatform.dataprocessing.screener.domain.SortOrder;
+import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
+import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
@@ -44,6 +52,7 @@ import com.bondplatform.dataprocessing.shared.adapter.web.SecurityHeadersFilter;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -51,6 +60,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -139,13 +149,107 @@ class ScreenerControllerTest {
 
   private final ListScreenerBonds listBonds = mock(ListScreenerBonds.class);
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
+  private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);
   private final MockMvc http =
       MockMvcBuilders.standaloneSetup(
-              new ScreenerController(new ScreenerQueryParser(), listBonds, getFacets))
+              new ScreenerController(
+                  new ScreenerQueryParser(), listBonds, getFacets, getBondDetail))
           .setControllerAdvice(
               new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID)))
           .addFilters(new SecurityHeadersFilter(), originFilter())
           .build();
+
+  /**
+   * U-SCR-07, decision 0014: one bond's details are public for 60 seconds, carry every property
+   * with every amount worked out, and pass the path ISIN and quantity to the use case.
+   */
+  @Test
+  void bondDetailIsPublicForSixtySecondsWithEveryPropertyAndWorkedOutAmounts() throws Exception {
+    ScreenerBond bond = fullBond();
+    CashFlowTable table =
+        CashFlowScheduler.schedule(
+            List.of(
+                new StoredCashFlow(
+                    "Full Redemption",
+                    LocalDate.parse("2029-06-08"),
+                    new BigDecimal("1089400.0"),
+                    null,
+                    Instant.parse("2026-01-01T00:00:00Z"))),
+            new BigDecimal("1000000"),
+            AS_OF,
+            3);
+    BondDetail detail =
+        new BondDetail(
+            ANCHOR,
+            AS_OF,
+            bond,
+            LocalDate.parse("2019-06-10"),
+            new BondDetail.SecurityCover(new BigDecimal("100"), "Principal"),
+            List.of(new BondDetailFacts.CollateralAsset("Receivables", null, null)),
+            TradingSummary.of(bond, List.of(bond)),
+            table);
+    when(getBondDetail.find(Isin.of("INE831R08076"), 3)).thenReturn(Optional.of(detail));
+
+    MockHttpServletResponse response = send(get("/v1/screener/bonds/ine831r08076?quantity=3"));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(response.getHeaders("Cache-Control")).containsExactly("public, max-age=60");
+    assertNoCorsHeader(response);
+    JsonNode body = JSON.readTree(response.getContentAsString());
+    assertThat(body.propertyNames())
+        .containsExactly(
+            "latestTradeDate",
+            "asOfDate",
+            "volumePeriod",
+            "bond",
+            "issueDate",
+            "securityCover",
+            "collateralAssets",
+            "trading",
+            "cashFlows");
+    assertThat(body.get("bond").propertyNames()).containsExactlyElementsOf(BOND_PROPERTIES);
+    assertThat(body.get("volumePeriod").asString()).isEqualTo("1M");
+    assertThat(body.at("/securityCover/value/value").decimalValue()).isEqualByComparingTo("100");
+    assertThat(body.at("/securityCover/basis").asString()).isEqualTo("Principal");
+    assertThat(body.at("/collateralAssets/0").propertyNames())
+        .containsExactly("assetType", "description", "remarks");
+    assertThat(body.at("/trading").propertyNames()).containsExactly("issuerBondCount", "periods");
+    assertThat(body.at("/trading/periods"))
+        .extracting(period -> period.get("period").asString())
+        .containsExactly("1W", "1M", "3M", "6M");
+    assertThat(body.at("/cashFlows").propertyNames())
+        .containsExactly("quantity", "payments", "totalPerBond", "totalForQuantity");
+    assertThat(body.at("/cashFlows/quantity").asInt()).isEqualTo(3);
+    assertThat(body.at("/cashFlows/payments/0/kind").asString()).isEqualTo("FULL_REDEMPTION");
+    assertThat(body.at("/cashFlows/payments/0/perBond/interest").toString()).isEqualTo("89400.0");
+    assertThat(body.at("/cashFlows/payments/0/forQuantity/total").toString())
+        .isEqualTo("3268200.0");
+    assertThat(body.at("/cashFlows/totalForQuantity/principal").toString()).isEqualTo("3000000");
+    String text = response.getContentAsString().toLowerCase(Locale.ROOT);
+    FORBIDDEN_WORDS.stream()
+        .filter(word -> !word.equals("principal"))
+        .forEach(word -> assertThat(text).doesNotContain("\"" + word));
+  }
+
+  /** U-SCR-07, decision 0014: a bond outside the universe is a no-store 404 problem. */
+  @Test
+  void bondDetailOutsideTheUniverseIsNotFound() throws Exception {
+    when(getBondDetail.find(any(), anyInt())).thenReturn(Optional.empty());
+
+    MockHttpServletResponse response = send(get("/v1/screener/bonds/INE000000000"));
+
+    JsonNode problem = assertProblem(response, 404, "NOT_FOUND");
+    assertThat(problem.get("detail").asString()).isEqualTo("No screener bond has this ISIN.");
+    assertThat(response.getHeaders("Cache-Control")).containsExactly("no-store");
+  }
+
+  /** U-SCR-07, decision 0014: a refused ISIN or quantity is a 400 before the use case runs. */
+  @Test
+  void bondDetailWithRefusedIsinOrQuantityIsBadRequest() throws Exception {
+    assertProblem(send(get("/v1/screener/bonds/INE-31R08076")), 400, "INVALID_REQUEST");
+    assertProblem(send(get("/v1/screener/bonds/INE831R08076?quantity=0")), 400, "INVALID_REQUEST");
+    verifyNoInteractions(getBondDetail);
+  }
 
   @Test
   void bondPageIsPublicForSixtySecondsWithEveryPropertyAndNoCorsHeader() throws Exception {

@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.domain.Backing;
+import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.CouponRange;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroupKey;
@@ -19,6 +20,7 @@ import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -70,6 +72,7 @@ public final class ScreenerQueryParser {
       Set.of("sort", "order", "volumePeriod", "groupBy", "group", "pageToken");
 
   private static final String ISSUER_SEARCH = "issuerSearch";
+  private static final String QUANTITY_NAME = "quantity";
   private static final String GROUP_BY_ISSUER = "issuer";
 
   /** No sign, no exponent, no leading zero, at most two decimals. */
@@ -80,6 +83,20 @@ public final class ScreenerQueryParser {
 
   private static final BigDecimal QUARTER = new BigDecimal("0.25");
   private static final Pattern WHITE_SPACE = Pattern.compile("\\p{IsWhite_Space}");
+
+  /** An ISIN as a path segment: 12 letters or digits, either case. */
+  private static final Pattern ISIN = Pattern.compile("[A-Za-z0-9]{12}");
+
+  /** A whole number of bonds: no sign, no leading zero, at most 5 digits. */
+  private static final Pattern QUANTITY = Pattern.compile("[1-9][0-9]{0,4}");
+
+  /**
+   * The validated request of {@code GET /v1/screener/bonds/{isin}} (decision 0014).
+   *
+   * @param isin the bond, uppercased
+   * @param quantity the number of bonds of the cash-flow table, 1 by default
+   */
+  public record BondDetailQuery(Isin isin, int quantity) {}
 
   /** The validated query of {@code GET /v1/screener/bonds}. */
   public record BondListQuery(ScreenerFilters filters, ScreenerListOptions options) {}
@@ -144,6 +161,37 @@ public final class ScreenerQueryParser {
     requireAccepted(query, Set.of(ISSUER_SEARCH));
     return new FacetsQuery(
         filters(query), capped(query, ISSUER_SEARCH, ScreenerFacets.MAX_ISSUER_SEARCH_LENGTH));
+  }
+
+  /**
+   * Reads the path ISIN and the query of one bond's details.
+   *
+   * @param isinText the path segment as routed
+   * @param query each parameter name with its values in the order sent
+   * @return the ISIN and the quantity
+   * @throws ApiProblemException {@code 400} for an ISIN that is not 12 letters or digits, a
+   *     parameter other than {@code quantity}, or a quantity that is not a whole number from 1 to
+   *     10,000
+   */
+  public BondDetailQuery parseBondDetail(String isinText, Map<String, List<String>> query) {
+    if (!ISIN.matcher(isinText).matches()) {
+      throw problem("The isin path segment is not valid.");
+    }
+    for (String name : query.keySet()) {
+      if (!QUANTITY_NAME.equals(name)) {
+        throw problem("The query has an unknown parameter.");
+      }
+    }
+    String text = single(query, QUANTITY_NAME);
+    int quantity = 1;
+    if (text != null) {
+      if (!QUANTITY.matcher(text).matches()
+          || Integer.parseInt(text) > CashFlowTable.MAX_QUANTITY) {
+        throw invalid(QUANTITY_NAME);
+      }
+      quantity = Integer.parseInt(text);
+    }
+    return new BondDetailQuery(Isin.of(isinText), quantity);
   }
 
   private static void requireAccepted(Map<String, List<String>> query, Set<String> routeNames) {

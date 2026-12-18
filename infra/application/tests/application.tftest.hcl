@@ -492,26 +492,27 @@ run "schedules_and_alarms" {
 }
 
 # I-ADM-07c (decision 0011, LLD sections 20.10, 23.2 and 23.6): the screener routes, their
-# throttles, the warm-up and the five alarms, with enable_screener_triggers at its default.
+# throttles, the warm-up and the alarms (two per route and the credit alarm), with enable_screener_triggers at its default.
 run "screener_routes_are_public_read_routes_with_their_own_throttle_and_no_cors" {
   command = plan
 
   assert {
     condition = (
-      keys(aws_apigatewayv2_route.screener) == ["GET /v1/screener/bonds", "GET /v1/screener/facets"] &&
+      keys(aws_apigatewayv2_route.screener) == ["GET /v1/screener/bonds", "GET /v1/screener/bonds/{isin}", "GET /v1/screener/facets"] &&
       alltrue([for route in aws_apigatewayv2_route.screener : route.authorization_type == "NONE" && route.target == "integrations/integ1"]) &&
       aws_apigatewayv2_integration.function["read-api"].integration_uri == "arn:aws:apigateway:ap-south-1:lambda:path/2015-03-31/functions/arn:aws:lambda:ap-south-1:123456789012:function:data-processing-service-read-api:live/invocations"
     )
-    error_message = "Both screener routes are GET, have no authorizer, and go to the read function's live alias."
+    error_message = "The three screener routes are GET, have no authorizer, and go to the read function's live alias."
   }
 
   assert {
     condition = {
       for s in aws_apigatewayv2_stage.default.route_settings : s.route_key => [s.throttling_rate_limit, s.throttling_burst_limit]
       } == {
-      "GET /v1/screener/bonds"    = [10, 20]
-      "GET /v1/screener/facets"   = [10, 20]
-      "POST /v1/event-ingestions" = [5, 10]
+      "GET /v1/screener/bonds"        = [10, 20]
+      "GET /v1/screener/bonds/{isin}" = [10, 20]
+      "GET /v1/screener/facets"       = [10, 20]
+      "POST /v1/event-ingestions"     = [5, 10]
     }
     error_message = "Each screener route is throttled at 10 per second, burst 20, and the submission route keeps its own limit."
   }
@@ -601,11 +602,11 @@ run "screener_triggers_wait_for_enable_screener_triggers" {
   }
 }
 
-run "five_screener_alarms_follow_the_design" {
+run "screener_alarms_follow_the_design" {
   command = plan
 
   assert {
-    condition = alltrue([for route in ["bonds", "facets"] : (
+    condition = alltrue([for route in ["bond", "bonds", "facets"] : (
       aws_cloudwatch_metric_alarm.screener_latency[route].alarm_name == "data-processing-service-screener-${route}-latency" &&
       aws_cloudwatch_metric_alarm.screener_latency[route].namespace == "BondPlatform/DataProcessing" &&
       aws_cloudwatch_metric_alarm.screener_latency[route].metric_name == "ScreenerLatency" &&
@@ -622,7 +623,7 @@ run "five_screener_alarms_follow_the_design" {
   }
 
   assert {
-    condition = alltrue([for route in ["bonds", "facets"] : (
+    condition = alltrue([for route in ["bond", "bonds", "facets"] : (
       aws_cloudwatch_metric_alarm.screener_5xx[route].alarm_name == "data-processing-service-screener-${route}-5xx" &&
       aws_cloudwatch_metric_alarm.screener_5xx[route].evaluation_periods == 5 &&
       aws_cloudwatch_metric_alarm.screener_5xx[route].datapoints_to_alarm == 5 &&
@@ -661,7 +662,7 @@ run "five_screener_alarms_follow_the_design" {
     condition = alltrue([for alarm in concat(values(aws_cloudwatch_metric_alarm.screener_latency), values(aws_cloudwatch_metric_alarm.screener_5xx), [aws_cloudwatch_metric_alarm.database_cpu_credits]) :
       alarm.alarm_actions == toset([aws_sns_topic.alarms.arn]) && alarm.ok_actions == toset([aws_sns_topic.alarms.arn]) && strcontains(alarm.alarm_description, "Runbook: LLD section 20.10")
     ])
-    error_message = "The five alarms notify the existing topic and point at their runbook."
+    error_message = "The screener alarms notify the existing topic and point at their runbook."
   }
 }
 

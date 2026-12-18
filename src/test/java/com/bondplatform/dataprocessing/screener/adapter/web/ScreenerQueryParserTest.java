@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondDetailQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondListQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.FacetsQuery;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
@@ -23,6 +24,7 @@ import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -401,6 +403,52 @@ class ScreenerQueryParserTest {
     assertThat(parse("priceMin", "100").priceRange())
         .isEqualTo(new PriceRange(new BigDecimal("100"), null));
     assertThat(parse("creditEnhanced", "false").creditEnhancedOnly()).isFalse();
+  }
+
+  /** U-SCR-01, decision 0014: the bond details' path ISIN and quantity. */
+  @Test
+  void readsTheBondDetailIsinUppercasedAndQuantityOneByDefault() {
+    assertThat(parser.parseBondDetail("ine831r08076", Map.of()))
+        .isEqualTo(new BondDetailQuery(Isin.of("INE831R08076"), 1));
+    assertThat(parser.parseBondDetail("INE831R08076", Map.of("quantity", List.of("10000"))))
+        .isEqualTo(new BondDetailQuery(Isin.of("INE831R08076"), 10_000));
+    assertThat(
+            parser
+                .parseBondDetail("INE831R08076", Map.of("quantity", List.of("7", "7")))
+                .quantity())
+        .isEqualTo(7);
+  }
+
+  /** U-SCR-01, decision 0014: refused bond detail requests never show the value sent. */
+  @ParameterizedTest
+  @MethodSource("refusedBondDetails")
+  void refusesBondDetailWithProblemNamingAtMostTheParameter(
+      String isin, Map<String, List<String>> query, String detail) {
+    ApiProblemException problem =
+        catchThrowableOfType(ApiProblemException.class, () -> parser.parseBondDetail(isin, query));
+
+    assertThat(problem.type()).isEqualTo(ProblemType.INVALID_REQUEST);
+    assertThat(problem.detail()).isEqualTo(detail).doesNotContain(MARKER);
+  }
+
+  static Stream<Arguments> refusedBondDetails() {
+    String isin = "INE831R08076";
+    String badIsin = "The isin path segment is not valid.";
+    return Stream.of(
+        Arguments.of("INE831R0807", Map.of(), badIsin),
+        Arguments.of("INE831R080767", Map.of(), badIsin),
+        Arguments.of(MARKER + "831R0807", Map.of(), badIsin),
+        Arguments.of("INE831R0807-", Map.of(), badIsin),
+        Arguments.of(isin, Map.of(MARKER, List.of("1")), "The query has an unknown parameter."),
+        Arguments.of(
+            isin, Map.of("sort", List.of("rating")), "The query has an unknown parameter."),
+        Arguments.of(isin, Map.of("quantity", List.of("0")), notValid("quantity")),
+        Arguments.of(isin, Map.of("quantity", List.of("10001")), notValid("quantity")),
+        Arguments.of(isin, Map.of("quantity", List.of("01")), notValid("quantity")),
+        Arguments.of(isin, Map.of("quantity", List.of("1.5")), notValid("quantity")),
+        Arguments.of(isin, Map.of("quantity", List.of("-1")), notValid("quantity")),
+        Arguments.of(isin, Map.of("quantity", List.of(MARKER)), notValid("quantity")),
+        Arguments.of(isin, Map.of("quantity", List.of("1", "2")), oneValue("quantity")));
   }
 
   private void assertRefusedFacets(Map<String, List<String>> query, String detail) {

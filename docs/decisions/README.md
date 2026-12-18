@@ -19,6 +19,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0011 — Screener read endpoints for the bond screener webapp, served from an in-memory copy](0011-live-screener-read-api.md)
 - [0012 — A short final interest period keeps a bond's interest frequency](0012-interest-frequency-final-stub.md)
 - [0013 — The screener filters by price and by credit enhancement](0013-screener-price-filter-and-credit-enhancement.md)
+- [0014 — The screener answers one bond's details](0014-screener-bond-details.md)
 
 ## Template
 

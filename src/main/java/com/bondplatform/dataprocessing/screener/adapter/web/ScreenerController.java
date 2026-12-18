@@ -1,7 +1,9 @@
 package com.bondplatform.dataprocessing.screener.adapter.web;
 
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondDetailQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondListQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.FacetsQuery;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.InvalidPageTokenException;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
@@ -16,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -46,13 +49,18 @@ public class ScreenerController {
   private final ScreenerQueryParser parser;
   private final ListScreenerBonds listBonds;
   private final GetScreenerFacets getFacets;
+  private final GetScreenerBondDetail getBondDetail;
 
   /** Creates the controller. */
   public ScreenerController(
-      ScreenerQueryParser parser, ListScreenerBonds listBonds, GetScreenerFacets getFacets) {
+      ScreenerQueryParser parser,
+      ListScreenerBonds listBonds,
+      GetScreenerFacets getFacets,
+      GetScreenerBondDetail getBondDetail) {
     this.parser = parser;
     this.listBonds = listBonds;
     this.getFacets = getFacets;
+    this.getBondDetail = getBondDetail;
   }
 
   /**
@@ -102,6 +110,33 @@ public class ScreenerController {
     ScreenerRequestDetails.ofFacets(parsed.filters()).storeIn(request);
     return cacheable(
         ScreenerFacetsResponse.of(getFacets.facets(parsed.filters(), parsed.issuerSearch())));
+  }
+
+  /**
+   * Returns one bond's details, with its cash-flow table worked out for a number of bonds (LLD
+   * section 20.12, decision 0014).
+   *
+   * @param isin the path segment
+   * @param query the query: {@code quantity} only
+   * @param request the request, which keeps the details the request log needs
+   * @throws ApiProblemException {@code 400} for a refused ISIN or query, {@code 404} when the bond
+   *     is not in the screener's universe
+   */
+  @GetMapping(path = "/v1/screener/bonds/{isin}", produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<ScreenerBondDetailResponse> bond(
+      @PathVariable("isin") String isin,
+      @RequestParam MultiValueMap<String, String> query,
+      HttpServletRequest request) {
+    BondDetailQuery parsed = parser.parseBondDetail(isin, query);
+    ScreenerRequestDetails.ofBond().storeIn(request);
+    return cacheable(
+        ScreenerBondDetailResponse.of(
+            getBondDetail
+                .find(parsed.isin(), parsed.quantity())
+                .orElseThrow(
+                    () ->
+                        new ApiProblemException(
+                            ProblemType.NOT_FOUND, "No screener bond has this ISIN."))));
   }
 
   private static <T> ResponseEntity<T> cacheable(T body) {

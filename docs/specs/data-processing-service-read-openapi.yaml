@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.2.0
+  version: 1.3.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -179,6 +179,39 @@ paths:
               schema: { $ref: '#/components/schemas/ScreenerBondPage' }
         '400': { $ref: '#/components/responses/ScreenerBadRequest' }
         '403': { $ref: '#/components/responses/ScreenerForbidden' }
+        '500': { $ref: '#/components/responses/ScreenerServerError' }
+        '503': { $ref: '#/components/responses/ScreenerUnavailable' }
+  /v1/screener/bonds/{isin}:
+    get:
+      operationId: getScreenerBondDetail
+      summary: One bond's details, with its future payments worked out for a number of bonds
+      description: >-
+        A bond of the screener's universe (since 1.3.0, decision 0014): its list row, issue date,
+        security cover and collateral assets, its own and its issuer's traded volume over four
+        periods, and its future scheduled payments with interest and principal apart, on one bond
+        and on quantity bonds, with their totals. Every sum and product is in the response, so the
+        site only renders.
+      parameters:
+        - name: isin
+          in: path
+          required: true
+          description: 12 letters or digits, either case.
+          schema: { type: string, pattern: '^[A-Za-z0-9]{12}$' }
+        - name: quantity
+          in: query
+          description: Number of bonds the forQuantity amounts are for.
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+      responses:
+        '200':
+          description: The bond's details
+          headers:
+            Cache-Control: { $ref: '#/components/headers/ScreenerCacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScreenerBondDetail' }
+        '400': { $ref: '#/components/responses/ScreenerBadRequest' }
+        '403': { $ref: '#/components/responses/ScreenerForbidden' }
+        '404': { $ref: '#/components/responses/ScreenerNotFound' }
         '500': { $ref: '#/components/responses/ScreenerServerError' }
         '503': { $ref: '#/components/responses/ScreenerUnavailable' }
   /v1/screener/facets:
@@ -380,6 +413,13 @@ components:
       description: >-
         The request did not come through the bond screener's CloudFront distribution: the origin
         header is missing or wrong. Checked before anything else; the detail is fixed.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ScreenerNotFound:
+      description: The ISIN is not in the screener's universe (since 1.3.0).
       headers:
         Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
       content:
@@ -780,6 +820,78 @@ components:
               items: { $ref: '#/components/schemas/ScreenerIssuerGroup' }
             - type: 'null'
         nextToken: { type: [string, 'null'] }
+    ScreenerAmounts:
+      type: object
+      description: Rupee amounts, exact; a part that cannot be told apart is null.
+      required: [interest, principal, total]
+      properties:
+        interest: { type: [number, 'null'] }
+        principal: { type: [number, 'null'], description: Face value repaid. }
+        total: { type: [number, 'null'], description: The amount paid; null when NSDL gives none. }
+    ScreenerPayment:
+      type: object
+      required: [dueDate, kind, perBond, forQuantity]
+      properties:
+        dueDate: { type: string, format: date }
+        kind: { type: string, enum: [INTEREST, PARTIAL_REDEMPTION, FULL_REDEMPTION, OTHER] }
+        perBond: { $ref: '#/components/schemas/ScreenerAmounts' }
+        forQuantity: { $ref: '#/components/schemas/ScreenerAmounts' }
+    ScreenerBondDetail:
+      type: object
+      description: One bond's details (since 1.3.0, decision 0014).
+      required: [latestTradeDate, asOfDate, volumePeriod, bond, issueDate, securityCover, collateralAssets, trading, cashFlows]
+      properties:
+        latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held. }
+        asOfDate: { type: string, format: date, description: "The serving copy's as-of date; payments due after it are listed." }
+        volumePeriod: { type: string, const: 1M, description: The period of bond.tradedVolume. }
+        bond: { $ref: '#/components/schemas/ScreenerBond' }
+        issueDate: { type: [string, 'null'], format: date, description: The allotment date. }
+        securityCover:
+          description: The asset cover and what it is measured on; null when not recorded.
+          oneOf:
+            - type: object
+              required: [value, basis]
+              properties:
+                value: { oneOf: [{ $ref: '#/components/schemas/Percent' }, { type: 'null' }] }
+                basis: { type: [string, 'null'] }
+            - type: 'null'
+        collateralAssets:
+          type: array
+          description: Recorded collateral assets in recording order; empty for an unsecured bond.
+          items:
+            type: object
+            required: [assetType, description, remarks]
+            properties:
+              assetType: { type: [string, 'null'] }
+              description: { type: [string, 'null'] }
+              remarks: { type: [string, 'null'] }
+        trading:
+          type: object
+          required: [issuerBondCount, periods]
+          properties:
+            issuerBondCount: { type: [integer, 'null'], minimum: 1, description: "Bonds of the universe with this bond's issuer name, matured ones included; null without a name." }
+            periods:
+              type: array
+              minItems: 4
+              maxItems: 4
+              items:
+                type: object
+                required: [period, bond, issuer]
+                properties:
+                  period: { type: string, enum: [1W, 1M, 3M, 6M] }
+                  bond: { type: integer, minimum: 0, description: Units of this bond traded. }
+                  issuer: { type: [integer, 'null'], minimum: 0, description: "Units of the issuer's bonds traded; null without an issuer name." }
+        cashFlows:
+          type: object
+          required: [quantity, payments, totalPerBond, totalForQuantity]
+          properties:
+            quantity: { type: integer, minimum: 1, maximum: 10000 }
+            payments:
+              type: array
+              description: "NSDL's scheduled payments due after asOfDate, by date; interest before a redemption on the same date."
+              items: { $ref: '#/components/schemas/ScreenerPayment' }
+            totalPerBond: { $ref: '#/components/schemas/ScreenerAmounts' }
+            totalForQuantity: { $ref: '#/components/schemas/ScreenerAmounts' }
     ScreenerCount:
       type: object
       required: [value, count]
