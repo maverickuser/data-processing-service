@@ -13,7 +13,7 @@ The bond screener prototype filters by the price of one bond on a log-scale slid
 - `priceMin` and `priceMax` filter on the latest close price, in rupees, both ends inclusive. Either may be sent alone. Each is plain digits with at most 10 integer digits and 2 decimals, and `priceMin ≤ priceMax`. An active range drops rows without a close price, as an active coupon range drops rows without a coupon.
 - `creditEnhanced=true` keeps only credit-enhanced rows; `false` does not restrict, like `hideDefaults`.
 - The facets add `priceHistogram` and `creditEnhancedCount`. The histogram has 17 bins on a 1–2–5 scale, from 0, 100 and 200 up to an open bin from ₹1 crore, so one scale covers ₹1,000, ₹1 lakh and ₹10 lakh face values. It leaves out only the price range. The bin edges are the stops of the site's log-scale slider, so the browser maps no scale itself. `creditEnhancedCount` counts credit-enhanced rows over every filter except `creditEnhanced`.
-- Both new filters are facet groups (`FacetGroup.PRICE`, `FacetGroup.CREDIT_ENHANCEMENT`) and part of the page-token scope. `activeFilterGroups` now runs from 0 to 15.
+- Both new filters are facet groups (`FacetGroup.PRICE`, `FacetGroup.CREDIT_ENHANCEMENT`) and part of the page-token scope, written only when set: a request without them keeps the scope it had under 1.1.0, so page tokens issued before the release stay valid after it. `activeFilterGroups` now runs from 0 to 15.
 - The read OpenAPI moves to 1.2.0. Every change only adds: a new optional parameter, a new response property, and a new facets property.
 
 ## Consequences

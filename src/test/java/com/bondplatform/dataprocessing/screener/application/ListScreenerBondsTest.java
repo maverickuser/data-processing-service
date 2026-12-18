@@ -839,6 +839,37 @@ class ListScreenerBondsTest {
                 null));
   }
 
+  /**
+   * U-SCR-04, decision 0013 review: a request without the newer filters keeps the scope of release
+   * 1.1.0, so a page token issued before the deploy is still accepted after it.
+   */
+  @Test
+  void requestWithoutNewerFiltersKeepsTheScopeItHadBeforeThem() {
+    assertThat(
+            ScreenerListScope.canonicalText(
+                ScreenerFilters.NONE,
+                ScreenerSort.RATING,
+                SortOrder.ASC,
+                VolumePeriod.ONE_MONTH,
+                false,
+                null))
+        .isEqualTo(
+            "couponMax=1,2:16&couponMin=1,1:0&group=0&groupBy=0&hideDefaults=1,5:false&"
+                + "includeMatured=1,5:false&interestFrequency=0&issuer=0&issuerType=0&"
+                + "maturityMaxYears=1,2:10&maturityMinYears=1,1:0&order=1,3:asc&q=0&"
+                + "ratingAgency=0&ratingGrade=0&security=0&seniority=0&sort=1,6:rating&"
+                + "structure=0&volumePeriod=1,2:1M&");
+    assertThat(
+            ScreenerListScope.canonicalText(
+                withPrice(new PriceRange(BigDecimal.ONE, BigDecimal.TEN), true),
+                ScreenerSort.RATING,
+                SortOrder.ASC,
+                VolumePeriod.ONE_MONTH,
+                false,
+                null))
+        .contains("creditEnhanced=1,4:true&", "priceMax=1,2:10&", "priceMin=1,1:1&");
+  }
+
   private static ScreenerFilters withPrice(PriceRange price, boolean creditEnhancedOnly) {
     ScreenerFilters none = ScreenerFilters.NONE;
     return new ScreenerFilters(

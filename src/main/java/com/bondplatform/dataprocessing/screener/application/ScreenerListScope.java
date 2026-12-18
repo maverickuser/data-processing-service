@@ -20,8 +20,9 @@ import org.jspecify.annotations.Nullable;
  * The page-token scope of a screener list request (LLD section 20.7): the canonical form of every
  * parameter except {@code pageToken}, hashed. Parameter names are sorted, each set's values are in
  * one fixed order, decimals lose trailing zeros, {@code q} is its case-folded search words and
- * defaults are written out, so two requests for the same list share a scope. The hash keeps the
- * token's length independent of the parameters, which may hold 20 issuer names of 256 characters.
+ * defaults are written out (the price bounds and {@code creditEnhanced} only when set), so two
+ * requests for the same list share a scope. The hash keeps the token's length independent of the
+ * parameters, which may hold 20 issuer names of 256 characters.
  */
 final class ScreenerListScope {
 
@@ -78,9 +79,19 @@ final class ScreenerListScope {
     parameters.put("interestFrequency", names(filters.interestFrequencies()));
     parameters.put("structure", names(filters.structures()));
     parameters.put("hideDefaults", List.of(Boolean.toString(filters.hideDefaults())));
-    parameters.put("priceMin", optional(filters.priceRange().min()));
-    parameters.put("priceMax", optional(filters.priceRange().max()));
-    parameters.put("creditEnhanced", List.of(Boolean.toString(filters.creditEnhancedOnly())));
+    // Decision 0013: the newer filters are written only when set, so a request without them has
+    // the scope it had before they existed and a page token issued then is still accepted
+    BigDecimal priceMin = filters.priceRange().min();
+    BigDecimal priceMax = filters.priceRange().max();
+    if (priceMin != null) {
+      parameters.put("priceMin", List.of(plain(priceMin)));
+    }
+    if (priceMax != null) {
+      parameters.put("priceMax", List.of(plain(priceMax)));
+    }
+    if (filters.creditEnhancedOnly()) {
+      parameters.put("creditEnhanced", List.of("true"));
+    }
     parameters.put("sort", List.of(sort.wireName()));
     parameters.put("order", List.of(order.wireName()));
     parameters.put("volumePeriod", List.of(period.wireName()));
@@ -117,10 +128,6 @@ final class ScreenerListScope {
   /** Enum sets iterate in declaration order, the allow-list order of section 20.7. */
   private static List<String> names(Collection<? extends Enum<?>> values) {
     return values.stream().map(Enum::name).toList();
-  }
-
-  private static List<String> optional(@Nullable BigDecimal value) {
-    return value == null ? List.of() : List.of(plain(value));
   }
 
   private static String plain(BigDecimal value) {
