@@ -29,7 +29,7 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| D-1a | `feat/screener-derived-values-age-liquidity` | not yet opened | in review |
+| D-1a | `feat/screener-derived-values-age-liquidity` | [#124](https://github.com/maverickuser/data-processing-service/pull/124) | in review |
 
 ## Task DAG
 
