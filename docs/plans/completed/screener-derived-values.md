@@ -1,6 +1,6 @@
 # Screener derived values
 
-Status: completed 2026-12-19. Every PR below is merged, and every merge deployed and passed its smoke check.
+Status: completed 2026-12-19. D-0 to D-2 and W-0 to W-4 are merged, and every one of those merges deployed and passed its smoke check; D-3 (#128) closes this plan.
 
 Goal: the screener API returns the outstanding face value, purchase sums, thin-trading flag, price age, data age and liquidity statistics derived from stored data (gap analysis B2 to B6), so bond-screener-web renders them without calculating anything. Decision record: [0016](../../decisions/0016-screener-derived-values.md). Lead repository: data-processing-service.
 
@@ -59,7 +59,7 @@ flowchart TD
     D-GATE["D-GATE: Manual gate: DPS 1.5.0 live in production through the site (deploy and smoke green, live facets shows stale)<br/>release · merged"]
   end
   subgraph S-DPS-CLOSE["S-DPS-CLOSE · data-processing-service"]
-    D-3["D-3: Close: move the DPS plan to docs/plans/completed/ and record the feature in the status file<br/>docs · in_progress"]
+    D-3["D-3: Close: move the DPS plan to docs/plans/completed/ and record the feature in the status file<br/>docs · pr_open"]
   end
   subgraph S-WEB["S-WEB · bond-screener-web"]
     W-0["W-0: Design: render derived values (LLD 1, 2, 2.1, 3.1, 3.4, 4.2 wording, 5, 11; decision 0012; test IDs; plan)<br/>design · merged"]
@@ -83,6 +83,7 @@ flowchart TD
   W-3 --> W-4
   W-4 --> D-3
   class D-0,D-1a,D-1b,D-2,D-GATE,W-0,W-1,W-2,W-3,W-4 merged
+  class D-3 pr_open
   classDef merged fill:#d3f9d8,stroke:#2b8a3e
   classDef approved fill:#e7f5ff,stroke:#1971c2
   classDef pr_open fill:#fff9db,stroke:#e67700

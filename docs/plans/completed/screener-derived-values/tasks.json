@@ -504,8 +504,8 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "in_progress",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/128",
       "reviewed_sha": null,
       "notes": "After W-4 because the lead plan holds the gates, the cross-repository DAG and the PR table for both repositories, and links the web plan that W-4 moves to completed/."
     }
