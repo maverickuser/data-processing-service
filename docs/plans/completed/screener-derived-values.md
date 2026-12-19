@@ -1,11 +1,13 @@
 # Screener derived values
 
+Status: completed 2026-12-19. Every PR below is merged, and every merge deployed and passed its smoke check.
+
 Goal: the screener API returns the outstanding face value, purchase sums, thin-trading flag, price age, data age and liquidity statistics derived from stored data (gap analysis B2 to B6), so bond-screener-web renders them without calculating anything. Decision record: [0016](../../decisions/0016-screener-derived-values.md). Lead repository: data-processing-service.
 
 - Requirement (authoritative for scope): [requirement.md](screener-derived-values/requirement.md)
 - High-level design (authoritative across repositories): [screener-derived-values-hld.md](../../specs/screener-derived-values-hld.md), on GitHub at <https://github.com/maverickuser/data-processing-service/blob/main/docs/specs/screener-derived-values-hld.md>
 - This service's design: [LLD sections 20.6–20.13](../../specs/structured-file-processing-lld.md#206-screener-universe-and-derived-attributes); test cases U-SCR-22 to U-SCR-26 and I-SCR-18 in [testing-strategy.md](../../engineering/testing-strategy.md)
-- Webapp plan: <https://github.com/maverickuser/bond-screener-web/blob/main/docs/plans/active/screener-derived-values.md>
+- Webapp plan (completed): <https://github.com/maverickuser/bond-screener-web/blob/main/docs/plans/completed/screener-derived-values.md>
 
 ## Gates
 
@@ -19,7 +21,7 @@ Goal: the screener API returns the outstanding face value, purchase sums, thin-t
 
 In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to deploy on its own.
 
-1. **Design documents** (D-0, `docs/screener-derived-values`, this branch), with its row and the corrected Deployment section in [implementation-status.md](../implementation-status.md).
+1. **Design documents** (D-0, `docs/screener-derived-values`), with its row and the corrected Deployment section in [implementation-status.md](../implementation-status.md).
 2. **Domain values**: D-1a `DataAge` and `LiquidityStatistics` (U-SCR-24, U-SCR-25); D-1b `FaceValueAtAsOf` in `CashFlowScheduler` and `CashFlowTable`, `OutstandingFaceValue` and `FaceValueBasis`, `PurchaseSums` (U-SCR-22, U-SCR-23, U-SCR-18 extended). Unused by any route, so the release is unchanged.
 3. **Responses and contract** (D-2): `BondDetail` and `DatedVolumeSeries` gain the values; `GetScreenerBondDetail` and `GetScreenerVolumes` build them; the four response records write them; read OpenAPI 1.5.0 (YAML and generated JSON); LLD status line and this plan's progress log. Tests: U-SCR-26 and I-SCR-18; U-SCR-07, U-SCR-19, U-SCR-21 and I-READ-06 extended.
 4. **Gate for the webapp** (after D-2's deploy and smoke): a live `GET https://bonds.kagent.app/v1/screener/facets` answers with `stale` and `latestTradeAgeDays`; the webapp's W-1 records it.
@@ -29,9 +31,17 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| D-1a | `feat/screener-derived-values-age-liquidity` | [#124](https://github.com/maverickuser/data-processing-service/pull/124) | in review |
-| D-1b | `feat/screener-derived-values-face-value-sums` | [#126](https://github.com/maverickuser/data-processing-service/pull/126) | in review |
-| D-2 | `feat/screener-derived-values-responses` | [#127](https://github.com/maverickuser/data-processing-service/pull/127) | in review |
+| D-0 | `docs/screener-derived-values` | [#123](https://github.com/maverickuser/data-processing-service/pull/123) | merged (c16c513) |
+| D-1a | `feat/screener-derived-values-age-liquidity` | [#124](https://github.com/maverickuser/data-processing-service/pull/124) | merged (0cac526) |
+| D-1b | `feat/screener-derived-values-face-value-sums` | [#126](https://github.com/maverickuser/data-processing-service/pull/126) | merged (b8312bd) |
+| D-2 | `feat/screener-derived-values-responses` | [#127](https://github.com/maverickuser/data-processing-service/pull/127) | merged (155ea8a) |
+| D-GATE | — | no PR | passed 2026-12-19: D-2 deploy and smoke green; live facets answered `latestTradeAgeDays: 68`, `stale: true`; owner confirmed |
+| W-0 | `docs/screener-derived-values-web` | [bond-screener-web #42](https://github.com/maverickuser/bond-screener-web/pull/42) | merged (194b530) |
+| W-1 | `feat/screener-derived-values-resync` | [bond-screener-web #43](https://github.com/maverickuser/bond-screener-web/pull/43) | merged (62e5fd7) |
+| W-2 | `feat/screener-derived-values-banner` | [bond-screener-web #44](https://github.com/maverickuser/bond-screener-web/pull/44) | merged (93c3759) |
+| W-3 | `feat/screener-derived-values-bond-lines` | [bond-screener-web #46](https://github.com/maverickuser/bond-screener-web/pull/46) | merged (c7a61cc) |
+| W-4 | `feat/screener-derived-values-plain-words` | [bond-screener-web #47](https://github.com/maverickuser/bond-screener-web/pull/47) | merged (10c1e84) |
+| D-3 | `docs/screener-derived-values-close` | this PR | in review |
 
 ## Task DAG
 
@@ -40,23 +50,23 @@ Generated by `dag.py mermaid` and `dag.py waves` from [tasks.json](screener-deri
 ```mermaid
 flowchart TD
   subgraph S-DPS["S-DPS · data-processing-service"]
-    D-0["D-0: Design: screener derived values (HLD, LLD 20.6-20.13 and 23.8, decision 0016, test IDs, tech debt, plan)<br/>design · planned"]
-    D-1a["D-1a: Domain: DataAge and LiquidityStatistics (unused by any route)<br/>code · planned"]
-    D-1b["D-1b: Domain: FaceValueAtAsOf tracking in the live CashFlowScheduler; OutstandingFaceValue with the matured guard and PurchaseSums with youGetBack, unused by any route<br/>code · planned"]
-    D-2["D-2: Responses and read OpenAPI 1.5.0: wire derived values into bond details, volumes, bonds and facets<br/>contract · planned"]
+    D-0["D-0: Design: screener derived values (HLD, LLD 20.6-20.13 and 23.8, decision 0016, test IDs, tech debt, plan)<br/>design · merged"]
+    D-1a["D-1a: Domain: DataAge and LiquidityStatistics (unused by any route)<br/>code · merged"]
+    D-1b["D-1b: Domain: FaceValueAtAsOf tracking in the live CashFlowScheduler; OutstandingFaceValue with the matured guard and PurchaseSums with youGetBack, unused by any route<br/>code · merged"]
+    D-2["D-2: Responses and read OpenAPI 1.5.0: wire derived values into bond details, volumes, bonds and facets<br/>contract · merged"]
   end
   subgraph S-DPS-GATE["S-DPS-GATE · data-processing-service"]
-    D-GATE["D-GATE: Manual gate: DPS 1.5.0 live in production through the site (deploy and smoke green, live facets shows stale)<br/>release · planned"]
+    D-GATE["D-GATE: Manual gate: DPS 1.5.0 live in production through the site (deploy and smoke green, live facets shows stale)<br/>release · merged"]
   end
   subgraph S-DPS-CLOSE["S-DPS-CLOSE · data-processing-service"]
-    D-3["D-3: Close: move the DPS plan to docs/plans/completed/ and record the feature in the status file<br/>docs · planned"]
+    D-3["D-3: Close: move the DPS plan to docs/plans/completed/ and record the feature in the status file<br/>docs · in_progress"]
   end
   subgraph S-WEB["S-WEB · bond-screener-web"]
-    W-0["W-0: Design: render derived values (LLD 1, 2, 2.1, 3.1, 3.4, 4.2 wording, 5, 11; decision 0012; test IDs; plan)<br/>design · planned"]
-    W-1["W-1: Re-sync the read OpenAPI copy to 1.5.0: generated types, view types, shape checks, fixtures<br/>contract · planned"]
-    W-2["W-2: Stale banner from the API; remove staleness.ts and AppDeps.now; renumber the notice's U-WEB-27 to U-WEB-33<br/>code · planned"]
-    W-3["W-3: Bond page lines: outstanding face value, price age, matured and thin-trading lines, chart statistics<br/>code · planned"]
-    W-4["W-4: Purchase rows and 'In plain words' in the bond page's Cash flows and the row's Cash flow; close the web plan<br/>code · planned"]
+    W-0["W-0: Design: render derived values (LLD 1, 2, 2.1, 3.1, 3.4, 4.2 wording, 5, 11; decision 0012; test IDs; plan)<br/>design · merged"]
+    W-1["W-1: Re-sync the read OpenAPI copy to 1.5.0: generated types, view types, shape checks, fixtures<br/>contract · merged"]
+    W-2["W-2: Stale banner from the API; remove staleness.ts and AppDeps.now; renumber the notice's U-WEB-27 to U-WEB-33<br/>code · merged"]
+    W-3["W-3: Bond page lines: outstanding face value, price age, matured and thin-trading lines, chart statistics<br/>code · merged"]
+    W-4["W-4: Purchase rows and 'In plain words' in the bond page's Cash flows and the row's Cash flow; close the web plan<br/>code · merged"]
   end
   D-0 --> D-1a
   D-0 --> D-1b
@@ -72,6 +82,7 @@ flowchart TD
   W-2 --> W-3
   W-3 --> W-4
   W-4 --> D-3
+  class D-0,D-1a,D-1b,D-2,D-GATE,W-0,W-1,W-2,W-3,W-4 merged
   classDef merged fill:#d3f9d8,stroke:#2b8a3e
   classDef approved fill:#e7f5ff,stroke:#1971c2
   classDef pr_open fill:#fff9db,stroke:#e67700
@@ -107,3 +118,7 @@ Neither repository has a `paths` filter, a tag, release or schedule trigger. In 
 - 2026-12-19: D-1a implemented on `feat/screener-derived-values-age-liquidity`: `DataAge` and `LiquidityStatistics` in `screener.domain` with `DataAgeTest` (U-SCR-24) and `LiquidityStatisticsTest` (U-SCR-25); no route, response or OpenAPI change, so the release is unchanged. In review.
 - 2026-12-19: D-1b implemented on `feat/screener-derived-values-face-value-sums` (on D-1a): `CashFlowScheduler` fills the table's new `FaceValueAtAsOf` in its existing loop, the listed payments and totals unchanged; `OutstandingFaceValue` (rules 1–5 with the G2-R2 matured guard and the G2-OQ-1 rule) with `FaceValueBasis`, and `PurchaseSums` with `youGetBack` (G2-OQ-2, G2-Q1), in `screener.domain`. Tests U-SCR-18 (extended), U-SCR-22 (`OutstandingFaceValueTest`), U-SCR-23 (`PurchaseSumsTest`); no route, response or OpenAPI change, so the release is unchanged. In review.
 - 2026-12-19: D-2 implemented on `feat/screener-derived-values-responses` (on D-1b): `BondDetail` gains `lastTradeAge`, `thinlyTraded`, `outstandingFaceValue` and `purchase`, built by `GetScreenerBondDetail` from the copy's row and the existing per-ISIN read; `DatedVolumeSeries` gains `statistics`, built by `GetScreenerVolumes` from the `DailyVolumes` it already reads; the four response records write the values, the list and facets their `latestTradeAgeDays` and `stale` from `DataAge`; read OpenAPI 1.5.0 (YAML and generated JSON, properties only). No statement, migration or copy-load change (I-SCR-18 counts each route's statements). Tests U-SCR-26, I-SCR-18; U-SCR-07, U-SCR-19, U-SCR-21 and I-READ-06 extended. Also folds in D-1b's review suggestions: LLD 20.12 names the negative-face-value guard, and `PurchaseSumsTest` pins `SAME` across scales. In review.
+- 2026-12-19: D-0 (#123, c16c513), D-1a (#124, 0cac526), D-1b (#126, b8312bd) and D-2 (#127, 155ea8a) merged in order, each deployed with its smoke check green before the next merge. The stack merges rebased the PRs above on the server without changing their trees.
+- 2026-12-19: D-GATE passed. After D-2's deploy and smoke, a live `GET https://bonds.kagent.app/v1/screener/facets` answered `latestTradeAgeDays: 68` and `stale: true` (trades end on 12 Oct 2026), and the owner confirmed it.
+- 2026-12-19: the web stack merged and deployed: W-0 (#42, 194b530), W-1 (#43, 62e5fd7), W-2 (#44, 93c3759), W-3 (#46, c7a61cc) and W-4 (#47, 10c1e84). W-4 closed the web plan into bond-screener-web's `docs/plans/completed/`.
+- 2026-12-19: D-3 closes this plan into `docs/plans/completed/`. Its merge releases unchanged code.

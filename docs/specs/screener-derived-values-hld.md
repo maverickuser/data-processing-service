@@ -1,6 +1,6 @@
 # Screener derived values — high-level design
 
-Status: approved at G2 (2026-12-19) · Requirement: [requirement.md](../plans/active/screener-derived-values/requirement.md) (G1 approved 2026-12-18; AC-6 amended at G2, 2026-12-19) · Plan: [screener-derived-values.md](../plans/active/screener-derived-values.md) · Decisions: [0016](../decisions/0016-screener-derived-values.md) here, [bond-screener-web 0012](https://github.com/maverickuser/bond-screener-web/blob/main/docs/decisions/0012-render-derived-values.md) (web 0010 is #38's compact notices, 0011 #40's dense filter rail)
+Status: approved at G2 (2026-12-19) · Requirement: [requirement.md](../plans/completed/screener-derived-values/requirement.md) (G1 approved 2026-12-18; AC-6 amended at G2, 2026-12-19) · Plan (completed 2026-12-19): [screener-derived-values.md](../plans/completed/screener-derived-values.md) · Decisions: [0016](../decisions/0016-screener-derived-values.md) here, [bond-screener-web 0012](https://github.com/maverickuser/bond-screener-web/blob/main/docs/decisions/0012-render-derived-values.md) (web 0010 is #38's compact notices, 0011 #40's dense filter rail)
 
 This document is authoritative for the cross-repository design of the feature. Each repository's LLD is authoritative for its internals: this repository's [LLD sections 20.6–20.13](structured-file-processing-lld.md#206-screener-universe-and-derived-attributes), and the [bond-screener-web LLD](https://github.com/maverickuser/bond-screener-web/blob/main/docs/specs/bond-screener-web-lld.md) (sections 3.1, 3.4, 4.2 and 5).
 
