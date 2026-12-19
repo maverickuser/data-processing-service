@@ -31,7 +31,7 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 |---|---|---|---|
 | D-1a | `feat/screener-derived-values-age-liquidity` | [#124](https://github.com/maverickuser/data-processing-service/pull/124) | in review |
 | D-1b | `feat/screener-derived-values-face-value-sums` | [#126](https://github.com/maverickuser/data-processing-service/pull/126) | in review |
-| D-2 | `feat/screener-derived-values-responses` | not yet opened | in review |
+| D-2 | `feat/screener-derived-values-responses` | [#127](https://github.com/maverickuser/data-processing-service/pull/127) | in review |
 
 ## Task DAG
 
