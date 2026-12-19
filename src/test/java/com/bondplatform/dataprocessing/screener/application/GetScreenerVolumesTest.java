@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bondplatform.dataprocessing.screener.application.ScreenerRows.SettableHolder;
 import com.bondplatform.dataprocessing.screener.domain.DailyVolumes;
 import com.bondplatform.dataprocessing.screener.domain.DatedVolumeSeries;
+import com.bondplatform.dataprocessing.screener.domain.LiquidityStatistics;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
@@ -25,8 +26,9 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * Test case U-SCR-21, decision 0015: the volume series use case chooses the bonds from the copy and
- * reads the window that ends on the copy's anchor date (LLD section 20.13).
+ * Test case U-SCR-21, decisions 0015 and 0016: the volume series use case chooses the bonds from
+ * the copy, reads the window that ends on the copy's anchor date once (LLD section 20.13), and
+ * gives the statistics of the same daily volumes.
  */
 class GetScreenerVolumesTest {
 
@@ -54,6 +56,8 @@ class GetScreenerVolumesTest {
     assertThat(series.period()).isEqualTo(VolumePeriod.ONE_MONTH);
     assertThat(series.bucket()).isEqualTo(VolumeBucket.DAY);
     assertThat(series.series().totalUnits()).isEqualTo(BigInteger.valueOf(5));
+    assertThat(series.statistics())
+        .isEqualTo(new LiquidityStatistics(ANCHOR.minusDays(2), 3, 2, 1, ANCHOR));
   }
 
   @Test
@@ -67,8 +71,11 @@ class GetScreenerVolumesTest {
             .find(bond.isin(), VolumeScope.ISSUER, VolumePeriod.TWELVE_MONTHS, VolumeBucket.MONTH)
             .orElseThrow();
 
+    assertThat(reads).hasSize(1);
     assertThat(reads.getFirst().isins()).containsExactlyInAnyOrder(bond.isin(), sibling.isin());
     assertThat(series.bondCount()).isEqualTo(2);
+    assertThat(series.statistics())
+        .isEqualTo(new LiquidityStatistics(ANCHOR.minusDays(2), 3, 2, 1, ANCHOR));
   }
 
   @Test
@@ -101,7 +108,10 @@ class GetScreenerVolumesTest {
         new SettableHolder(copy(rows)),
         (isins, fromExclusive, to) -> {
           reads.add(new Read(isins, fromExclusive, to));
-          return new DailyVolumes(List.of(to), Map.of(to, BigInteger.valueOf(5)));
+          // Market days before the first trade are not counted; the gap after it is
+          return new DailyVolumes(
+              List.of(to.minusDays(3), to.minusDays(2), to.minusDays(1), to),
+              Map.of(to.minusDays(2), BigInteger.TWO, to, BigInteger.valueOf(3)));
         });
   }
 }

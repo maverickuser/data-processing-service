@@ -36,7 +36,9 @@ class PurchaseSumsTest {
   @CsvSource({
     "1000.50, 1100.75, 100.25, MORE, 100.25",
     "1100.75, 1000.50, -100.25, LESS, 100.25",
-    "1000.50, 1000.50, 0.00, SAME, 0.00"
+    "1000.50, 1000.50, 0.00, SAME, 0.00",
+    // SAME by sign, whatever the scales of the price and the total
+    "1000.00, 1000, 0.00, SAME, 0.00"
   })
   void youEarnIsTheDifferenceAndYouGetBackItsDirectionAndSize(
       String closePrice,

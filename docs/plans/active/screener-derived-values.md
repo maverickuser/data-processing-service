@@ -31,6 +31,7 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 |---|---|---|---|
 | D-1a | `feat/screener-derived-values-age-liquidity` | [#124](https://github.com/maverickuser/data-processing-service/pull/124) | in review |
 | D-1b | `feat/screener-derived-values-face-value-sums` | [#126](https://github.com/maverickuser/data-processing-service/pull/126) | in review |
+| D-2 | `feat/screener-derived-values-responses` | not yet opened | in review |
 
 ## Task DAG
 
@@ -105,3 +106,4 @@ Neither repository has a `paths` filter, a tag, release or schedule trigger. In 
 - 2026-12-19: the web design branch was rebased onto #40 and #41; #40 took web decision 0011 (dense filter rail), so the web record is 0012.
 - 2026-12-19: D-1a implemented on `feat/screener-derived-values-age-liquidity`: `DataAge` and `LiquidityStatistics` in `screener.domain` with `DataAgeTest` (U-SCR-24) and `LiquidityStatisticsTest` (U-SCR-25); no route, response or OpenAPI change, so the release is unchanged. In review.
 - 2026-12-19: D-1b implemented on `feat/screener-derived-values-face-value-sums` (on D-1a): `CashFlowScheduler` fills the table's new `FaceValueAtAsOf` in its existing loop, the listed payments and totals unchanged; `OutstandingFaceValue` (rules 1–5 with the G2-R2 matured guard and the G2-OQ-1 rule) with `FaceValueBasis`, and `PurchaseSums` with `youGetBack` (G2-OQ-2, G2-Q1), in `screener.domain`. Tests U-SCR-18 (extended), U-SCR-22 (`OutstandingFaceValueTest`), U-SCR-23 (`PurchaseSumsTest`); no route, response or OpenAPI change, so the release is unchanged. In review.
+- 2026-12-19: D-2 implemented on `feat/screener-derived-values-responses` (on D-1b): `BondDetail` gains `lastTradeAge`, `thinlyTraded`, `outstandingFaceValue` and `purchase`, built by `GetScreenerBondDetail` from the copy's row and the existing per-ISIN read; `DatedVolumeSeries` gains `statistics`, built by `GetScreenerVolumes` from the `DailyVolumes` it already reads; the four response records write the values, the list and facets their `latestTradeAgeDays` and `stale` from `DataAge`; read OpenAPI 1.5.0 (YAML and generated JSON, properties only). No statement, migration or copy-load change (I-SCR-18 counts each route's statements). Tests U-SCR-26, I-SCR-18; U-SCR-07, U-SCR-19, U-SCR-21 and I-READ-06 extended. Also folds in D-1b's review suggestions: LLD 20.12 names the negative-face-value guard, and `PurchaseSumsTest` pins `SAME` across scales. In review.

@@ -13,6 +13,8 @@ import java.time.LocalDate;
  * @param firstDay the window's first calendar day
  * @param bondCount the bonds summed: 1, or the issuer's bonds in the copy
  * @param series the bars, total and band
+ * @param statistics how often the bonds traded over the window (decision 0016), from the same daily
+ *     volumes as the bars
  */
 public record DatedVolumeSeries(
     LocalDate latestTradeDate,
@@ -22,4 +24,5 @@ public record DatedVolumeSeries(
     VolumeBucket bucket,
     LocalDate firstDay,
     int bondCount,
-    VolumeSeries series) {}
+    VolumeSeries series,
+    LiquidityStatistics statistics) {}

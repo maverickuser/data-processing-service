@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -843,10 +843,12 @@ components:
           oneOf: [{ $ref: '#/components/schemas/ScreenerBond' }, { type: 'null' }]
     ScreenerBondPage:
       type: object
-      required: [latestTradeDate, asOfDate, volumePeriod, items, groups, nextToken]
+      required: [latestTradeDate, asOfDate, latestTradeAgeDays, stale, volumePeriod, items, groups, nextToken]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held; null when none. }
         asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
+        latestTradeAgeDays: { type: [integer, 'null'], minimum: 0, description: "Whole calendar days from latestTradeDate to asOfDate, never negative; null without latestTradeDate (since 1.5.0)." }
+        stale: { type: [boolean, 'null'], description: "latestTradeAgeDays is more than 7; null without latestTradeDate (since 1.5.0)." }
         volumePeriod: { $ref: '#/components/schemas/ScreenerVolumePeriod' }
         items:
           type: array
@@ -880,12 +882,25 @@ components:
     ScreenerBondDetail:
       type: object
       description: One bond's details (since 1.3.0, decision 0014).
-      required: [latestTradeDate, asOfDate, volumePeriod, bond, issueDate, securityCover, collateralAssets, trading, cashFlows]
+      required: [latestTradeDate, asOfDate, volumePeriod, bond, lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue, issueDate, securityCover, collateralAssets, trading, cashFlows]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held. }
         asOfDate: { type: string, format: date, description: "The serving copy's as-of date; payments due after it are listed." }
         volumePeriod: { type: string, const: 1M, description: The period of bond.tradedVolume. }
         bond: { $ref: '#/components/schemas/ScreenerBond' }
+        lastTradeAgeDays: { type: [integer, 'null'], minimum: 0, description: "Whole calendar days from bond.lastTrade.tradeDate to asOfDate, never negative (since 1.5.0)." }
+        priceStale: { type: [boolean, 'null'], description: lastTradeAgeDays is more than 7 (since 1.5.0). }
+        thinlyTraded: { type: boolean, description: "No unit of this bond traded in the 3 months up to latestTradeDate (since 1.5.0)." }
+        outstandingFaceValue:
+          description: "One bond's face value on asOfDate and the rule that gave it; null when none does (since 1.5.0)."
+          oneOf:
+            - type: object
+              required: [value, basis, changedOn]
+              properties:
+                value: { type: number, minimum: 0 }
+                basis: { type: string, enum: [PARTIAL_REDEMPTION, FULL_REDEMPTION, ORIGINAL_FACE_VALUE, LAST_TRADE], description: The rule that gave the value. }
+                changedOn: { type: [string, 'null'], format: date, description: The redemption's due date; null for the other bases. }
+            - type: 'null'
         issueDate: { type: [string, 'null'], format: date, description: The allotment date. }
         securityCover:
           description: The asset cover and what it is measured on; null when not recorded.
@@ -924,7 +939,7 @@ components:
                   issuer: { type: [integer, 'null'], minimum: 0, description: "Units of the issuer's bonds traded; null without an issuer name." }
         cashFlows:
           type: object
-          required: [quantity, payments, totalPerBond, totalForQuantity]
+          required: [quantity, payments, totalPerBond, totalForQuantity, youPay, youReceive, youEarn, youGetBack]
           properties:
             quantity: { type: integer, minimum: 1, maximum: 10000 }
             payments:
@@ -933,10 +948,22 @@ components:
               items: { $ref: '#/components/schemas/ScreenerPayment' }
             totalPerBond: { $ref: '#/components/schemas/ScreenerAmounts' }
             totalForQuantity: { $ref: '#/components/schemas/ScreenerAmounts' }
+            youPay: { type: [number, 'null'], description: "Last close price times quantity, no accrued interest; null without a price (since 1.5.0)." }
+            youReceive: { type: [number, 'null'], description: "totalForQuantity.total; null when unknown or when no payment is listed (since 1.5.0)." }
+            youEarn: { type: [number, 'null'], description: "youReceive minus youPay; negative when less comes back (since 1.5.0)." }
+            youGetBack:
+              description: "How youReceive compares with youPay and by how much; null when youEarn is null (since 1.5.0)."
+              oneOf:
+                - type: object
+                  required: [comparedWithYouPay, by]
+                  properties:
+                    comparedWithYouPay: { type: string, enum: [MORE, LESS, SAME] }
+                    by: { type: number, minimum: 0 }
+                - type: 'null'
     ScreenerVolumes:
       type: object
       description: A volume series (since 1.4.0, decision 0015).
-      required: [latestTradeDate, asOfDate, scope, period, bucket, firstDay, bondCount, totalUnits, bars, band]
+      required: [latestTradeDate, asOfDate, scope, period, bucket, firstDay, bondCount, totalUnits, bars, band, statistics]
       properties:
         latestTradeDate: { type: string, format: date, description: "The window's last day: the latest BSE trade date held." }
         asOfDate: { type: string, format: date, description: "The serving copy's as-of date." }
@@ -968,6 +995,16 @@ components:
                 lowPercent: { type: integer, minimum: 0, maximum: 100 }
                 highPercent: { type: integer, minimum: 0, maximum: 100 }
             - type: 'null'
+        statistics:
+          type: object
+          description: "The window's market days and trading, for the request's scope and period (since 1.5.0)."
+          required: [firstTradedDay, marketDays, daysTraded, longestNoTradeDays, lastTradedDay]
+          properties:
+            firstTradedDay: { type: [string, 'null'], format: date, description: "The first market day of the window with units above 0; null when none." }
+            marketDays: { type: integer, minimum: 0, description: "Market days from firstTradedDay on; every market day of the window when nothing traded." }
+            daysTraded: { type: integer, minimum: 0, description: Market days with units above 0. }
+            longestNoTradeDays: { type: integer, minimum: 0, description: "Most consecutive market days without a trade from firstTradedDay on, an open run at the end included; every market day of the window when nothing traded." }
+            lastTradedDay: { type: [string, 'null'], format: date, description: The last market day with units above 0. }
     ScreenerCount:
       type: object
       required: [value, count]
@@ -976,10 +1013,12 @@ components:
         count: { type: integer, minimum: 0 }
     ScreenerFacets:
       type: object
-      required: [latestTradeDate, asOfDate, totals, groups, issuers, couponHistogram, maturityHistogram, priceHistogram, creditEnhancedCount]
+      required: [latestTradeDate, asOfDate, latestTradeAgeDays, stale, totals, groups, issuers, couponHistogram, maturityHistogram, priceHistogram, creditEnhancedCount]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date }
         asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
+        latestTradeAgeDays: { type: [integer, 'null'], minimum: 0, description: "Whole calendar days from latestTradeDate to asOfDate, never negative; null without latestTradeDate (since 1.5.0)." }
+        stale: { type: [boolean, 'null'], description: "latestTradeAgeDays is more than 7; null without latestTradeDate (since 1.5.0)." }
         totals:
           type: object
           required: [matching, ratedAOrBetter, issuers]

@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
+import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.PriceHistogram;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.CouponHistogram;
@@ -15,11 +16,14 @@ import org.jspecify.annotations.Nullable;
 /**
  * The body of {@code GET /v1/screener/facets} (LLD section 20.8): the counts with the serving
  * copy's dates. Each chip is its value's constant name with its count; the histograms and issuers
- * are written as the domain holds them.
+ * are written as the domain holds them. {@code latestTradeAgeDays} and {@code stale} are the data
+ * age of {@code latestTradeDate} (decision 0016), {@code null} with it.
  */
 record ScreenerFacetsResponse(
     @Nullable LocalDate latestTradeDate,
     LocalDate asOfDate,
+    @Nullable Long latestTradeAgeDays,
+    @Nullable Boolean stale,
     Totals totals,
     Groups groups,
     List<IssuerCount> issuers,
@@ -32,9 +36,12 @@ record ScreenerFacetsResponse(
   static ScreenerFacetsResponse of(DatedScreenerFacets dated) {
     ScreenerFacets facets = dated.facets();
     ScreenerFacets.Totals totals = facets.totals();
+    DataAge age = DataAge.of(dated.latestTradeDate(), dated.asOfDate());
     return new ScreenerFacetsResponse(
         dated.latestTradeDate(),
         dated.asOfDate(),
+        age == null ? null : age.days(),
+        age == null ? null : age.stale(),
         new Totals(totals.matching(), totals.ratedAtLeastA(), totals.issuers()),
         new Groups(
             chips(facets.ratingGrade()),

@@ -28,13 +28,17 @@ import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.DailyVolumes;
+import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.DatedVolumeSeries;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroup;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.LiquidityStatistics;
 import com.bondplatform.dataprocessing.screener.domain.Notch;
 import com.bondplatform.dataprocessing.screener.domain.OriginSecrets;
+import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
+import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
 import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
@@ -195,7 +199,12 @@ class ScreenerControllerTest {
             new BondDetail.SecurityCover(new BigDecimal("100"), "Principal"),
             List.of(new BondDetailFacts.CollateralAsset("Receivables", null, null)),
             TradingSummary.of(bond, List.of(bond)),
-            table);
+            table,
+            DataAge.of(ANCHOR, AS_OF),
+            false,
+            OutstandingFaceValue.resolve(
+                table.faceValueAtAsOf(), false, new BigDecimal("1000000"), null),
+            PurchaseSums.of(bond.closePrice(), table));
     when(getBondDetail.find(Isin.of("INE831R08076"), 3)).thenReturn(Optional.of(detail));
 
     MockHttpServletResponse response = send(get("/v1/screener/bonds/ine831r08076?quantity=3"));
@@ -210,6 +219,10 @@ class ScreenerControllerTest {
             "asOfDate",
             "volumePeriod",
             "bond",
+            "lastTradeAgeDays",
+            "priceStale",
+            "thinlyTraded",
+            "outstandingFaceValue",
             "issueDate",
             "securityCover",
             "collateralAssets",
@@ -226,17 +239,38 @@ class ScreenerControllerTest {
         .extracting(period -> period.get("period").asString())
         .containsExactly("1W", "1M", "3M", "6M");
     assertThat(body.at("/cashFlows").propertyNames())
-        .containsExactly("quantity", "payments", "totalPerBond", "totalForQuantity");
+        .containsExactly(
+            "quantity",
+            "payments",
+            "totalPerBond",
+            "totalForQuantity",
+            "youPay",
+            "youReceive",
+            "youEarn",
+            "youGetBack");
     assertThat(body.at("/cashFlows/quantity").asInt()).isEqualTo(3);
     assertThat(body.at("/cashFlows/payments/0/kind").asString()).isEqualTo("FULL_REDEMPTION");
     assertThat(body.at("/cashFlows/payments/0/perBond/interest").toString()).isEqualTo("89400.0");
     assertThat(body.at("/cashFlows/payments/0/forQuantity/total").toString())
         .isEqualTo("3268200.0");
     assertThat(body.at("/cashFlows/totalForQuantity/principal").toString()).isEqualTo("3000000");
+    // Decision 0016: the derived values, worked out by the use case and written as sent
+    assertThat(body.get("lastTradeAgeDays").asInt()).isEqualTo(1);
+    assertThat(body.get("priceStale").asBoolean()).isFalse();
+    assertThat(body.get("thinlyTraded").asBoolean()).isFalse();
+    assertThat(body.get("outstandingFaceValue").propertyNames())
+        .containsExactly("value", "basis", "changedOn");
+    assertThat(body.at("/outstandingFaceValue/basis").asString()).isEqualTo("ORIGINAL_FACE_VALUE");
+    assertThat(body.at("/cashFlows/youPay").toString()).isEqualTo("342600.00");
+    assertThat(body.at("/cashFlows/youReceive").toString()).isEqualTo("3268200.0");
+    assertThat(body.at("/cashFlows/youGetBack/comparedWithYouPay").asString()).isEqualTo("MORE");
     String text = response.getContentAsString().toLowerCase(Locale.ROOT);
     FORBIDDEN_WORDS.stream()
-        .filter(word -> !word.equals("principal"))
+        .filter(word -> !word.equals("principal") && !word.equals("outstanding"))
         .forEach(word -> assertThat(text).doesNotContain("\"" + word));
+    // The only text starting "outstanding is the property naming the face value on the as-of date
+    assertThat(text.split("\"outstanding", -1)).hasSize(2);
+    assertThat(text).contains("\"outstandingfacevalue\"");
   }
 
   /** U-SCR-07, decision 0014: a bond outside the universe is a no-store 404 problem. */
@@ -258,6 +292,8 @@ class ScreenerControllerTest {
   @Test
   void volumesArePublicForSixtySecondsWithEveryBarWorkedOut() throws Exception {
     LocalDate day = LocalDate.parse("2026-11-26");
+    DailyVolumes volumes =
+        new DailyVolumes(List.of(day, ANCHOR), Map.of(day, BigInteger.valueOf(40)));
     DatedVolumeSeries series =
         new DatedVolumeSeries(
             ANCHOR,
@@ -267,9 +303,8 @@ class ScreenerControllerTest {
             VolumeBucket.DAY,
             LocalDate.parse("2026-11-21"),
             2,
-            VolumeSeries.of(
-                new DailyVolumes(List.of(day, ANCHOR), Map.of(day, BigInteger.valueOf(40))),
-                VolumeBucket.DAY));
+            VolumeSeries.of(volumes, VolumeBucket.DAY),
+            LiquidityStatistics.of(volumes));
     when(getVolumes.find(
             Isin.of("INE831R08076"), VolumeScope.ISSUER, VolumePeriod.ONE_WEEK, VolumeBucket.DAY))
         .thenReturn(Optional.of(series));
@@ -294,6 +329,11 @@ class ScreenerControllerTest {
     assertThat(body.get("bars").get(1).get("heightPercent").asInt()).isZero();
     assertThat(body.get("band").get("low").asInt()).isZero();
     assertThat(body.get("band").get("high").asInt()).isEqualTo(40);
+    assertThat(body.get("statistics").propertyNames())
+        .containsExactly(
+            "firstTradedDay", "marketDays", "daysTraded", "longestNoTradeDays", "lastTradedDay");
+    assertThat(body.at("/statistics/firstTradedDay").asString()).isEqualTo(day.toString());
+    assertThat(body.at("/statistics/longestNoTradeDays").asInt()).isEqualTo(1);
   }
 
   /** Review R7: a window without market days is a 200 with no bars and a null band. */
@@ -310,7 +350,8 @@ class ScreenerControllerTest {
                     VolumeBucket.WEEK,
                     LocalDate.parse("2026-08-28"),
                     1,
-                    VolumeSeries.of(new DailyVolumes(List.of(), Map.of()), VolumeBucket.WEEK))));
+                    VolumeSeries.of(new DailyVolumes(List.of(), Map.of()), VolumeBucket.WEEK),
+                    LiquidityStatistics.of(new DailyVolumes(List.of(), Map.of())))));
 
     JsonNode body =
         JSON.readTree(
@@ -372,8 +413,17 @@ class ScreenerControllerTest {
     JsonNode body = JSON.readTree(response.getContentAsString());
     assertThat(body.propertyNames())
         .containsExactly(
-            "latestTradeDate", "asOfDate", "volumePeriod", "items", "groups", "nextToken");
+            "latestTradeDate",
+            "asOfDate",
+            "latestTradeAgeDays",
+            "stale",
+            "volumePeriod",
+            "items",
+            "groups",
+            "nextToken");
     assertThat(body.get("latestTradeDate").asString()).isEqualTo("2026-11-27");
+    assertThat(body.get("latestTradeAgeDays").asInt()).isEqualTo(1);
+    assertThat(body.get("stale").asBoolean()).isFalse();
     assertThat(body.get("asOfDate").asString()).isEqualTo("2026-11-28");
     assertThat(body.get("volumePeriod").asString()).isEqualTo("1M");
     assertThat(body.get("groups").isNull()).isTrue();
@@ -449,6 +499,8 @@ class ScreenerControllerTest {
     assertThat(response.getHeaders("Cache-Control")).containsExactly("public, max-age=60");
     JsonNode body = JSON.readTree(response.getContentAsString());
     assertThat(body.get("latestTradeDate").isNull()).isTrue();
+    assertThat(body.get("latestTradeAgeDays").isNull()).isTrue();
+    assertThat(body.get("stale").isNull()).isTrue();
     assertThat(body.get("volumePeriod").asString()).isEqualTo("1W");
     assertThat(body.get("items")).isEmpty();
     assertThat(body.get("nextToken").isNull()).isTrue();
@@ -522,6 +574,8 @@ class ScreenerControllerTest {
         .containsExactly(
             "latestTradeDate",
             "asOfDate",
+            "latestTradeAgeDays",
+            "stale",
             "totals",
             "groups",
             "issuers",
@@ -530,6 +584,8 @@ class ScreenerControllerTest {
             "priceHistogram",
             "creditEnhancedCount");
     assertThat(body.get("latestTradeDate").isNull()).isTrue();
+    assertThat(body.get("latestTradeAgeDays").isNull()).isTrue();
+    assertThat(body.get("stale").isNull()).isTrue();
     assertThat(body.get("totals").propertyNames())
         .containsExactly("matching", "ratedAOrBetter", "issuers");
     assertThat(body.at("/totals/matching").asInt()).isEqualTo(2);
