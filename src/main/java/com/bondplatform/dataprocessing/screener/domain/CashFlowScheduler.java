@@ -34,7 +34,8 @@ public final class CashFlowScheduler {
    *
    * <p>Entries without a due date are ignored. When an entry was stored again for the same event
    * type and due date (NSDL revised it), the one recorded last counts. Payments due after the as-of
-   * date are listed; earlier ones only move the face value. For each payment:
+   * date are listed; earlier ones only move the face value, and their redemptions are recorded in
+   * the table's {@link FaceValueAtAsOf} (decision 0016). For each payment:
    *
    * <ul>
    *   <li>{@code INTEREST}: all interest.
@@ -68,19 +69,21 @@ public final class CashFlowScheduler {
     @Nullable BigDecimal faceValue = originalFaceValue;
     List<CashFlowTable.Payment> payments = new ArrayList<>();
     PaymentAmounts perBond = PaymentAmounts.ZERO;
+    FaceValueAtAsOf atAsOf = FaceValueAtAsOf.NONE;
     for (StoredCashFlow flow : latestPerEvent(flows)) {
       LocalDate dueDate = Objects.requireNonNull(flow.dueDate());
       PaymentKind kind = PaymentKind.of(flow.eventType());
       @Nullable BigDecimal principal = principal(kind, faceValue, flow.newFaceValue());
       faceValue = faceValueAfter(kind, faceValue, flow.newFaceValue());
       if (!dueDate.isAfter(asOfDate)) {
+        atAsOf = atAsOf.after(kind, dueDate, flow.newFaceValue());
         continue;
       }
       PaymentAmounts amounts = split(kind, flow.amount(), principal);
       payments.add(new CashFlowTable.Payment(dueDate, kind, amounts, amounts.times(factor)));
       perBond = perBond.plus(amounts);
     }
-    return new CashFlowTable(quantity, payments, perBond, perBond.times(factor));
+    return new CashFlowTable(quantity, payments, perBond, perBond.times(factor), atAsOf);
   }
 
   /** The entries with a due date, the last recorded per event type and date, in payment order. */
