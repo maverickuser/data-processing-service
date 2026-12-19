@@ -209,7 +209,7 @@ New ID ranges: DPS U-SCR-22 to U-SCR-26 and I-SCR-18; web U-WEB-28 to U-WEB-32 a
 
 ## 8. Rollout and merge order
 
-1. **DPS design PR** (D-0, this branch, `docs/screener-derived-values`): documents only, with its row and the corrected Deployment section in `implementation-status.md`. Its merge to `main` runs `deploy.yml` (push to `main`) and then `smoke.yml`, releasing unchanged code; it can carry `[skip ci]` if the owner prefers not to deploy.
+1. **DPS design PR** (D-0, this branch, `docs/screener-derived-values`): documents only, with its row and the corrected Deployment section in `implementation-status.md`. Its merge to `main` runs `deploy.yml` (push to `main`) and then `smoke.yml`, releasing unchanged code (owner, G3: every merge deploys, no `[skip ci]`).
 2. **web design PR** (W-0, `docs/screener-derived-values-web` in bond-screener-web): documents only, with its status row. Its merge runs `ci.yml` and `deploy.yml` (push to `main`), which redeploys the unchanged site and runs S-WEB-01.
 3. **DPS implementation PRs** (D-1a, D-1b, then D-2). Each PR runs `ci.yml`, and `load.yml` because it touches `screener/**` (outside `ci passed`); each merge runs `deploy.yml` on `main` (migrate, apply, promote) and `smoke.yml` (S-01, S-02, S-06, S-07). D-2 publishes read OpenAPI 1.5.0. Safe alone: the deployed site ignores the new properties.
 4. **Gate.** DPS production runs today (#121's deploy and smoke on 2026-12-18). After D-2's deploy and smoke are green, a live `GET https://bonds.kagent.app/v1/screener/facets` must answer with `stale` and `latestTradeAgeDays`. That answer is W-1's PR evidence. The smoke tests cannot stand in for it: they send no origin secret, so they never see a screener body.
