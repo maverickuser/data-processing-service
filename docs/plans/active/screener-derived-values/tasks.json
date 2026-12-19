@@ -87,13 +87,13 @@
       "acceptance": [
         "make check-docs and make check-contracts pass on the head; no production code changes",
         "The plan's Task DAG section holds the dag.py mermaid graph and waves, and its Gates table records G3 once approved",
-        "Merging releases unchanged code (deploy.yml then smoke.yml); [skip ci] on the merge commit is the owner's choice (HLD \u00a78 step 1)"
+        "Merging releases unchanged code (deploy.yml then smoke.yml); no [skip ci]: every merge deploys (owner, G3; HLD \u00a78 step 1)"
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/123",
+      "reviewed_sha": "1cb41a9"
     },
     {
       "id": "D-1a",
@@ -128,9 +128,9 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/124",
+      "reviewed_sha": "e0e9b3a"
     },
     {
       "id": "D-1b",
@@ -170,7 +170,7 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "pr": null,
       "reviewed_sha": null
     },
@@ -197,7 +197,8 @@
         "docs/specs/data-processing-service-read-openapi.yaml and its JSON (1.4.0 -> 1.5.0, additive)",
         "docs/specs/structured-file-processing-lld.md (status line: 1.5.0 built)",
         "docs/plans/implementation-status.md (row D-2)",
-        "docs/plans/active/screener-derived-values.md (PRs table, progress log)"
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)",
+        "docs/specs/structured-file-processing-lld.md 20.11 components table: add the LiquidityStatistics row (D-1a found it missing; the type is defined in 20.13)"
       ],
       "acceptance": [
         "AC-1..AC-4: BondDetail gains lastTradeAge, thinlyTraded (3M volume = 0), outstandingFaceValue and purchase; GetScreenerBondDetail builds them from the copy row and the existing read; ScreenerBondDetailResponse writes lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue {value, basis, changedOn} and cashFlows youPay/youReceive/youEarn/youGetBack (U-SCR-19 extended, U-SCR-26)",
@@ -294,9 +295,9 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "approved",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/42",
+      "reviewed_sha": "2550bde"
     },
     {
       "id": "W-1",
@@ -499,7 +500,7 @@
       "acceptance": [
         "make check-docs passes; no production code changes",
         "The lead plan's PR table lists D-0..D-2, D-GATE and W-0..W-4 as merged with SHAs, and the Gates table shows G1-G3",
-        "Merging releases unchanged code (deploy.yml then smoke.yml) unless the owner chooses [skip ci]"
+        "Merging releases unchanged code (deploy.yml then smoke.yml); no [skip ci]: every merge deploys (owner, G3)"
       ],
       "test_ids": [],
       "nfr": [],
