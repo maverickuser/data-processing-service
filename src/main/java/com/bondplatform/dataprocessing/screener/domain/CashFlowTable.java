@@ -11,12 +11,15 @@ import java.util.List;
  * @param payments the payments due after the as-of date, by due date then kind
  * @param totalPerBond the sum of every payment on one bond
  * @param totalForQuantity the sum of every payment on {@code quantity} bonds
+ * @param faceValueAtAsOf what the redemptions due on or before the as-of date did to the face value
+ *     (decision 0016); they are not listed
  */
 public record CashFlowTable(
     int quantity,
     List<Payment> payments,
     PaymentAmounts totalPerBond,
-    PaymentAmounts totalForQuantity) {
+    PaymentAmounts totalForQuantity,
+    FaceValueAtAsOf faceValueAtAsOf) {
 
   /** The most bonds a table is worked out for. */
   public static final int MAX_QUANTITY = 10_000;

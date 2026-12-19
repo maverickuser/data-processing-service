@@ -17,7 +17,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Test case U-SCR-18, decision 0014: a bond's future payments from NSDL's scheduled list (LLD
  * section 20.12). The amounts follow the fixtures {@code INE0O7U07046} (partial redemptions that
- * include interest) and {@code INE831R08076} (interest and redemption on one date).
+ * include interest) and {@code INE831R08076} (interest and redemption on one date). Decision 0016
+ * extends it with the table's {@link FaceValueAtAsOf} (LLD section 20.12 step 7).
  */
 class CashFlowSchedulerTest {
 
@@ -182,6 +183,106 @@ class CashFlowSchedulerTest {
     assertAmounts(table.totalForQuantity(), "0", "0", "0");
   }
 
+  @Test
+  void faceValueAtAsOfFollowsThePartialRedemptionsDueOnOrBeforeTheAsOfDate() {
+    List<StoredCashFlow> flows =
+        List.of(
+            flow("Interest", "2026-05-02", "90.41", null),
+            flow("Partial Redemption", "2026-05-15", "1340.41", "8750.00"),
+            flow("Interest", "2026-06-02", "93.42", null),
+            flow("Partial Redemption", "2026-06-15", "1329.11", "7500.00"),
+            flow("Partial Redemption", "2026-06-16", "1320.07", "6250"));
+
+    CashFlowTable table = CashFlowScheduler.schedule(flows, new BigDecimal("10000"), AS_OF, 1);
+
+    FaceValueAtAsOf atAsOf = table.faceValueAtAsOf();
+    assertThat(atAsOf.partialValue()).isEqualTo(new BigDecimal("7500.00"));
+    assertThat(atAsOf.lastPartialOn()).isEqualTo(AS_OF);
+    assertThat(atAsOf.fullRedemptionOn()).isNull();
+    assertThat(table.payments()).hasSize(1);
+    assertAmounts(table.payments().getFirst().perBond(), "70.07", "1250", "1320.07");
+  }
+
+  @Test
+  void fullRedemptionLeavesThePartialValueAndLaterPartialOneIsStillFollowed() {
+    List<StoredCashFlow> flows =
+        List.of(
+            flow("Partial Redemption", "2026-03-01", "1100", "9000"),
+            flow("Full Redemption", "2026-04-01", "9100", null),
+            flow("Partial Redemption", "2026-05-01", "1100", "8000"),
+            flow("Full Redemption", "2026-06-15", "8100", null),
+            flow("Full Redemption", "2026-06-16", "8100", null));
+
+    CashFlowTable table = CashFlowScheduler.schedule(flows, new BigDecimal("10000"), AS_OF, 1);
+
+    assertThat(table.faceValueAtAsOf())
+        .isEqualTo(
+            new FaceValueAtAsOf(new BigDecimal("8000"), date("2026-05-01"), date("2026-06-15")));
+    assertThat(table.payments())
+        .extracting(CashFlowTable.Payment::dueDate)
+        .containsExactly(date("2026-06-16"));
+  }
+
+  @Test
+  void partialRedemptionWithoutOrWithNegativeNewFaceValueIsRecordedAsStoredWithoutThrowing() {
+    CashFlowTable missing =
+        CashFlowScheduler.schedule(
+            List.of(
+                flow("Partial Redemption", "2026-03-01", "1100", "9000"),
+                flow("Partial Redemption", "2026-04-01", "1100", null)),
+            null,
+            AS_OF,
+            1);
+    CashFlowTable negative =
+        CashFlowScheduler.schedule(
+            List.of(flow("Partial Redemption", "2026-04-01", "1100", "-5")),
+            new BigDecimal("10000"),
+            AS_OF,
+            1);
+
+    assertThat(missing.faceValueAtAsOf())
+        .isEqualTo(new FaceValueAtAsOf(null, date("2026-04-01"), null));
+    assertThat(negative.faceValueAtAsOf())
+        .isEqualTo(new FaceValueAtAsOf(new BigDecimal("-5"), date("2026-04-01"), null));
+  }
+
+  @Test
+  void interestAndOtherPaymentsAndUndatedEntriesLeaveNoFaceValueAtAsOf() {
+    List<StoredCashFlow> flows = new ArrayList<>();
+    flows.add(flow("Interest", "2026-05-02", "90.41", null));
+    flows.add(flow("Call Option", "2026-05-03", "10", "5"));
+    flows.add(flow(null, "2026-05-04", null, null));
+    flows.add(flow("Partial Redemption", null, "1100", "9000"));
+
+    CashFlowTable table = CashFlowScheduler.schedule(flows, null, AS_OF, 1);
+
+    assertThat(table.faceValueAtAsOf()).isEqualTo(FaceValueAtAsOf.NONE);
+    assertThat(table.payments()).isEmpty();
+  }
+
+  @Test
+  void anEntryStoredTwiceCountsOnceInTheFaceValueAtAsOfAsRecordedLast() {
+    List<StoredCashFlow> flows =
+        List.of(
+            new StoredCashFlow(
+                "Partial Redemption",
+                date("2026-04-01"),
+                new BigDecimal("1100"),
+                new BigDecimal("9000"),
+                LATER),
+            new StoredCashFlow(
+                "partial redemption ",
+                date("2026-04-01"),
+                new BigDecimal("1200"),
+                new BigDecimal("8800"),
+                EARLY));
+
+    CashFlowTable table = CashFlowScheduler.schedule(flows, new BigDecimal("10000"), AS_OF, 1);
+
+    assertThat(table.faceValueAtAsOf())
+        .isEqualTo(new FaceValueAtAsOf(new BigDecimal("9000"), date("2026-04-01"), null));
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {0, -1, 10_001})
   void refusesQuantityOutsideOneToTenThousand(int quantity) {
@@ -189,7 +290,13 @@ class CashFlowSchedulerTest {
         .isThrownBy(() -> CashFlowScheduler.schedule(List.of(), null, AS_OF, quantity));
     assertThatIllegalArgumentException()
         .isThrownBy(
-            () -> new CashFlowTable(quantity, List.of(), PaymentAmounts.ZERO, PaymentAmounts.ZERO));
+            () ->
+                new CashFlowTable(
+                    quantity,
+                    List.of(),
+                    PaymentAmounts.ZERO,
+                    PaymentAmounts.ZERO,
+                    FaceValueAtAsOf.NONE));
   }
 
   @ParameterizedTest

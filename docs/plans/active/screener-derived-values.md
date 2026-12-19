@@ -30,6 +30,7 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 | Task | Branch | PR | State |
 |---|---|---|---|
 | D-1a | `feat/screener-derived-values-age-liquidity` | [#124](https://github.com/maverickuser/data-processing-service/pull/124) | in review |
+| D-1b | `feat/screener-derived-values-face-value-sums` | [#126](https://github.com/maverickuser/data-processing-service/pull/126) | in review |
 
 ## Task DAG
 
@@ -103,3 +104,4 @@ Neither repository has a `paths` filter, a tag, release or schedule trigger. In 
 - 2026-12-19: G3 approved by the owner (plan critique clean after 2 rounds); every merge deploys.
 - 2026-12-19: the web design branch was rebased onto #40 and #41; #40 took web decision 0011 (dense filter rail), so the web record is 0012.
 - 2026-12-19: D-1a implemented on `feat/screener-derived-values-age-liquidity`: `DataAge` and `LiquidityStatistics` in `screener.domain` with `DataAgeTest` (U-SCR-24) and `LiquidityStatisticsTest` (U-SCR-25); no route, response or OpenAPI change, so the release is unchanged. In review.
+- 2026-12-19: D-1b implemented on `feat/screener-derived-values-face-value-sums` (on D-1a): `CashFlowScheduler` fills the table's new `FaceValueAtAsOf` in its existing loop, the listed payments and totals unchanged; `OutstandingFaceValue` (rules 1–5 with the G2-R2 matured guard and the G2-OQ-1 rule) with `FaceValueBasis`, and `PurchaseSums` with `youGetBack` (G2-OQ-2, G2-Q1), in `screener.domain`. Tests U-SCR-18 (extended), U-SCR-22 (`OutstandingFaceValueTest`), U-SCR-23 (`PurchaseSumsTest`); no route, response or OpenAPI change, so the release is unchanged. In review.
