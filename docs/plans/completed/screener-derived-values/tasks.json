@@ -91,9 +91,9 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/123",
-      "reviewed_sha": "1cb41a9"
+      "reviewed_sha": "df8b591"
     },
     {
       "id": "D-1a",
@@ -128,9 +128,9 @@
       "nfr": [
         "reliability"
       ],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/124",
-      "reviewed_sha": "e0e9b3a"
+      "reviewed_sha": "a1c023a"
     },
     {
       "id": "D-1b",
@@ -170,9 +170,9 @@
       "nfr": [
         "reliability"
       ],
-      "status": "in_progress",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/126",
+      "reviewed_sha": "f755afb"
     },
     {
       "id": "D-2",
@@ -229,9 +229,9 @@
         "compatibility",
         "reliability"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/127",
+      "reviewed_sha": "b9f70a0"
     },
     {
       "id": "D-GATE",
@@ -261,7 +261,7 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "planned",
+      "status": "merged",
       "pr": null,
       "reviewed_sha": null
     },
@@ -295,7 +295,7 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "approved",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/bond-screener-web/pull/42",
       "reviewed_sha": "2550bde"
     },
@@ -344,9 +344,9 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/43",
+      "reviewed_sha": "d804c9a"
     },
     {
       "id": "W-2",
@@ -384,9 +384,9 @@
         "U-WEB-33"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/44",
+      "reviewed_sha": "c0cf17a"
     },
     {
       "id": "W-3",
@@ -429,9 +429,9 @@
         "I-WEB-19"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/46",
+      "reviewed_sha": "3430f5b"
     },
     {
       "id": "W-4",
@@ -473,9 +473,9 @@
         "I-WEB-20"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/47",
+      "reviewed_sha": "1b98962"
     },
     {
       "id": "D-3",
@@ -504,8 +504,8 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/128",
       "reviewed_sha": null,
       "notes": "After W-4 because the lead plan holds the gates, the cross-repository DAG and the PR table for both repositories, and links the web plan that W-4 moves to completed/."
     }

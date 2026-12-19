@@ -7,9 +7,9 @@ A change that takes more than one PR, or more than one session, gets a plan here
 - Keep a short progress log at the end: what merged, what was found, and what changed in the plan. Update it in every PR of the change, so a new session can resume from the file alone.
 - When the last PR merges, move the file to [`../completed/`](../completed) in that PR and record the outcome in [`implementation-status.md`](../implementation-status.md).
 
-Active plans:
+Active plans: none.
 
-- [screener-derived-values](screener-derived-values.md): values derived from stored data on the screener responses (decision 0016), with its [requirement](screener-derived-values/requirement.md).
+The screener derived values plan (decision 0016) is [completed](../completed/screener-derived-values.md) as of 2026-12-19, with its approved requirement in [screener-derived-values/](../completed/screener-derived-values/requirement.md).
 
 The bond screener plan (decision 0011) is [completed](../completed/bond-screener-webapp.md) as of 2026-12-06, with its approved requirement in [bond-screener-webapp/](../completed/bond-screener-webapp/requirement.md).
 
