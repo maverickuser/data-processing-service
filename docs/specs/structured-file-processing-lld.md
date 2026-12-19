@@ -1,7 +1,7 @@
 # Structured File Processing — Low-Level Design
 
 Status: design closed for implementation planning. All open questions were resolved on 2026-10-02.
-Updated: 2026-11-28.
+Updated: 2026-12-19.
 Source specification: [structured-file-processing-spec.md](structured-file-processing-spec.md).
 
 This document records the CSV and JSON processing rules. Both formats are submitted through an S3 manifest, as confirmed against the fetch-service LLD and implementation plan. Sections 2–11 describe CSV unless explicitly stated otherwise; section 13 defines JSON-specific behavior. Section 15 records internal field names; section 17 records agreed schemas and business-table names. The submission API is defined in the OpenAPI 3.1 contract. Read endpoints are public and unauthenticated; POST requires AWS IAM authorization at API Gateway (section 23). Read APIs are in section 20 and [data-processing-service-read-openapi.yaml](data-processing-service-read-openapi.yaml); operational defaults, retention, and sizing in section 21; table definitions in section 22. Section 23 defines the serverless runtime: Lambda functions, API Gateway, the FIFO queue, and the outbox sends. Every section describes the current design; a contradiction between sections is a defect to fix in the same PR that finds it, not a rule to resolve by section order. The standalone YAML contract files in [`contracts/`](../../contracts) are authoritative over the illustrative snippets in section 6.
@@ -1116,12 +1116,14 @@ Agreed v1 read surface (2026-10-02). All endpoints are public, unauthenticated, 
 | `GET /v1/securities/{isin}` | One combined security view: scalar details, current ratings and rating history, listings, cash-flow schedule, and collateral assets |
 | `GET /v1/securities/{isin}/daily-market-summaries` | Daily market summaries for one ISIN, with optional `fromDate` and `toDate` |
 | `GET /v1/metrics` | Security counts as they are now: all ISINs and those missing details, cash flows, current ratings, coupon rate, or collateral status (section 20.5) |
-| `GET /v1/screener/bonds` | Screener rows for the bond screener webapp: filtered, sorted, 50 per page with cursor pagination, or one row per issuer (sections 20.6, 20.7) |
-| `GET /v1/screener/facets` | Screener counts for the same filters: per-chip counts with all other filters applied, coupon and maturity histograms, totals (sections 20.6, 20.8) |
-| `GET /v1/screener/bonds/{isin}` | One screener bond's details: its row, issue date, security cover, collateral assets, trading volumes beside its issuer's, and its future payments worked out for a number of bonds (section 20.12, decision 0014) |
-| `GET /v1/screener/bonds/{isin}/volumes` | A screener bond's or its issuer's traded volume in day, week or month bars, with each bar's height and the usual range (section 20.13, decision 0015) |
+| `GET /v1/screener/bonds` | Screener rows for the bond screener webapp: filtered, sorted, 50 per page with cursor pagination, or one row per issuer, with the data's age (sections 20.6, 20.7) |
+| `GET /v1/screener/facets` | Screener counts for the same filters: per-chip counts with all other filters applied, coupon and maturity histograms, totals, with the data's age (sections 20.6, 20.8) |
+| `GET /v1/screener/bonds/{isin}` | One screener bond's details: its row, issue date, security cover, collateral assets, trading volumes beside its issuer's, and its future payments worked out for a number of bonds (section 20.12, decision 0014), with its outstanding face value, what that number of bonds costs and returns, its price's age and a thin-trading flag (decision 0016) |
+| `GET /v1/screener/bonds/{isin}/volumes` | A screener bond's or its issuer's traded volume in day, week or month bars, with each bar's height, the usual range (section 20.13, decision 0015) and the window's liquidity statistics (decision 0016) |
 
 The two screener endpoints were added by decision 0011 (2026-11-28) for the [bond screener webapp](bond-screener-webapp-hld.md). The [bond-screener-webapp plan](../plans/completed/bond-screener-webapp.md) built them (completed 2026-12-06); until the user's bundled deploy runs, the deployed API serves the other six; [implementation-status.md](../plans/implementation-status.md) records which are built. The screener endpoints answer only requests that carry the CloudFront origin secret, which the webapp's distribution adds; any other request gets `403` before any other work (section 20.10).
+
+Decision 0016 (2026-12-18, read OpenAPI 1.5.0) adds values derived at read time to the four screener responses: the data's age on the list and facets, and on one bond's details and volume series the values of [screener-derived-values-hld.md](screener-derived-values-hld.md). Until the [active plan](../plans/active/screener-derived-values.md) delivers them, the built routes answer read OpenAPI 1.4.0 without them; [implementation-status.md](../plans/implementation-status.md) records what is built.
 
 Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
 
@@ -1444,7 +1446,7 @@ The windows absorb due dates moved to the next business day. `OTHER` is shown as
 **Structure.** The first rule that applies, in this order:
 
 1. `ZERO_COUPON` when the coupon rate is `0`.
-2. `PART_REPAYMENT` when the security has a cash flow whose `event_type`, trimmed and uppercased, is `PARTIAL REDEMPTION`.
+2. `PART_REPAYMENT` when the security has a cash flow whose `event_type`, trimmed and uppercased, is `PARTIAL REDEMPTION`, from either source category and due on any date.
 3. `NOT_KNOWN` when there is no coupon rate.
 4. Otherwise `REGULAR`.
 
@@ -1453,18 +1455,23 @@ The windows absorb due dates moved to the next business day. `OTHER` is shown as
 - It is null without a coupon.
 - It is null for `PART_REPAYMENT` rows, whose face value falls during their life and whose outstanding principal has no source.
 
+The structure reads both NSDL lists and every date, while one bond's outstanding face value (section 20.12, decision 0016) follows only the `SCHEDULE` list up to the as-of date. They can therefore differ without contradicting each other: a `PART_REPAYMENT` bond whose first partial redemption is still to come, or whose partial redemptions are recorded only in the `INTEREST` list, takes its outstanding face value from the next rule of section 20.12, normally its original face value. Neither value changes the other, and the copy load is unchanged.
+
+**Data age** (decision 0016). The age of a date is the number of whole calendar days from it to the as-of date (`ChronoUnit.DAYS`, both dates in `Asia/Kolkata` as stored), or 0 when the date is after the as-of date, so it is never negative. A date is stale when its age is more than 7 days, the rule the webapp's banner applied in the browser before decision 0016 (its AC-14). `DataAge.of(date, asOfDate)` gives both, or nothing for a missing date. The list and facets give the age of the copy's anchor date (sections 20.7, 20.8); one bond's details give the age of its last trade date (section 20.12). An age changes only when a copy is loaded, so the edge's 60-second cache never holds a wrong one for longer than the copy itself.
+
 **Years to maturity.** A maturity bound of `y` years (a multiple of 0.25) is the as-of date plus `12·y` calendar months, which is a whole number of months. Years are never computed as a fraction of days.
 
 **Not derived (v1).** The screener responses have no field for any of these; the webapp shows them as "needs data" or "Not on record":
 
-- yield and XIRR;
+- yield and XIRR, and any accrued interest or clean or dirty price;
 - industry, listing-company status, tax treatment and subscription status;
-- NSE symbol and BSE security name;
-- outstanding principal after part-repayment.
+- NSE symbol and BSE security name.
+
+A bond's outstanding face value on the as-of date is derived for one bond's details only (section 20.12, decision 0016). List rows carry none, and the income of a `PART_REPAYMENT` row stays `null`.
 
 **Exact numbers.** All numbers follow the exact-numbers invariant:
 
-- Coupon, prices, face value and income are `BigDecimal` from `NUMERIC`, and volumes are `BigInteger`.
+- Coupon, prices, face value and income are `BigDecimal` from `NUMERIC`, and volumes are `BigInteger`. Day counts (ages, market days) are whole numbers of days.
 - Comparisons and histogram bins use `BigDecimal` arithmetic.
 - Nothing is rounded.
 - The derivations are pure domain code (`ScreenerRowBuilder`), unit-tested without a database.
@@ -1576,6 +1583,8 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
 {
   "latestTradeDate": "2026-11-27",
   "asOfDate": "2026-11-28",
+  "latestTradeAgeDays": 1,
+  "stale": false,
   "volumePeriod": "1M",
   "items": [
     {
@@ -1612,6 +1621,11 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
 }
 ```
 
+Top-level fields:
+
+- `latestTradeDate` and `asOfDate` are the serving copy's (section 20.6).
+- `latestTradeAgeDays` and `stale` (decision 0016) are the data age of `latestTradeDate` (section 20.6): whole calendar days to `asOfDate`, never negative, and whether that is more than 7. Both are `null` when `latestTradeDate` is. The webapp's stale banner shows them as sent.
+
 Item fields:
 
 - Every property is always present; a value without a source is `null`.
@@ -1633,7 +1647,7 @@ Group mode:
 - `issuerType` is the rows' common issuer type, or `NOT_KNOWN` when they differ.
 - `bond` is the single row when `bondCount` is 1, otherwise `null`, so the webapp shows it as a plain row.
 
-Responses never contain yield, S3 locations, field sources or source URLs (the section 20.1 rules apply).
+Responses never contain yield, S3 locations, the internal field-source map or source URLs (the section 20.1 rules apply).
 
 **Errors**, checked in this order:
 
@@ -1656,6 +1670,8 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter
 {
   "latestTradeDate": "2026-11-27",
   "asOfDate": "2026-11-28",
+  "latestTradeAgeDays": 1,
+  "stale": false,
   "totals": { "matching": 812, "ratedAOrBetter": 640, "issuers": 233 },
   "groups": {
     "ratingGrade": [ { "value": "AAA", "count": 120 }, { "value": "AA", "count": 301 } ],
@@ -1686,7 +1702,7 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter
 - `ratedAOrBetter`: the matching rows whose lead grade is `AAA`, `AA` or `A`.
 - `issuers`: the distinct non-null issuer names among them.
 
-The webapp computes "% rated A or better" from the two counts for display; the API returns counts only.
+The webapp computes "% rated A or better" from the two counts for display; the API returns counts only. That ratio is browser arithmetic the webapp records as tech debt for a follow-up (decision 0016 leaves it out of scope).
 
 **Groups.** Each list in `groups` holds every value of its group in the order of section 20.7's table, zeros included. Each count applies every filter except that group's own.
 
@@ -1723,7 +1739,7 @@ The webapp computes "% rated A or better" from the two counts for display; the A
 
 **`creditEnhancedCount`** (decision 0013) counts the credit-enhanced rows over every filter except `creditEnhanced`: the rows the list would hold with `creditEnhanced=true`.
 
-`latestTradeDate` drives the webapp's stale banner (more than 7 days before today in IST).
+`latestTradeAgeDays` and `stale` (decision 0016) are as in section 20.7, from the same copy: the webapp's stale banner shows them as sent and compares no date.
 
 Errors are as in section 20.7.
 
@@ -1958,7 +1974,7 @@ Other log lines:
 - A failed load logs `Screener copy load failed` (WARN) with `trigger` and the exception class only.
 - A warm-up logs `Screener warm-up` (INFO) with `refreshed`.
 
-The request log never contains parameter values, query text, issuer names, ISINs, page tokens, the origin header, unknown parameter names or IP addresses. A `500` is still logged by the exception handler with its `correlationId`. The Lambda container's own access line (`LambdaContainerHandler`), which held the caller's IP address for every request on every route, is turned off by logging that class only at WARN; API Gateway's access log keeps each request (see below).
+The request log never contains parameter values, query text, issuer names, ISINs, page tokens, the origin header, unknown parameter names or IP addresses. The values of decision 0016 (data age, outstanding face value, purchase sums, liquidity statistics) add no field, line, metric, dimension or alarm: they are worked out inside the existing routes, from reads those routes already make, and never logged. A `500` is still logged by the exception handler with its `correlationId`. The Lambda container's own access line (`LambdaContainerHandler`), which held the caller's IP address for every request on every route, is turned off by logging that class only at WARN; API Gateway's access log keeps each request (see below).
 
 **Access-log exception (G2 review).**
 
@@ -2015,6 +2031,7 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.domain` | `ScreenerPosition` | The last row's sort values and ISIN (`AfterBond`; for `rating` the lead notch and the coupon) or the last group's sort value and issuer name (`AfterGroup`), encoded as the `PageToken` position text: each field `-` when unknown, otherwise its length, `:` and its text. `decodeAfterBond(text, sort)` and `decodeAfterGroup(text, sort)` read it for the request's sort; decoding a malformed position is empty |
 | `screener.domain` | `ScreenerBond`, `ScreenerRating`, `IssuerGroup`, `ScreenerPage`, `ScreenerFacets` (records) | The response content of sections 20.7 and 20.8, exact numbers only. `IssuerGroup.groupByIssuer(rows, period)` builds one group per issuer name plus the unnamed group, with the aggregates of section 20.7 and the lowest price, which only the `price` sort reads. `ScreenerPage.ofRows(rows, matcher, sort, order, period, after)` with `after` an `AfterBond`, and `ScreenerPage.ofGroups(rows, matcher, sort, order, period, after)` with `after` an `AfterGroup`, return the first 50 matching rows or groups that the comparator puts strictly after `after` (`null` for the first page), and the position after the last one when more follow; a position of another sort is refused. A group expansion (`group=<groupKey>`) calls `ofRows` with `matcher.and(key::matches)`, where `key` is the decoded `IssuerGroupKey`. The use cases of `screener.application` call them over the holder's copy |
 | `screener.domain` | `ScreenerFacets` (record) | The counts of section 20.8 (the response without its two dates, which the use case takes from the copy). `ScreenerFacets.of(rows, filters, asOfDate, issuerSearch)` builds one `ScreenerBondMatcher` and makes one pass over the rows: a row failing no group counts in the totals and every facet, a row failing exactly one left-out group counts only in that group's facet, and any other row in none. Then it sorts the issuer names. `O(n + i log i)` for `n` rows and `i` issuers; the bins are found by binary search over 32 coupon edges and 20 maturity edges (as-of + `6k` months). `issuerSearch` is `null` or at most 64 characters. Nested records: `Totals`, `ValueCount` (a chip), `IssuerCount`, `CouponBin`, `CouponHistogram`, `MaturityBin`, `MaturityHistogram`. `GetScreenerFacets` calls it over the holder's copy |
+| `screener.domain` | `DataAge` (record, decision 0016) | `of(date, asOfDate)`: the data age of section 20.6, `days` (whole calendar days, 0 when the date is after the as-of date) and `stale` (`days` above `STALE_AFTER_DAYS`, 7), or `null` for a `null` date. Pure. The list and facets responses map the copy's anchor date through it, the bond details the bond's last trade date |
 | `screener.domain` | `OriginSecrets` | The accepted values; `accepts(header)` compares in constant time against each; holds one or two values, each at least 32 characters |
 | `screener.application` | `ScreenerSource` (port) | `load(asOf)`: the `ScreenerLoad` of the anchor read and three load statements in one read-only transaction; every failure of reading the database is a Spring `DataAccessException` subtype: a failing or timed-out statement as the driver reports it; a row that cannot be read into its values (a fractional volume, interest dates `InterestSchedule` refuses, a blank ISIN, a required column without a value) as `DataRetrievalFailureException`, raised where the row is converted, naming at most the column and never a stored value; and a transaction that cannot begin, commit or roll back (`TransactionException`, such as an unreachable database) as `DataAccessResourceFailureException` with its cause. A programming error is not relabelled |
 | `screener.application` | `ScreenerCopyLoader` | `load()`: reads the injected `Clock` once, takes its `Asia/Kolkata` date as the as-of date, loads through `ScreenerSource` and builds every row with `ScreenerRowBuilder` into a `ScreenerCopy`; `ScreenerCopyHolder` loads through it. Nothing calls it at startup |
@@ -2025,7 +2042,7 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.adapter.persistence` | `JdbcScreenerSource`, `ScreenerSql` | The anchor read and three statements of section 20.9 with bound parameters only; maps `NUMERIC` to `BigDecimal` with its stored scale and volumes to exact `BigInteger`s (a fractional volume fails rather than rounds); opens no connection until `load` |
 | `screener.adapter.config` | `ScreenerConfiguration`, `ScreenerOriginConfiguration` | `ScreenerConfiguration` creates `ScreenerRowBuilder`, `ScreenerCopyLoader`, `ScreenerCopyHolder` (which starts empty), `ScreenerWarmUp`, `ListScreenerBonds`, `GetScreenerFacets` and `ScreenerQueryParser`; creating them reads nothing, so no copy loads while the application starts. `ScreenerOriginConfiguration`, only when `data-processing.api.read-routes` is on, builds `OriginSecrets` from `data-processing.screener.origin-secrets`, so an invalid setting fails startup |
 | `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs. Sets `Cache-Control: no-store` on every screener response before the check (section 20.10, "Caching"). Exists only when the read routes are on |
-| `screener.adapter.web` | `ScreenerController` | The four routes (`bond` since decision 0014, section 20.12; `volumes` since decision 0015, section 20.13), only when `data-processing.api.read-routes` is on. Reads the raw query with `ScreenerQueryParser`, passes `ScreenerListOptions`' components to `ListScreenerBonds.list` or the filters and `issuerSearch` to `GetScreenerFacets.facets`, and answers `InvalidPageTokenException` with a `400` `INVALID_REQUEST` problem whose fixed detail names `pageToken` and never holds the token. `ScreenerCopyUnavailableException` reaches the shared handler (`503`, `Retry-After`), and the use case's `IllegalStateException` for a page whose tokens cannot fit (section 20.7) its generic `500`. Sets `Cache-Control: public, max-age=60` on a `200` (section 20.10). Stores the request's `ScreenerRequestDetails` once the query is parsed, and again with the page size once the use case has answered. The bodies are `ScreenerBondPageResponse` and `ScreenerFacetsResponse`: every property present, `null` without a source; a notch is its label and a volume period its wire name; `ScreenerFacets.Totals.ratedAtLeastA` is written as `ratedAOrBetter` |
+| `screener.adapter.web` | `ScreenerController` | The four routes (`bond` since decision 0014, section 20.12; `volumes` since decision 0015, section 20.13), only when `data-processing.api.read-routes` is on. Reads the raw query with `ScreenerQueryParser`, passes `ScreenerListOptions`' components to `ListScreenerBonds.list` or the filters and `issuerSearch` to `GetScreenerFacets.facets`, and answers `InvalidPageTokenException` with a `400` `INVALID_REQUEST` problem whose fixed detail names `pageToken` and never holds the token. `ScreenerCopyUnavailableException` reaches the shared handler (`503`, `Retry-After`), and the use case's `IllegalStateException` for a page whose tokens cannot fit (section 20.7) its generic `500`. Sets `Cache-Control: public, max-age=60` on a `200` (section 20.10). Stores the request's `ScreenerRequestDetails` once the query is parsed, and again with the page size once the use case has answered. The bodies are `ScreenerBondPageResponse` and `ScreenerFacetsResponse` (with `latestTradeAgeDays` and `stale` from `DataAge`, decision 0016), `ScreenerBondDetailResponse` and `ScreenerVolumesResponse` (sections 20.12, 20.13): every property present, `null` without a source; a notch is its label and a volume period its wire name; `ScreenerFacets.Totals.ratedAtLeastA` is written as `ratedAOrBetter` |
 | `screener.adapter.web` | `ScreenerQueryParser` | `parseBondList(query)` gives a `BondListQuery` (`ScreenerFilters` and `ScreenerListOptions`) and `parseFacets(query)` a `FacetsQuery` (`ScreenerFilters` and `issuerSearch`, `null` or at most 64 characters), from the raw query as a map of each name to its values in the order sent. De-duplicates repeated values; refuses unknown names, a list parameter sent to the facets, values outside the allow-lists, numbers off the grid, out of range or with more than two decimals, reversed ranges, two values of a single-valued parameter, and values over their counts or lengths (the parsing rules of section 20.7) by throwing `ApiProblemException` with `INVALID_REQUEST` (`400`), whose detail names at most a parameter of this API and never a value. Decodes `group` with `IssuerGroupKey`; leaves `pageToken` undecoded for the list use case, an empty one becoming `null` (the first page). Stateless |
 | `screener.domain` | `ScreenerListOptions` (record) | The validated list parameters with defaults applied: `sort` (`rating`), `order` (the sort's default order), `volumePeriod` (`1M`), `groupByIssuer`, `group` (a decoded `IssuerGroupKey` or `null`) and `pageToken` (as sent, at most `MAX_PAGE_TOKEN_LENGTH`, which is `PageToken.MAX_LENGTH`, 1,024 characters, or `null`); refuses `group` with `groupByIssuer`. `DEFAULT` is the first page with no list parameter. Built by `ScreenerQueryParser`; `ListScreenerBonds` takes it with the `ScreenerFilters` |
 | `screener.adapter.web` | `ScreenerRequestObserver` | A filter between `SecurityHeadersFilter` and `ScreenerOriginFilter`, only when the read routes are on: the request's `correlationId`, the request log line and the metrics of section 20.10, from the final status, the holder's load attempts and the controller's `ScreenerRequestDetails`; a metric or observer failure is logged and ignored (section 23.8) |
@@ -2052,6 +2069,7 @@ Tests (`docs/engineering/testing-strategy.md`):
 
 - New: U-SCR-01 to U-SCR-16, I-SCR-01 to I-SCR-14, I-SCR-15a, I-SCR-15b, I-DB-05 to I-DB-07, I-ADM-07a to I-ADM-07c, S-06 and S-07.
 - Extended: I-READ-06 and I-OPS-05.
+- Decision 0016: new U-SCR-22 to U-SCR-26 and I-SCR-18; extended U-SCR-07, U-SCR-18, U-SCR-19, U-SCR-21 and I-READ-06.
 - `FunctionRolesIT` runs the load statements as `processing_reader`.
 - `SecuritiesSchemaIT` checks the V12–V14 indexes against section 22.1.
 
@@ -2061,7 +2079,7 @@ Agreed (2026-12-18, decision 0014). `GET /v1/screener/bonds/{isin}` answers one 
 
 **Request.** The path ISIN is 12 letters or digits, read in upper case; anything else is a `400` naming `isin`. `quantity`, the only parameter, is a whole number from 1 to 10,000 written without sign or leading zero, default 1, at most one value. Any other parameter is a `400`. An ISIN that is not a row of the serving copy (section 20.6) is a `404` `NOT_FOUND`: the page shows only bonds the screener lists.
 
-**Sources.** The row comes from the serving copy, read once. Three statements on the ISIN then read, in one read-only `REPEATABLE READ` transaction with a 5-second statement timeout (`JdbcBondDetailSource`): the security's `allotment_date`, `original_face_value`, `asset_coverage_basis` and `asset_coverage_value`; its collateral assets in recording order; and its cash flows of `source_category = 'SCHEDULE'`. The response is served whether or not the copy reloaded; the database read happens on every request that misses the edge cache.
+**Sources.** The row comes from the serving copy, read once. Three statements on the ISIN then read, in one read-only `REPEATABLE READ` transaction with a 5-second statement timeout (`JdbcBondDetailSource`): the security's `allotment_date`, `original_face_value`, `asset_coverage_basis` and `asset_coverage_value`; its collateral assets in recording order; and its cash flows of `source_category = 'SCHEDULE'`. The response is served whether or not the copy reloaded; the database read happens on every request that misses the edge cache. Decision 0016 adds no statement: the outstanding face value and purchase sums come from these reads and the copy's row, the price age and thin-trading flag from the row alone.
 
 **Response.** Every property is present; a value without a source is `null`.
 
@@ -2070,6 +2088,9 @@ Agreed (2026-12-18, decision 0014). `GET /v1/screener/bonds/{isin}` answers one 
 | `latestTradeDate`, `asOfDate` | the serving copy's, as in section 20.7 |
 | `volumePeriod` | `1M`, the period of `bond.tradedVolume` |
 | `bond` | the row, in the list's shape (section 20.7) |
+| `lastTradeAgeDays`, `priceStale` | decision 0016: the data age (section 20.6) of `bond.lastTrade.tradeDate`: whole calendar days to `asOfDate`, never negative, and whether that is more than 7. `null` only without a last trade date, which a row of the universe always has |
+| `thinlyTraded` | decision 0016: `true` exactly when the bond's traded volume for `3M` (section 20.6, the window `(latestTradeDate − 3 months, latestTradeDate]`, the `3M` entry of `trading.periods`) is 0; never `null`. The window ends on `latestTradeDate`, which the webapp names in its sentence |
+| `outstandingFaceValue` | decision 0016: `{value, basis, changedOn}`, the face value of one bond on `asOfDate` (below); `null` when no rule gives one |
 | `issueDate` | `allotment_date` |
 | `securityCover` | `{value, basis}` from `asset_coverage_value` (as a `Percent`) and `asset_coverage_basis`; `null` when neither is stored |
 | `collateralAssets` | `{assetType, description, remarks}` per stored asset; empty when the row's backing is `UNSECURED`, so an unsecured bond never shows an asset |
@@ -2084,8 +2105,47 @@ Agreed (2026-12-18, decision 0014). `GET /v1/screener/bonds/{isin}` answers one 
 4. A face value is followed from `original_face_value` through every payment, past ones included: a partial redemption sets it to the entry's `new_face_value`, a full redemption to 0. Principal is 0 for interest, the drop in face value for a partial redemption and the remaining face value for a full one. It is unknown when a face value or `new_face_value` is missing, or a redemption would repay nothing or raise the face value (a redemption NSDL moved to another date stays stored under its old date too; see tech-debt).
 5. Each payment's `perBond` holds `total` (the stored amount), `principal` and `interest` = total − principal. When the principal is unknown, larger than the total, or the kind is `OTHER`, only `total` is given; with no stored amount, all three are `null`.
 6. Only payments due after `asOfDate` are listed. `forQuantity` is `perBond` times `quantity`, exact. `totalPerBond` and `totalForQuantity` sum each part over the listed payments; a part is `null` when any payment's part is `null`. With no payment, every total is 0.
+7. The table's `FaceValueAtAsOf` (decision 0016) records, for the redemptions due on or before `asOfDate`: `partialValue`, the face value followed through the partial redemptions alone, in date order, with every full redemption left out (`null` when a partial one lost it, step 4); `lastPartialOn`, the due date of the last partial redemption, or none; and `fullRedemptionOn`, the due date of the last full redemption, or none. It is worked out in the same pass; the table itself, which lists only payments after `asOfDate`, does not change.
 
-The response carries no yield, outstanding amount, field source, storage location or source URL.
+**Outstanding face value** (decision 0016, AC-1). `OutstandingFaceValue.resolve(faceValueAtAsOf, matured, originalFaceValue, lastTradeFaceValue)` takes the first rule that gives a value; `matured` is the copy row's flag (section 20.6: a redemption date before the as-of date). Every value is one bond's, in rupees, exact as stored.
+
+| Rule | `value` | `basis` | `changedOn` |
+|---|---|---|---|
+| 1. A full redemption is due on or before `asOfDate` and the row is matured (guard, owner answer G2-R2) | 0 | `FULL_REDEMPTION` | that full redemption's due date |
+| 2. A partial redemption is due on or before `asOfDate` and `partialValue` is known and not negative | `partialValue`: the last partial redemption's `new_face_value` | `PARTIAL_REDEMPTION` | `lastPartialOn` |
+| 3. No partial redemption is due on or before `asOfDate` and `original_face_value` is stored | `original_face_value` | `ORIGINAL_FACE_VALUE` | `null` |
+| 4. `bond.lastTrade.faceValue` is stored (the BSE bhavcopy `FACE VALUE` of the latest summary; an earlier summary never fills it, section 20.6) | that face value | `LAST_TRADE` | `null` |
+| 5. None of these | `outstandingFaceValue` is `null` | | |
+
+- Only the `SCHEDULE` list is followed, as for the table: its `new_face_value` is per bond. Rule 2 follows the face value through every partial redemption in date order, so it is the latest one's `new_face_value`.
+- A partial redemption due on or before `asOfDate` without a `new_face_value`, or with a negative one (the column has no sign check), makes `partialValue` unknown. `original_face_value` is then known to be out of date, so rule 3 does not apply and rule 4 or 5 does: the bhavcopy face value, else `null` (owner, G2 answer OQ-1). `value` is so never negative, as the read OpenAPI's `minimum: 0` says.
+- `basis` names which rule gave the value. It is not the internal field-source map of section 20.1, which stays unexposed; the property is not called `source` because no screener response names a source (U-SCR-07).
+- **Guard on a full redemption (owner answer G2-R2).** A full redemption due on or before `asOfDate` gives 0 only for a matured row. For a row that is not matured (its redemption date is on or after the as-of date, or not stored), such as one whose full redemption NSDL moved to a later date while the old entry stays stored, the full redemption is passed over: it is treated as if it were not on record, and the chain goes on. A partial redemption due before it still applies (rule 2); without one, rule 3, 4 or 5 applies. The table of future payments is unchanged by the guard. A full redemption due exactly on the as-of date is passed over too, since the row is not yet matured; that bond's redemption payment is no longer in the table (it lists payments after `asOfDate`), but its face value stays.
+- A matured bond with no full redemption on record (NSDL never sent it) takes rule 2, 3 or 4: its face value after its partial redemptions, as issued, or the exchange's figure, never 0. The webapp shows that value with its basis line, together with the matured sentence chosen by `bond.matured`.
+- A partial redemption NSDL moved to another date stays stored under its old date too (tech debt), so rule 2 can apply one too early. This is accepted (requirement assumption); `changedOn` shows the date used. A matured row with a stale full-redemption date still reads 0, which is right for a matured bond; only `changedOn` may show the old date.
+- A matured bond keeps its values: rule 1 gives 0 when a full redemption is on record, and the purchase sums are still worked out (owner, G2 answers Q1 and R2). The webapp says it may no longer trade, chosen by `bond.matured` alone; the `FULL_REDEMPTION` basis now implies `matured`.
+- `original_face_value` is mapped from NSDL's `issuePrice` (mapping contract), which is not the face value of a bond issued at a discount or a premium; rule 3 then gives the issue price (tech debt).
+- The value can differ from the row's `structure` (section 20.6): a `PART_REPAYMENT` bond before its first partial redemption, or with partial redemptions only in the `INTEREST` list, takes rule 3 or 4. The response does not reconcile them, and the webapp compares nothing.
+- A difference between NSDL's face value and the bhavcopy's is not shown (tech debt).
+
+**Purchase sums** (decision 0016, AC-2). `PurchaseSums.of(closePrice, table)` adds four properties to `cashFlows`, exact, never rounded:
+
+| Property | Value | `null` when |
+|---|---|---|
+| `youPay` | `bond.lastTrade.closePrice` × `quantity`: the last close price, with no accrued interest, so the webapp labels it "about" | there is no close price |
+| `youReceive` | `totalForQuantity.total`: the payments on record that are still due | that total is `null`, or `payments` is empty (no future payment on record is an unknown total, not a total of 0; owner, G2 answer OQ-2) |
+| `youEarn` | `youReceive` − `youPay`, negative when you get back less than you pay | either is `null` |
+| `youGetBack` | `{comparedWithYouPay, by}`: `MORE`, `LESS` or `SAME` by the sign of `youEarn`, and `by` its absolute value, so the webapp states the difference without comparing or negating | `youEarn` is `null` |
+
+**Components (decision 0016).** All in `screener.domain` unless named, pure and unit-tested without a database:
+
+- `CashFlowTable` gains `faceValueAtAsOf`, a `FaceValueAtAsOf(partialValue, lastPartialOn, fullRedemptionOn)` record (step 7); `CashFlowScheduler.schedule` fills it in its existing loop.
+- `OutstandingFaceValue(value, basis, changedOn)` with `resolve(...)` (the rules above), and the enum `FaceValueBasis` (`PARTIAL_REDEMPTION`, `FULL_REDEMPTION`, `ORIGINAL_FACE_VALUE`, `LAST_TRADE`).
+- `PurchaseSums(youPay, youReceive, youEarn, youGetBack)` with `of(closePrice, table)`; `youGetBack` is `GetBack(comparedWithYouPay, by)` with the enum `Comparison` (`MORE`, `LESS`, `SAME`).
+- `DataAge` (section 20.11).
+- `BondDetail` gains `lastTradeAge` (`DataAge`, nullable), `thinlyTraded`, `outstandingFaceValue` (nullable) and `purchase`; `GetScreenerBondDetail` (`screener.application`) builds them from the copy's row and the one read; `ScreenerBondDetailResponse` (`screener.adapter.web`) writes them.
+
+**Response limits.** The response carries no yield, accrued interest, internal field-source map, storage location or source URL.
 
 ### 20.13 Screener volume series
 
@@ -2104,7 +2164,17 @@ Agreed (2026-12-18, decision 0015). `GET /v1/screener/bonds/{isin}/volumes` answ
 3. `heightPercent` is a bar's units times 100 divided by the tallest bar's, rounded down, and 0 when no bar has units. It is the only rounded value and is for drawing.
 4. `band` is the 25th and 75th percentile of the bars' units by nearest rank (the value at rank ⌈p × n / 100⌉ of the ascending units), each with its height; `null` without bars.
 
-**Response.** `latestTradeDate` (the anchor date), `asOfDate`, `scope`, `period`, `bucket`, `firstDay` (the window's first calendar day), `bondCount`, `totalUnits`, `bars` and `band`. Every property is present.
+**Liquidity statistics** (decision 0016, AC-6 as amended at G2). `LiquidityStatistics.of(volumes)` reads the same market days and units per day as the bars, so it covers the request's scope and period whatever the bucket. A market day is traded when the chosen bonds' units on it are above 0; for `ISSUER` that is when any of the issuer's bonds traded, since units are never negative (the bhavcopy contract's `nonNegative` rule). The counts start at the window's first traded day, so a bond first listed or first traded inside the window is not counted as idle before it (owner, G2 answer Q2):
+
+1. `firstTradedDay`: the first traded market day of the window, or `null` when none traded.
+2. `marketDays`: the window's market days from `firstTradedDay` on; when nothing traded, all the window's market days.
+3. `daysTraded`: the traded market days (unaffected: none comes before `firstTradedDay`).
+4. `longestNoTradeDays`: the most consecutive market days without a trade from `firstTradedDay` on, counted in market days; a run still open on the window's last market day counts. 0 when every such market day traded. When nothing traded, all the window's market days (equal to `marketDays`).
+5. `lastTradedDay`: the last traded market day, or `null` when none traded.
+
+Counts are whole numbers; nothing is rounded. `DatedVolumeSeries` gains `statistics`; `GetScreenerVolumes` builds it from the `DailyVolumes` it already reads, so no statement is added, and `ScreenerVolumesResponse` writes it.
+
+**Response.** `latestTradeDate` (the anchor date), `asOfDate`, `scope`, `period`, `bucket`, `firstDay` (the window's first calendar day), `bondCount`, `totalUnits`, `bars`, `band` and `statistics` (`{firstTradedDay, marketDays, daysTraded, longestNoTradeDays, lastTradedDay}`, decision 0016). Every property is present.
 
 ## 21. Operational defaults
 
@@ -2473,7 +2543,7 @@ Metrics are written to standard output as CloudWatch embedded metric format line
 | `RunDuration` | Milliseconds | `Dataset`; none | By the worker when an attempt ends, from its start to its end |
 | `StuckJobsFailed` | Count | none | By the sweeper once a day (section 23.3) |
 | `OldestPendingOutboxAge` | Seconds | none | By the sweeper once a day, after its sweep; zero when nothing is pending |
-| `ScreenerRequest` | Count | `Route` (`bonds`, `facets`, `bond`) and `Outcome` (`SUCCESS`, `FORBIDDEN`, `CLIENT_ERROR`, `SERVER_ERROR`); `Route` alone | By the read function when a screener request completes (section 20.10) |
+| `ScreenerRequest` | Count | `Route` (`bonds`, `facets`, `bond`, `volumes`) and `Outcome` (`SUCCESS`, `FORBIDDEN`, `CLIENT_ERROR`, `SERVER_ERROR`); `Route` alone | By the read function when a screener request completes (section 20.10) |
 | `ScreenerLatency` | Milliseconds | `Route` and `Refreshed` (`true` when the request attempted to load the screener copy, a failed load included) | By the read function when a screener request completes, from the request's arrival in the application to its completion |
 | `ScreenerCopyLoad` | Milliseconds | `Trigger` (`request`, `warmUp`) | By the read function after each successful load of the screener copy (section 20.9) |
 

@@ -21,6 +21,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0013 — The screener filters by price and by credit enhancement](0013-screener-price-filter-and-credit-enhancement.md)
 - [0014 — The screener answers one bond's details](0014-screener-bond-details.md)
 - [0015 — The screener answers a bond's or its issuer's volume series](0015-screener-volume-series.md)
+- [0016 — The screener answers values derived from stored data, so the site calculates nothing](0016-screener-derived-values.md)
 
 ## Template
 
