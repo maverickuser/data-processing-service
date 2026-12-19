@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -2309,6 +2309,8 @@
         "required": [
           "latestTradeDate",
           "asOfDate",
+          "latestTradeAgeDays",
+          "stale",
           "volumePeriod",
           "items",
           "groups",
@@ -2327,6 +2329,21 @@
             "type": "string",
             "format": "date",
             "description": "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)."
+          },
+          "latestTradeAgeDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Whole calendar days from latestTradeDate to asOfDate, never negative; null without latestTradeDate (since 1.5.0)."
+          },
+          "stale": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "latestTradeAgeDays is more than 7; null without latestTradeDate (since 1.5.0)."
           },
           "volumePeriod": {
             "$ref": "#/components/schemas/ScreenerVolumePeriod"
@@ -2431,6 +2448,10 @@
           "asOfDate",
           "volumePeriod",
           "bond",
+          "lastTradeAgeDays",
+          "priceStale",
+          "thinlyTraded",
+          "outstandingFaceValue",
           "issueDate",
           "securityCover",
           "collateralAssets",
@@ -2458,6 +2479,65 @@
           },
           "bond": {
             "$ref": "#/components/schemas/ScreenerBond"
+          },
+          "lastTradeAgeDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Whole calendar days from bond.lastTrade.tradeDate to asOfDate, never negative (since 1.5.0)."
+          },
+          "priceStale": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "lastTradeAgeDays is more than 7 (since 1.5.0)."
+          },
+          "thinlyTraded": {
+            "type": "boolean",
+            "description": "No unit of this bond traded in the 3 months up to latestTradeDate (since 1.5.0)."
+          },
+          "outstandingFaceValue": {
+            "description": "One bond's face value on asOfDate and the rule that gave it; null when none does (since 1.5.0).",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "value",
+                  "basis",
+                  "changedOn"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "PARTIAL_REDEMPTION",
+                      "FULL_REDEMPTION",
+                      "ORIGINAL_FACE_VALUE",
+                      "LAST_TRADE"
+                    ],
+                    "description": "The rule that gave the value."
+                  },
+                  "changedOn": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "The redemption's due date; null for the other bases."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "issueDate": {
             "type": [
@@ -2592,7 +2672,11 @@
               "quantity",
               "payments",
               "totalPerBond",
-              "totalForQuantity"
+              "totalForQuantity",
+              "youPay",
+              "youReceive",
+              "youEarn",
+              "youGetBack"
             ],
             "properties": {
               "quantity": {
@@ -2612,6 +2696,56 @@
               },
               "totalForQuantity": {
                 "$ref": "#/components/schemas/ScreenerAmounts"
+              },
+              "youPay": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Last close price times quantity, no accrued interest; null without a price (since 1.5.0)."
+              },
+              "youReceive": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "totalForQuantity.total; null when unknown or when no payment is listed (since 1.5.0)."
+              },
+              "youEarn": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "youReceive minus youPay; negative when less comes back (since 1.5.0)."
+              },
+              "youGetBack": {
+                "description": "How youReceive compares with youPay and by how much; null when youEarn is null (since 1.5.0).",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "comparedWithYouPay",
+                      "by"
+                    ],
+                    "properties": {
+                      "comparedWithYouPay": {
+                        "type": "string",
+                        "enum": [
+                          "MORE",
+                          "LESS",
+                          "SAME"
+                        ]
+                      },
+                      "by": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
@@ -2630,7 +2764,8 @@
           "bondCount",
           "totalUnits",
           "bars",
-          "band"
+          "band",
+          "statistics"
         ],
         "properties": {
           "latestTradeDate": {
@@ -2762,6 +2897,50 @@
                 "type": "null"
               }
             ]
+          },
+          "statistics": {
+            "type": "object",
+            "description": "The window's market days and trading, for the request's scope and period (since 1.5.0).",
+            "required": [
+              "firstTradedDay",
+              "marketDays",
+              "daysTraded",
+              "longestNoTradeDays",
+              "lastTradedDay"
+            ],
+            "properties": {
+              "firstTradedDay": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The first market day of the window with units above 0; null when none."
+              },
+              "marketDays": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Market days from firstTradedDay on; every market day of the window when nothing traded."
+              },
+              "daysTraded": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Market days with units above 0."
+              },
+              "longestNoTradeDays": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Most consecutive market days without a trade from firstTradedDay on, an open run at the end included; every market day of the window when nothing traded."
+              },
+              "lastTradedDay": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The last market day with units above 0."
+              }
+            }
           }
         }
       },
@@ -2786,6 +2965,8 @@
         "required": [
           "latestTradeDate",
           "asOfDate",
+          "latestTradeAgeDays",
+          "stale",
           "totals",
           "groups",
           "issuers",
@@ -2806,6 +2987,21 @@
             "type": "string",
             "format": "date",
             "description": "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)."
+          },
+          "latestTradeAgeDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Whole calendar days from latestTradeDate to asOfDate, never negative; null without latestTradeDate (since 1.5.0)."
+          },
+          "stale": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "latestTradeAgeDays is more than 7; null without latestTradeDate (since 1.5.0)."
           },
           "totals": {
             "type": "object",

@@ -1,6 +1,8 @@
 package com.bondplatform.dataprocessing.screener.application;
 
+import com.bondplatform.dataprocessing.screener.domain.DailyVolumes;
 import com.bondplatform.dataprocessing.screener.domain.DatedVolumeSeries;
+import com.bondplatform.dataprocessing.screener.domain.LiquidityStatistics;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
@@ -16,7 +18,8 @@ import java.util.stream.Collectors;
 
 /**
  * Answers a bond's or its issuer's traded volume over a window ending on the copy's anchor date, in
- * day, week or month bars (LLD section 20.13, decision 0015).
+ * day, week or month bars (LLD section 20.13, decision 0015), with the window's liquidity
+ * statistics from the same read (decision 0016).
  */
 public class GetScreenerVolumes {
 
@@ -59,6 +62,7 @@ public class GetScreenerVolumes {
     // A copy with rows always has an anchor date
     LocalDate anchor = Objects.requireNonNull(copy.anchorDate());
     LocalDate fromExclusive = period.windowStartExclusive(anchor);
+    DailyVolumes volumes = source.read(isins, fromExclusive, anchor);
     return new DatedVolumeSeries(
         anchor,
         copy.asOfDate(),
@@ -67,7 +71,8 @@ public class GetScreenerVolumes {
         bucket,
         fromExclusive.plusDays(1),
         isins.size(),
-        VolumeSeries.of(source.read(isins, fromExclusive, anchor), bucket));
+        VolumeSeries.of(volumes, bucket),
+        LiquidityStatistics.of(volumes));
   }
 
   private static Set<Isin> bonds(ScreenerCopy copy, ScreenerBond bond, VolumeScope scope) {

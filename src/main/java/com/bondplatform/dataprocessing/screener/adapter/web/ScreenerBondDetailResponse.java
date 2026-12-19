@@ -4,8 +4,11 @@ import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerBondPageResp
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerBondPageResponse.Percent;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
+import com.bondplatform.dataprocessing.screener.domain.DataAge;
+import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PaymentAmounts;
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
+import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import java.math.BigDecimal;
@@ -18,13 +21,18 @@ import org.jspecify.annotations.Nullable;
  * The body of {@code GET /v1/screener/bonds/{isin}} (LLD section 20.12, decision 0014): every
  * property present, a value without a source {@code null}. Every amount, sum and product is worked
  * out here, so the site only renders. It never holds a yield, an outstanding principal, a field
- * source, a storage location or a source URL.
+ * source, a storage location or a source URL. The values of decision 0016 follow {@code bond}; the
+ * outstanding face value is written as the domain holds it, its rule named {@code basis}.
  */
 record ScreenerBondDetailResponse(
     @Nullable LocalDate latestTradeDate,
     LocalDate asOfDate,
     String volumePeriod,
     Bond bond,
+    @Nullable Long lastTradeAgeDays,
+    @Nullable Boolean priceStale,
+    boolean thinlyTraded,
+    @Nullable OutstandingFaceValue outstandingFaceValue,
     @Nullable LocalDate issueDate,
     @Nullable SecurityCover securityCover,
     List<CollateralAsset> collateralAssets,
@@ -39,11 +47,17 @@ record ScreenerBondDetailResponse(
     BondDetail.SecurityCover cover = detail.securityCover();
     TradingSummary trading = detail.trading();
     CashFlowTable table = detail.cashFlows();
+    DataAge age = detail.lastTradeAge();
+    PurchaseSums purchase = detail.purchase();
     return new ScreenerBondDetailResponse(
         detail.latestTradeDate(),
         detail.asOfDate(),
         BOND_VOLUME_PERIOD.wireName(),
         Bond.of(detail.bond(), BOND_VOLUME_PERIOD),
+        age == null ? null : age.days(),
+        age == null ? null : age.stale(),
+        detail.thinlyTraded(),
+        detail.outstandingFaceValue(),
         detail.issueDate(),
         cover == null ? null : new SecurityCover(Percent.of(cover.value()), cover.basis()),
         detail.collateralAssets().stream()
@@ -71,7 +85,11 @@ record ScreenerBondDetailResponse(
                             Amounts.of(payment.forQuantity())))
                 .toList(),
             Amounts.of(table.totalPerBond()),
-            Amounts.of(table.totalForQuantity())));
+            Amounts.of(table.totalForQuantity()),
+            purchase.youPay(),
+            purchase.youReceive(),
+            purchase.youEarn(),
+            purchase.youGetBack()));
   }
 
   /** The asset cover: a percentage and what it is measured on. */
@@ -87,9 +105,19 @@ record ScreenerBondDetailResponse(
   /** One period's bonds traded, for this bond and for all of its issuer's bonds. */
   record PeriodVolume(String period, BigInteger bond, @Nullable BigInteger issuer) {}
 
-  /** The future payments for {@code quantity} bonds, with their totals. */
+  /**
+   * The future payments for {@code quantity} bonds, with their totals and what buying them costs
+   * and pays back (decision 0016).
+   */
   record CashFlows(
-      int quantity, List<Payment> payments, Amounts totalPerBond, Amounts totalForQuantity) {}
+      int quantity,
+      List<Payment> payments,
+      Amounts totalPerBond,
+      Amounts totalForQuantity,
+      @Nullable BigDecimal youPay,
+      @Nullable BigDecimal youReceive,
+      @Nullable BigDecimal youEarn,
+      PurchaseSums.@Nullable GetBack youGetBack) {}
 
   /** One future payment, on one bond and on the requested number of bonds. */
   record Payment(LocalDate dueDate, PaymentKind kind, Amounts perBond, Amounts forQuantity) {}

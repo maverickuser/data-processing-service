@@ -17,6 +17,12 @@ import org.jspecify.annotations.Nullable;
  * @param collateralAssets the recorded assets; empty for an unsecured bond
  * @param trading the trading table
  * @param cashFlows the future payments for the requested number of bonds
+ * @param lastTradeAge the age of the row's last trade date on the as-of date (decision 0016), or
+ *     {@code null} without one
+ * @param thinlyTraded whether none of the bond traded over {@code 3M} (decision 0016)
+ * @param outstandingFaceValue the bond's face value on the as-of date (decision 0016), or {@code
+ *     null} when no rule of LLD section 20.12 gives one
+ * @param purchase what buying the requested number of bonds costs and pays back (decision 0016)
  */
 public record BondDetail(
     @Nullable LocalDate latestTradeDate,
@@ -26,7 +32,11 @@ public record BondDetail(
     @Nullable SecurityCover securityCover,
     List<BondDetailFacts.CollateralAsset> collateralAssets,
     TradingSummary trading,
-    CashFlowTable cashFlows) {
+    CashFlowTable cashFlows,
+    @Nullable DataAge lastTradeAge,
+    boolean thinlyTraded,
+    @Nullable OutstandingFaceValue outstandingFaceValue,
+    PurchaseSums purchase) {
 
   /** Keeps an unmodifiable copy of the assets. */
   public BondDetail {

@@ -21,14 +21,16 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.JsonNode;
 
 /**
- * I-READ-06 for the screener operations of the read OpenAPI 1.4.0 (decisions 0011, 0014 and 0015):
- * every response the four routes serve, {@code 200} in each mode, {@code 400}, {@code 403}, {@code
- * 404}, {@code 500} and {@code 503}, holds to the document's schema for its status and content type
- * and carries the headers it documents with their documented values. A facets, bond or volumes
- * {@code 500} cannot be caused from outside; {@code HttpErrorResponsesIT} and U-SCR-07 check the
- * shared problem shape and its {@code no-store}.
+ * I-READ-06 for the screener operations of the read OpenAPI 1.5.0 (decisions 0011, 0014, 0015 and
+ * 0016): every response the four routes serve, {@code 200} in each mode, {@code 400}, {@code 403},
+ * {@code 404}, {@code 500} and {@code 503}, holds to the document's schema for its status and
+ * content type and carries the headers it documents with their documented values. The bond details
+ * are checked with the outstanding face value and purchase sums both set and {@code null}. A
+ * facets, bond or volumes {@code 500} cannot be caused from outside; {@code HttpErrorResponsesIT}
+ * and U-SCR-07 check the shared problem shape and its {@code no-store}.
  */
 class ScreenerContractIT extends ScreenerHttpTest {
 
@@ -65,6 +67,15 @@ class ScreenerContractIT extends ScreenerHttpTest {
     // Decision 0014: one bond's details, with and without payments, and its problems
     check(BOND, 200, send(get(URI.create(bond(isin('C', 1)) + "?quantity=25"))));
     check(BOND, 200, send(get(URI.create(bond(isin('C', 3))))));
+    // Decision 0016: the derived values set, then null without a price or any face value
+    JsonNode valued =
+        JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 1)) + "?quantity=2")))));
+    assertThat(valued.at("/outstandingFaceValue/basis").asString()).isEqualTo("LAST_TRADE");
+    assertThat(valued.at("/cashFlows/youGetBack/comparedWithYouPay").isString()).isTrue();
+    JsonNode unvalued = JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 5)))))));
+    assertThat(unvalued.get("outstandingFaceValue").isNull()).isTrue();
+    assertThat(unvalued.at("/cashFlows/youPay").isNull()).isTrue();
+    assertThat(unvalued.at("/cashFlows/youGetBack").isNull()).isTrue();
     check(BOND, 400, send(get(URI.create(bond(isin('C', 1)) + "?quantity=0"))));
     check(BOND, 403, sendAsIs(get(URI.create(bond(isin('C', 1))))));
     check(BOND, 404, send(get(URI.create(bond(isin('Z', 9))))));
@@ -115,6 +126,19 @@ class ScreenerContractIT extends ScreenerHttpTest {
     traded(isin('C', 3));
     security(isin('C', 4), "MATURED ISSUER", "7", asOf().minusYears(1), null, null, null);
     traded(isin('C', 4));
+    // Decision 0016: no close price and no face value anywhere, so no derived amount
+    security(isin('C', 5), null, null);
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_daily_market_summaries
+              (isin, trade_date, exchange_name, source_request_id, source_file, source_location,
+               created_at, updated_at)
+            VALUES (:isin, :tradeDate, 'BSE', :request, 'BSE_fgroup.csv', '1', now(), now())
+            """)
+        .param("isin", isin('C', 5))
+        .param("tradeDate", asOf().minusDays(1))
+        .param("request", UUID.randomUUID())
+        .update();
   }
 
   /** A copy that cannot load is a {@code 503} on both routes. */

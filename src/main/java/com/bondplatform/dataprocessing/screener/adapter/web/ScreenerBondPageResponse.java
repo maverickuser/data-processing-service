@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
+import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroup;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
@@ -25,11 +26,14 @@ import org.jspecify.annotations.Nullable;
  * without a source {@code null}. It never holds a yield, an NSE symbol, a BSE name, an outstanding
  * principal, a field source, a storage location or a source URL (AC-7, AC-8). Enum values are their
  * constant names, except a volume period and a notch, which are written as their wire names ({@code
- * 1M}, {@code AA+}).
+ * 1M}, {@code AA+}). {@code latestTradeAgeDays} and {@code stale} are the data age of {@code
+ * latestTradeDate} (decision 0016), {@code null} with it.
  */
 record ScreenerBondPageResponse(
     @Nullable LocalDate latestTradeDate,
     LocalDate asOfDate,
+    @Nullable Long latestTradeAgeDays,
+    @Nullable Boolean stale,
     String volumePeriod,
     List<Bond> items,
     @Nullable List<Group> groups,
@@ -39,9 +43,12 @@ record ScreenerBondPageResponse(
   static ScreenerBondPageResponse of(ScreenerBondList page) {
     VolumePeriod period = page.volumePeriod();
     List<IssuerGroup> groups = page.groups();
+    DataAge age = DataAge.of(page.latestTradeDate(), page.asOfDate());
     return new ScreenerBondPageResponse(
         page.latestTradeDate(),
         page.asOfDate(),
+        age == null ? null : age.days(),
+        age == null ? null : age.stale(),
         period.wireName(),
         page.items().stream().map(bond -> Bond.of(bond, period)).toList(),
         groups == null ? null : groups.stream().map(group -> Group.of(group, period)).toList(),

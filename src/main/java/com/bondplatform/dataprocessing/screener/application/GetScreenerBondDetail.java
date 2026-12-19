@@ -4,9 +4,15 @@ import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
+import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
+import com.bondplatform.dataprocessing.screener.domain.DataAge;
+import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
+import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
+import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.util.List;
@@ -15,7 +21,8 @@ import java.util.Optional;
 /**
  * Answers {@code GET /v1/screener/bonds/{isin}} (LLD section 20.12, decision 0014): the bond's row
  * from the environment's copy, joined with a per-ISIN read of the details the copy does not hold.
- * Only a bond of the copy has details, so the page and the list always agree.
+ * Only a bond of the copy has details, so the page and the list always agree. The values of
+ * decision 0016 come from the same row and read: no statement is added.
  */
 public class GetScreenerBondDetail {
 
@@ -48,6 +55,10 @@ public class GetScreenerBondDetail {
       ScreenerCopy copy, ScreenerBond bond, BondDetailFacts facts, int quantity) {
     BigDecimal cover = facts.assetCoverage();
     boolean unsecured = bond.backing() == Backing.UNSECURED;
+    LastTrade lastTrade = bond.lastTrade();
+    CashFlowTable table =
+        CashFlowScheduler.schedule(
+            facts.scheduledCashFlows(), facts.originalFaceValue(), copy.asOfDate(), quantity);
     return new BondDetail(
         copy.anchorDate(),
         copy.asOfDate(),
@@ -56,7 +67,14 @@ public class GetScreenerBondDetail {
         cover == null ? null : new BondDetail.SecurityCover(cover, facts.assetCoverageBasis()),
         unsecured ? List.of() : facts.collateralAssets(),
         TradingSummary.of(bond, copy.rows()),
-        CashFlowScheduler.schedule(
-            facts.scheduledCashFlows(), facts.originalFaceValue(), copy.asOfDate(), quantity));
+        table,
+        DataAge.of(lastTrade.tradeDate(), copy.asOfDate()),
+        bond.tradedVolume(VolumePeriod.THREE_MONTHS).signum() == 0,
+        OutstandingFaceValue.resolve(
+            table.faceValueAtAsOf(),
+            bond.matured(),
+            facts.originalFaceValue(),
+            lastTrade.faceValue()),
+        PurchaseSums.of(bond.closePrice(), table));
   }
 }
