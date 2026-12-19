@@ -41,7 +41,7 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 | W-2 | `feat/screener-derived-values-banner` | [bond-screener-web #44](https://github.com/maverickuser/bond-screener-web/pull/44) | merged (93c3759) |
 | W-3 | `feat/screener-derived-values-bond-lines` | [bond-screener-web #46](https://github.com/maverickuser/bond-screener-web/pull/46) | merged (c7a61cc) |
 | W-4 | `feat/screener-derived-values-plain-words` | [bond-screener-web #47](https://github.com/maverickuser/bond-screener-web/pull/47) | merged (10c1e84) |
-| D-3 | `docs/screener-derived-values-close` | this PR | in review |
+| D-3 | `docs/screener-derived-values-close` | [#128](https://github.com/maverickuser/data-processing-service/pull/128) | in review |
 
 ## Task DAG
 
