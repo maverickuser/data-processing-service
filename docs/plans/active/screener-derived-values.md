@@ -29,6 +29,7 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 
 | Task | Branch | PR | State |
 |---|---|---|---|
+| D-1a | `feat/screener-derived-values-age-liquidity` | not yet opened | in review |
 
 ## Task DAG
 
@@ -101,3 +102,4 @@ Neither repository has a `paths` filter, a tag, release or schedule trigger. In 
 - 2026-12-19: G2 approved by the owner, wording included (OQ-3 closed). Owner answer G2-R2: a full redemption gives 0 only for a matured row; otherwise it is passed over (LLD 20.12, U-SCR-22).
 - 2026-12-19: G3 approved by the owner (plan critique clean after 2 rounds); every merge deploys.
 - 2026-12-19: the web design branch was rebased onto #40 and #41; #40 took web decision 0011 (dense filter rail), so the web record is 0012.
+- 2026-12-19: D-1a implemented on `feat/screener-derived-values-age-liquidity`: `DataAge` and `LiquidityStatistics` in `screener.domain` with `DataAgeTest` (U-SCR-24) and `LiquidityStatisticsTest` (U-SCR-25); no route, response or OpenAPI change, so the release is unchanged. In review.
