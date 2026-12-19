@@ -9,6 +9,8 @@ A change that takes more than one PR, or more than one session, gets a plan here
 
 Active plans:
 
-None. The bond screener plan (decision 0011) is [completed](../completed/bond-screener-webapp.md) as of 2026-12-06, with its approved requirement in [bond-screener-webapp/](../completed/bond-screener-webapp/requirement.md).
+- [screener-derived-values](screener-derived-values.md): values derived from stored data on the screener responses (decision 0016), with its [requirement](screener-derived-values/requirement.md).
+
+The bond screener plan (decision 0011) is [completed](../completed/bond-screener-webapp.md) as of 2026-12-06, with its approved requirement in [bond-screener-webapp/](../completed/bond-screener-webapp/requirement.md).
 
 The original build plan is also [completed](../completed/data-processing-service-implementation-plan.md).

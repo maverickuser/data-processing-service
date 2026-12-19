@@ -1,0 +1,514 @@
+{
+  "feature": "screener-derived-values",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-18",
+    "G2": "2026-12-19",
+    "G3": "2026-12-19"
+  },
+  "merge_triggers": {
+    "data-processing-service": "Every push to main runs ci.yml and deploy.yml (no paths filter: migrate, terraform apply of infra/application, promote), and smoke.yml (S-01, S-02, S-06, S-07) on deploy.yml's completion via workflow_run. load.yml runs on PRs only (screener/** or db/migration/**). destroy-application.yml is workflow_dispatch only.",
+    "bond-screener-web": "Every push to main runs ci.yml and deploy.yml (CI rerun, terraform apply of infra/application, site upload, S-WEB-01). No tag, release or schedule triggers in either repository."
+  },
+  "stacks": [
+    {
+      "id": "S-DPS",
+      "repo": "data-processing-service",
+      "order": [
+        "D-0",
+        "D-1a",
+        "D-1b",
+        "D-2"
+      ]
+    },
+    {
+      "id": "S-DPS-GATE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-GATE"
+      ]
+    },
+    {
+      "id": "S-DPS-CLOSE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-3"
+      ]
+    },
+    {
+      "id": "S-WEB",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-0",
+        "W-1",
+        "W-2",
+        "W-3",
+        "W-4"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "D-0",
+      "title": "Design: screener derived values (HLD, LLD 20.6-20.13 and 23.8, decision 0016, test IDs, tech debt, plan)",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S-DPS",
+      "branch": "docs/screener-derived-values",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/screener-derived-values-hld.md",
+        "docs/specs/structured-file-processing-lld.md \u00a720.6-20.13, \u00a723.8",
+        "docs/decisions/0016-screener-derived-values.md"
+      ],
+      "docs_to_update": [
+        "docs/specs/screener-derived-values-hld.md (new)",
+        "docs/specs/structured-file-processing-lld.md",
+        "docs/decisions/0016-screener-derived-values.md (new) and docs/decisions/README.md",
+        "docs/engineering/testing-strategy.md (U-SCR-22..26, I-SCR-18; U-SCR-07/18/19/21, I-READ-06 extended)",
+        "docs/plans/tech-debt.md",
+        "docs/plans/implementation-status.md (row D-0, Deployment section)",
+        "docs/plans/active/screener-derived-values.md, its requirement.md and this tasks.json (Task DAG section filled from dag.py mermaid/waves)",
+        "docs/README.md, docs/plans/active/README.md"
+      ],
+      "acceptance": [
+        "make check-docs and make check-contracts pass on the head; no production code changes",
+        "The plan's Task DAG section holds the dag.py mermaid graph and waves, and its Gates table records G3 once approved",
+        "Merging releases unchanged code (deploy.yml then smoke.yml); no [skip ci]: every merge deploys (owner, G3; HLD \u00a78 step 1)"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/123",
+      "reviewed_sha": "1cb41a9"
+    },
+    {
+      "id": "D-1a",
+      "title": "Domain: DataAge and LiquidityStatistics (unused by any route)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/screener-derived-values-age-liquidity",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 130,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.6 (Data age), \u00a720.11 (DataAge row), \u00a720.13 (Liquidity statistics)",
+        "docs/decisions/0016-screener-derived-values.md"
+      ],
+      "docs_to_update": [
+        "docs/engineering/testing-strategy.md: no catalogue edit unless a test class name differs from the row; the PR lists the IDs it implements",
+        "docs/plans/implementation-status.md (row D-1a)",
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)"
+      ],
+      "acceptance": [
+        "AC-4/AC-5 (domain): DataAge.of(date, asOfDate) gives whole calendar days, 0 for a date after asOfDate, stale exactly when days > 7, null for a null date; month, year, leap-day and the 18:29:59Z/18:30:00Z as-of boundaries (U-SCR-24)",
+        "AC-6 as amended at G2 (Q2): LiquidityStatistics.of(volumes) gives firstTradedDay, marketDays and longestNoTradeDays counted from the first traded day, daysTraded unaffected, an open gap at the end counted, lastTradedDay; nothing traded gives null days and marketDays = longestNoTradeDays = every market day; no market day gives zeros and null (U-SCR-25)",
+        "Reliability: unknown inputs give null, never an exception; counts are whole numbers, nothing rounded",
+        "No route, response record or OpenAPI file changes, so the deployed behaviour is unchanged; ArchUnit edges unchanged; unit coverage > 95%"
+      ],
+      "test_ids": [
+        "U-SCR-24",
+        "U-SCR-25"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/124",
+      "reviewed_sha": "e0e9b3a"
+    },
+    {
+      "id": "D-1b",
+      "title": "Domain: FaceValueAtAsOf tracking in the live CashFlowScheduler; OutstandingFaceValue with the matured guard and PurchaseSums with youGetBack, unused by any route",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/screener-derived-values-face-value-sums",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 280,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.12 (step 7, Outstanding face value, Purchase sums, Components)",
+        "docs/decisions/0016-screener-derived-values.md",
+        "requirement.md G2-R2, G2-OQ-1, G2-OQ-2, G2-Q1"
+      ],
+      "docs_to_update": [
+        "docs/engineering/testing-strategy.md: no catalogue edit unless a test class name differs from the row; the PR lists the IDs it implements",
+        "docs/plans/implementation-status.md (row D-1b)",
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)"
+      ],
+      "acceptance": [
+        "LLD 20.12 step 7: CashFlowTable gains FaceValueAtAsOf(partialValue, lastPartialOn, fullRedemptionOn) filled in CashFlowScheduler's existing loop; the listed payments are unchanged (U-SCR-18 extended)",
+        "AC-1 with G2-R2 and G2-OQ-1: OutstandingFaceValue.resolve applies rules 1-5 in order; FULL_REDEMPTION (0) only for a matured row, otherwise the full redemption is passed over; a partial redemption without, or with a negative, new_face_value skips original_face_value for LAST_TRADE or null; value never negative; stored scale kept (U-SCR-22, fixture INE0O7U07046)",
+        "AC-2 with G2-OQ-2 and G2-Q1: PurchaseSums.of(closePrice, table) gives youPay = close x quantity exactly, youReceive = totalForQuantity.total, youEarn = difference, youGetBack MORE/LESS/SAME with absolute 'by'; null rules incl. empty table -> youReceive/youEarn/youGetBack null; a matured bond keeps its values (U-SCR-23)",
+        "Reliability: exact BigDecimal only, no rounding, unknown inputs give null, never an error",
+        "The scheduler runs on every live details request: the FaceValueAtAsOf tracking never throws on any input the existing loop accepts: no original or new face value; a negative new face value; OTHER or INTEREST payments; a redemption due on the as-of date; an entry stored twice (U-SCR-18 extended)",
+        "The existing details tests stay green: U-SCR-19 and the details integration tests (I-SCR-16 and the details route's controller and IT cases); the listed payments and totals are unchanged",
+        "OutstandingFaceValue and PurchaseSums are unused by any route; no response record or OpenAPI file changes; unit coverage > 95%"
+      ],
+      "test_ids": [
+        "U-SCR-18",
+        "U-SCR-22",
+        "U-SCR-23"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "in_progress",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-2",
+      "title": "Responses and read OpenAPI 1.5.0: wire derived values into bond details, volumes, bonds and facets",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S-DPS",
+      "branch": "feat/screener-derived-values-responses",
+      "depends_on": [
+        "D-1a",
+        "D-1b"
+      ],
+      "estimated_prod_lines": 200,
+      "estimated_contract_lines": "about 110 in docs/specs/data-processing-service-read-openapi.yaml plus its generated JSON (not production code)",
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7, \u00a720.8, \u00a720.10, \u00a720.12, \u00a720.13",
+        "docs/specs/screener-derived-values-hld.md \u00a74.3",
+        "docs/decisions/0016-screener-derived-values.md"
+      ],
+      "docs_to_update": [
+        "docs/engineering/testing-strategy.md: no catalogue edit unless a test class name differs from the row; the PR lists the IDs it implements",
+        "docs/specs/data-processing-service-read-openapi.yaml and its JSON (1.4.0 -> 1.5.0, additive)",
+        "docs/specs/structured-file-processing-lld.md (status line: 1.5.0 built)",
+        "docs/plans/implementation-status.md (row D-2)",
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)",
+        "docs/specs/structured-file-processing-lld.md 20.11 components table: add the LiquidityStatistics row (D-1a found it missing; the type is defined in 20.13)"
+      ],
+      "acceptance": [
+        "AC-1..AC-4: BondDetail gains lastTradeAge, thinlyTraded (3M volume = 0), outstandingFaceValue and purchase; GetScreenerBondDetail builds them from the copy row and the existing read; ScreenerBondDetailResponse writes lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue {value, basis, changedOn} and cashFlows youPay/youReceive/youEarn/youGetBack (U-SCR-19 extended, U-SCR-26)",
+        "G2-R2 through the use case (U-SCR-19 extended): a row that is not matured, with a full redemption due before asOfDate, does not give FULL_REDEMPTION (the chain goes on); a matured row with a full redemption on record gives 0 with FULL_REDEMPTION",
+        "AC-5: the bonds and facets bodies carry latestTradeAgeDays and stale (null with no anchor) (U-SCR-26, I-SCR-18)",
+        "AC-6: DatedVolumeSeries gains statistics built by GetScreenerVolumes from the DailyVolumes it already reads, for BOND and ISSUER; ScreenerVolumesResponse writes it with firstTradedDay (U-SCR-21 extended, U-SCR-26)",
+        "AC-7: read OpenAPI 1.5.0 adds properties only; YAML and JSON equivalent; every documented response validates with the values set and null (I-READ-06 extended, make check-contracts)",
+        "End to end with Testcontainers (I-SCR-18): SCHEDULE partial redemption, INTEREST-only partial redemption (ORIGINAL_FACE_VALUE with PART_REPAYMENT row), ISIN-only bond (LAST_TRADE), negative new_face_value (LAST_TRADE), thinly traded and 8-day priceStale bond, issuer statistics from the first seeded trade, list/facets data age",
+        "Performance: no new SQL statement; I-SCR-18 asserts each route's statement count is unchanged. load.yml runs make test-load (I-SCR-15a) on this PR informationally, outside 'ci passed'; no load case is added and its result is recorded in the PR description. I-SCR-15b stays deferred tech debt, not rerun (HLD \u00a76)",
+        "Security: U-SCR-07 detail guard skips only the property name outstandingFaceValue; 'source' stays banned (property named 'basis'); assertNoForbiddenField over list and facets unchanged",
+        "Logging and metrics (LLD 20.10, 23.8): no new log line, field, metric, dimension or alarm; ScreenerRequestObserver unchanged and its tests stay green; no derived value is logged",
+        "Existing failure paths unchanged: U-SCR-15, I-SCR-16, I-SCR-17 stay green",
+        "Merge must be an ordinary merge that deploys (no [skip ci]): D-GATE needs D-2 live"
+      ],
+      "test_ids": [
+        "U-SCR-07",
+        "U-SCR-19",
+        "U-SCR-21",
+        "U-SCR-26",
+        "I-SCR-18",
+        "I-READ-06"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "performance",
+        "security",
+        "compatibility",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-GATE",
+      "title": "Manual gate: DPS 1.5.0 live in production through the site (deploy and smoke green, live facets shows stale)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-DPS-GATE",
+      "branch": "gate/screener-derived-values-live",
+      "depends_on": [
+        "D-2"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/screener-derived-values-hld.md \u00a78 step 4, \u00a79 first risk",
+        "bond-screener-web docs/decisions/0012-render-derived-values.md (Re-sync)"
+      ],
+      "docs_to_update": [
+        "docs/plans/active/screener-derived-values.md (progress log: deploy and smoke run IDs, the live answer, date)"
+      ],
+      "notes": "No branch or PR: the branch name is a unique placeholder required by the format. The orchestrator stops and asks the user to confirm, then sets this task to merged; that unblocks W-1.",
+      "acceptance": [
+        "deploy.yml and smoke.yml (S-01, S-02, S-06, S-07) succeeded on main at a commit containing D-2's merge commit",
+        "A live GET https://bonds.kagent.app/v1/screener/facets answers 200 with top-level stale and latestTradeAgeDays (read-only request; the answer goes into W-1's PR as evidence)",
+        "The user confirms the gate; no agent runs a deploy workflow"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-0",
+      "title": "Design: render derived values (LLD 1, 2, 2.1, 3.1, 3.4, 4.2 wording, 5, 11; decision 0012; test IDs; plan)",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "S-WEB",
+      "branch": "docs/screener-derived-values-web",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a71, 3.1, 3.4, 4.2, 5, 11",
+        "docs/decisions/0012-render-derived-values.md"
+      ],
+      "docs_to_update": [
+        "docs/specs/bond-screener-web-lld.md",
+        "docs/decisions/0012-render-derived-values.md (new) and docs/decisions/README.md",
+        "docs/engineering/testing-strategy.md (U-WEB-28..32, I-WEB-19..20, rewritten and extended rows)",
+        "docs/plans/tech-debt.md",
+        "docs/plans/implementation-status.md (row W-0)",
+        "docs/plans/active/screener-derived-values.md, docs/plans/active/README.md, docs/README.md, AGENTS.md"
+      ],
+      "acceptance": [
+        "make check-docs passes; no production code changes",
+        "Merges after D-0 so its links to the DPS HLD, requirement and lead plan on main resolve",
+        "Merging redeploys the unchanged site (ci.yml, deploy.yml, S-WEB-01)"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "approved",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/42",
+      "reviewed_sha": "2550bde"
+    },
+    {
+      "id": "W-1",
+      "title": "Re-sync the read OpenAPI copy to 1.5.0: generated types, view types, shape checks, fixtures",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "S-WEB",
+      "branch": "feat/screener-derived-values-resync",
+      "depends_on": [
+        "W-0",
+        "D-2",
+        "D-GATE"
+      ],
+      "estimated_prod_lines": 110,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1 (view types), \u00a75",
+        "docs/specs/data-processing-service-copies.md",
+        "docs/decisions/0012-render-derived-values.md (Re-sync)"
+      ],
+      "docs_to_update": [
+        "docs/specs/data-processing-service-read-openapi.yaml (copy via scripts/sync_dps_openapi.sh from DPS origin/main at or after D-2's merge commit)",
+        "docs/specs/data-processing-service-copies.md (source commit, SHA-256, 'Read OpenAPI 1.5.0')",
+        "docs/specs/bond-screener-web-lld.md: the Authority line and the \u00a75 re-sync text (read OpenAPI 1.5.0, copied at D-2's merge commit)",
+        "src/api/generated/readApi.ts (regenerated, not counted)",
+        "docs/engineering/testing-strategy.md (C-WEB-01, C-WEB-02, U-WEB-25, U-WEB-26 shape cases; extend the U-WEB-02 row: \"Decision 0012: isBondPage and isFacets refuse a body without latestTradeAgeDays or stale\")",
+        "docs/plans/implementation-status.md (row W-1)",
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)"
+      ],
+      "acceptance": [
+        "AC-7: the copy equals DPS read OpenAPI 1.5.0 at the recorded commit; regenerated types equal the committed ones; view types and client return types equal the generated types (C-WEB-01); PR evidence includes make check-contracts DPS_DIR=<DPS checkout>",
+        "Every Playwright fixture carries the 1.5.0 properties and validates; details fixtures cover each outstandingFaceValue.basis, null, and youGetBack MORE, LESS, SAME and null (C-WEB-02)",
+        "Shape checks refuse a body missing a new required property: isBondPage and isFacets without latestTradeAgeDays or stale (U-WEB-02), the details and volumes checks (U-WEB-25, U-WEB-26 shape cases)",
+        "The existing unit tests' inline response bodies and Playwright I-WEB-01 to I-WEB-18 pass with the new required properties (bodies and fixtures updated, no assertion weakened)",
+        "PR evidence: the D-GATE live GET https://bonds.kagent.app/v1/screener/facets answer showing stale and latestTradeAgeDays",
+        "No rendering change yet; the site keeps working after deploy because DPS already serves 1.5.0"
+      ],
+      "test_ids": [
+        "C-WEB-01",
+        "C-WEB-02",
+        "U-WEB-02",
+        "U-WEB-25",
+        "U-WEB-26"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-2",
+      "title": "Stale banner from the API; remove staleness.ts and AppDeps.now; renumber the notice's U-WEB-27 to U-WEB-33",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB",
+      "branch": "feat/screener-derived-values-banner",
+      "depends_on": [
+        "W-1"
+      ],
+      "estimated_prod_lines": 90,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1, 3.4, 4.2",
+        "docs/decisions/0012-render-derived-values.md (Stale banner)"
+      ],
+      "docs_to_update": [
+        "AGENTS.md: replace both mentions of the stale rule (staleness.ts) with the price-age and stale banner text (priceAge.ts)",
+        "docs/specs/bond-screener-web-lld.md: add U-WEB-33 to \u00a711 (and the status line if it tracks progress)",
+        "docs/engineering/testing-strategy.md (U-WEB-10, I-WEB-08 changed; notice row renumbered U-WEB-33 with its test names)",
+        "docs/plans/tech-debt.md (remove the duplicate U-WEB-27 row)",
+        "docs/plans/implementation-status.md (row W-2)",
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)"
+      ],
+      "acceptance": [
+        "AC-5: staleBannerText renders 'Prices as of D, the latest trade on record (N days ago).' from latestTradeAgeDays when stale is true, null for stale false or null values, with no clock (U-WEB-10)",
+        "StaleBanner keeps decision 0010's notice, dismissedFor, onDismiss and staleDismissedFor (U-WEB-10, U-WEB-33)",
+        "src/domain/staleness.ts and AppDeps.now are removed; AppDeps has no now (U-WEB-10)",
+        "Playwright: ages 7 (stale false) and 8 (stale true) with the page clock set so a browser count would disagree (I-WEB-08)",
+        "AC-8: no new code computes a date difference, sum, product, ratio or comparison; module rules unchanged (U-WEB-16 green)"
+      ],
+      "test_ids": [
+        "U-WEB-10",
+        "I-WEB-08",
+        "U-WEB-33"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-3",
+      "title": "Bond page lines: outstanding face value, price age, matured and thin-trading lines, chart statistics",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB",
+      "branch": "feat/screener-derived-values-bond-lines",
+      "depends_on": [
+        "W-2"
+      ],
+      "estimated_prod_lines": 250,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1 (faceValue.ts, priceAge.ts, liquidity.ts), \u00a74.2 'Derived values: wording'",
+        "docs/decisions/0012-render-derived-values.md (Bond page, Row detail)"
+      ],
+      "docs_to_update": [
+        "AGENTS.md (domain map: add faceValue.ts and liquidity.ts only; priceAge.ts arrives with W-2)",
+        "docs/engineering/testing-strategy.md (U-WEB-29, 30, 31; U-WEB-14, 21, 26 and I-WEB-17 changed; I-WEB-19 How to buy and face-value cases)",
+        "docs/plans/implementation-status.md (row W-3)",
+        "docs/plans/active/screener-derived-values.md (PRs table, progress log)"
+      ],
+      "acceptance": [
+        "AC-1 (site): BondDetail shows 'Outstanding face value' as '\u20b9{value} per bond' with the basis line and date as sent, 'Not on record' for null; the row detail no longer shows an outstanding principal field (U-WEB-29, U-WEB-14)",
+        "AC-4: the How to buy card always shows the price-age line from lastTradeAgeDays, emphasised with its warning exactly when priceStale is true (U-WEB-30, U-WEB-21)",
+        "G2-Q1/R2: the matured line follows bond.matured alone (U-WEB-30)",
+        "AC-3: the thin-trading line names BSE and latestTradeDate, and is absent when thinlyTraded is false (U-WEB-30)",
+        "AC-6: the chart's statistics line for BOND and ISSUER with firstTradedDay, counts and last trade day as sent; both 'not traded' sentences when firstTradedDay is null; no paragraph without bars (U-WEB-31, U-WEB-26, I-WEB-17)",
+        "AC-8: templates chosen only by null, boolean, enum or empty list; word forms only; module rules unchanged (U-WEB-16 green)",
+        "Playwright, I-WEB-19 part 1 (tests/e2e/derived-values.spec.ts): the How to buy card shows the price-age line (emphasised for the stale fixture), the matured line for a matured fixture and the thin-trading line; the detail shows the outstanding face value and its basis line; axe finds no violation in both themes (Chromium and WebKit)"
+      ],
+      "test_ids": [
+        "U-WEB-29",
+        "U-WEB-30",
+        "U-WEB-31",
+        "U-WEB-14",
+        "U-WEB-21",
+        "U-WEB-26",
+        "I-WEB-17",
+        "I-WEB-19"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-4",
+      "title": "Purchase rows and 'In plain words' in the bond page's Cash flows and the row's Cash flow; close the web plan",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB",
+      "branch": "feat/screener-derived-values-plain-words",
+      "depends_on": [
+        "W-3"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1 (plainWords.ts), \u00a74.2 'Derived values: wording', \u00a711",
+        "docs/decisions/0012-render-derived-values.md (Cash flows, Templates)"
+      ],
+      "docs_to_update": [
+        "AGENTS.md (domain map: plainWords; link to the plan in completed/)",
+        "docs/engineering/testing-strategy.md (U-WEB-28, U-WEB-32, I-WEB-19 Cash flows cases, I-WEB-20; U-WEB-25, U-WEB-27 row detail, I-WEB-16, I-WEB-18 changed)",
+        "Move docs/plans/active/screener-derived-values.md to docs/plans/completed/; update docs/README.md, docs/plans/active/README.md and the LLD status line",
+        "docs/plans/implementation-status.md (row W-4 and the plan's close)"
+      ],
+      "acceptance": [
+        "AC-2 (site): You pay 'about \u20b9\u2026', Total you receive and You earn as sent; a smaller return shown from youGetBack LESS and by, never by negating youEarn; the total row reads 'Total of these payments'; each null case reads as LLD 4.2 (U-WEB-28, U-WEB-25, U-WEB-27)",
+        "'In plain words': sentence 0 for matured, sentences 1-4 for each combination of youPay, youReceive (with and without payments), the split and youGetBack; '1 bond'/'it' word forms (U-WEB-28)",
+        "AC-8: inconsistent fixtures render exactly as sent; the decision 0012 domain modules import nothing that reads the clock (U-WEB-32); module rules unchanged (U-WEB-16 green)",
+        "Playwright: I-WEB-19 part 2, the Cash flows section's purchase rows and 'In plain words' for 1 then 4 bonds from the 4-bond fixture, with the chart statistics line for the bond and the issuer, axe clean in both themes; null cases show 'not known' sentences and no number the fixture did not send (I-WEB-20); row Cash flow for 4 bonds (I-WEB-18); bond page (I-WEB-16)",
+        "Last web task: the web plan moves to docs/plans/completed/ with its links and status row",
+        "The completed web plan links the DPS HLD (docs/specs/screener-derived-values-hld.md), not the DPS active plan, so no link breaks when D-3 moves that plan."
+      ],
+      "test_ids": [
+        "U-WEB-28",
+        "U-WEB-32",
+        "U-WEB-25",
+        "U-WEB-27",
+        "I-WEB-16",
+        "I-WEB-18",
+        "I-WEB-19",
+        "I-WEB-20"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-3",
+      "title": "Close: move the DPS plan to docs/plans/completed/ and record the feature in the status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S-DPS-CLOSE",
+      "branch": "docs/screener-derived-values-close",
+      "depends_on": [
+        "W-4"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/screener-derived-values-hld.md \u00a78 step 7"
+      ],
+      "docs_to_update": [
+        "Move docs/plans/active/screener-derived-values.md and docs/plans/active/screener-derived-values/ (requirement, reviews, tasks.json) to docs/plans/completed/",
+        "Links to it: docs/README.md, docs/plans/active/README.md, structured-file-processing-lld.md status paragraph, HLD front matter if it links the plan",
+        "The plan's link to the web plan: point it at bond-screener-web docs/plans/completed/screener-derived-values.md (moved by W-4)",
+        "docs/plans/implementation-status.md (feature closed, every PR with its merge SHA)"
+      ],
+      "acceptance": [
+        "make check-docs passes; no production code changes",
+        "The lead plan's PR table lists D-0..D-2, D-GATE and W-0..W-4 as merged with SHAs, and the Gates table shows G1-G3",
+        "Merging releases unchanged code (deploy.yml then smoke.yml); no [skip ci]: every merge deploys (owner, G3)"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "After W-4 because the lead plan holds the gates, the cross-repository DAG and the PR table for both repositories, and links the web plan that W-4 moves to completed/."
+    }
+  ],
+  "merge_policy": "Owner decision at G3 (2026-12-19): every merge deploys in both repositories (no [skip ci]); each PR ships and is checked on its own."
+}

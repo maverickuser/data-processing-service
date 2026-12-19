@@ -1,0 +1,30 @@
+# 0016 — The screener answers values derived from stored data, so the site calculates nothing
+
+Date: 2026-12-18 (revised 2026-12-19 at G2)
+Status: accepted (G2 approved 2026-12-19; [design](../specs/screener-derived-values-hld.md))
+
+## Context
+
+The bond screener gap analysis (section B) lists values the site needs and the stored data already holds: a bond's outstanding face value (B2), what a number of bonds costs and returns (B3), a thin-trading warning (B4), the price's age (B5) and liquidity statistics under the volume chart (B6). The site computes none of them today, and the owner decided that the browser calculates nothing at all: the API returns every final value, products and day counts included. The stale-data banner's age is still worked out in the browser (bond-screener-web `src/domain/staleness.ts`).
+
+The owner answered the open questions at G1 on 2026-12-18 (requirement Q1 to Q8): the values go only on the details and volume series routes, the banner's age and flag on the list and facets; everything is computed at read time, with no table, migration or write-path precompute; yield to maturity (B1) stays out. At G2 on 2026-12-19 the owner approved the design and settled its questions: a full redemption gives 0 only for a matured bond (R2); a matured or fully redeemed bond keeps its values (Q1); liquidity statistics count from the window's first traded day (Q2, amending AC-6); a partial redemption with no usable new face value falls back to the bhavcopy face value (OQ-1); no future payment listed is an unknown total (OQ-2).
+
+## Decision
+
+- **Data age** (LLD 20.6). Whole calendar days from a date to the copy's `asOfDate`, never negative, and stale above 7 days. `GET /v1/screener/bonds` and `GET /v1/screener/facets` give `latestTradeAgeDays` and `stale` for the copy's anchor date; `GET /v1/screener/bonds/{isin}` gives `lastTradeAgeDays` and `priceStale` for the bond's last trade date.
+- **Outstanding face value** (LLD 20.12). `outstandingFaceValue` `{value, basis, changedOn}` on the details: 0 when a full redemption in the `SCHEDULE` list is due on or before `asOfDate` and the row is matured; else the face value `CashFlowScheduler` follows through that list's partial redemptions due on or before `asOfDate`; else `original_face_value` when no partial redemption was due; else the latest bhavcopy face value; else `null`. A full redemption due on a bond that is not matured is passed over as if not on record (guard, owner answer G2-R2), so a stale entry NSDL moved never shows ₹0 for a live bond; a partial redemption due before it still applies. `basis` (`PARTIAL_REDEMPTION`, `FULL_REDEMPTION`, `ORIGINAL_FACE_VALUE`, `LAST_TRADE`) names the rule; it is not called `source`, a word no screener response may contain (U-SCR-07). A partial redemption without a `new_face_value`, or with a negative one, skips the original face value, which it has made out of date. A matured bond keeps its values, 0 included; the site adds a sentence chosen by `bond.matured` (the `FULL_REDEMPTION` basis now implies it).
+- **Purchase sums** (LLD 20.12). `cashFlows` gains `youPay` (close price × quantity, no accrued interest), `youReceive` (`totalForQuantity.total`, `null` with no payment listed), `youEarn` (`youReceive − youPay`) and `youGetBack` (`MORE`, `LESS` or `SAME`, and by how much), so the site neither compares nor negates. Each is `null` when an input is.
+- **Thin trading** (LLD 20.12). `thinlyTraded` is `true` exactly when the bond's `3M` traded volume of the copy is 0.
+- **Liquidity statistics** (LLD 20.13). The volume series gains `statistics` over the request's scope and period: the first and last traded days, days traded (units above 0; for an issuer, any of its bonds), and the market days and longest run of market days without a trade (an open run at the end counts), both counted from the first traded day so a bond first traded inside the window is not shown as idle before it. When nothing traded, both are every market day of the window.
+- **Exact and bounded.** `BigDecimal` and `BigInteger` arithmetic only, never rounded. No new database statement, migration, copy change, log line, log field, metric or alarm: every value comes from reads the routes already make.
+- **The structure flag and the outstanding face value may differ.** `PART_REPAYMENT` reads partial redemptions from both NSDL lists and at any date; the outstanding face value follows only the `SCHEDULE` list up to `asOfDate`. The response does not reconcile them, and the copy load is unchanged.
+- **Contract.** The read OpenAPI moves to 1.5.0, adding response properties only.
+
+## Consequences
+
+- LLD sections 20 (route table), 20.6 (data age, structure note, not derived), 20.7, 20.8, 20.10 (no new observability), 20.11, 20.12, 20.13 and 23.8 (the `volumes` route dimension, missing before) change with this record.
+- The read OpenAPI 1.5.0 (YAML and generated JSON) is written by the PR that serves the values, not before: until then the deployed routes answer 1.4.0.
+- The release is safe to deploy before bond-screener-web: the site's shape checks ignore properties they do not name. The site's re-sync to 1.5.0 makes the new properties required, so it merges only after this release is deployed and a live `GET https://bonds.kagent.app/v1/screener/facets` answers with `stale` and `latestTradeAgeDays`; the smoke tests send no origin secret and cannot show it (bond-screener-web decision 0012).
+- No processing contract changes, so no job needs a rerun. The copy and its load gate I-SCR-15a are unchanged.
+- Tests: U-SCR-22 to U-SCR-26 and I-SCR-18 are new; U-SCR-07, U-SCR-18, U-SCR-19, U-SCR-21 and I-READ-06 are extended.
+- Tech debt: partial redemptions recorded only in NSDL's `INTEREST` list are not followed; a difference between NSDL's and the bhavcopy's face value is not shown; a moved partial redemption can lower the face value too early (the guard covers a moved full redemption); `original_face_value` is NSDL's issue price, which differs from the face value for a discount or premium issue.
