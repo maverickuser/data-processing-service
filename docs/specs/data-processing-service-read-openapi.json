@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -2050,6 +2050,28 @@
           }
         }
       },
+      "ScreenerTimeToMaturity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "unit"
+        ],
+        "properties": {
+          "value": {
+            "type": "number",
+            "minimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "DAYS",
+              "MONTHS",
+              "YEARS"
+            ]
+          }
+        }
+      },
       "ScreenerBond": {
         "type": "object",
         "required": [
@@ -2064,6 +2086,7 @@
           "structure",
           "redemptionDate",
           "matured",
+          "timeToMaturity",
           "lastTrade",
           "tradedVolume",
           "backing",
@@ -2138,6 +2161,17 @@
           },
           "matured": {
             "type": "boolean"
+          },
+          "timeToMaturity": {
+            "description": "Time from asOfDate to redemptionDate: DAYS when under 60 (0 on the day), else whole calendar MONTHS when under 12, else YEARS to one decimal; null without redemptionDate or once matured (since 1.6.0).",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerTimeToMaturity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lastTrade": {
             "$ref": "#/components/schemas/ScreenerLastTrade"

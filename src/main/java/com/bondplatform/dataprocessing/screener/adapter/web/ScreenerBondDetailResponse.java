@@ -53,7 +53,7 @@ record ScreenerBondDetailResponse(
         detail.latestTradeDate(),
         detail.asOfDate(),
         BOND_VOLUME_PERIOD.wireName(),
-        Bond.of(detail.bond(), BOND_VOLUME_PERIOD),
+        Bond.of(detail.bond(), BOND_VOLUME_PERIOD, detail.asOfDate()),
         age == null ? null : age.days(),
         age == null ? null : age.stale(),
         detail.thinlyTraded(),

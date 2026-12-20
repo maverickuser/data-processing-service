@@ -14,6 +14,7 @@ import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TimeToMaturity;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -50,8 +51,10 @@ record ScreenerBondPageResponse(
         age == null ? null : age.days(),
         age == null ? null : age.stale(),
         period.wireName(),
-        page.items().stream().map(bond -> Bond.of(bond, period)).toList(),
-        groups == null ? null : groups.stream().map(group -> Group.of(group, period)).toList(),
+        page.items().stream().map(bond -> Bond.of(bond, period, page.asOfDate())).toList(),
+        groups == null
+            ? null
+            : groups.stream().map(group -> Group.of(group, period, page.asOfDate())).toList(),
         page.nextToken());
   }
 
@@ -68,6 +71,7 @@ record ScreenerBondPageResponse(
       Structure structure,
       @Nullable LocalDate redemptionDate,
       boolean matured,
+      @Nullable TimeToMaturity timeToMaturity,
       LatestTrade lastTrade,
       BigInteger tradedVolume,
       Backing backing,
@@ -76,7 +80,7 @@ record ScreenerBondPageResponse(
       boolean defaultOnRecord,
       boolean creditEnhanced) {
 
-    static Bond of(ScreenerBond bond, VolumePeriod period) {
+    static Bond of(ScreenerBond bond, VolumePeriod period, LocalDate asOfDate) {
       ScreenerRating lead = bond.rating();
       LastTrade trade = bond.lastTrade();
       return new Bond(
@@ -91,6 +95,7 @@ record ScreenerBondPageResponse(
           bond.structure(),
           bond.redemptionDate(),
           bond.matured(),
+          TimeToMaturity.of(bond.redemptionDate(), asOfDate),
           new LatestTrade(
               trade.tradeDate(), trade.closePrice(), trade.faceValue(), trade.tradedVolume()),
           bond.tradedVolume(period),
@@ -154,7 +159,7 @@ record ScreenerBondPageResponse(
       int defaultOnRecordCount,
       @Nullable Bond bond) {
 
-    static Group of(IssuerGroup group, VolumePeriod period) {
+    static Group of(IssuerGroup group, VolumePeriod period, LocalDate asOfDate) {
       BigDecimal couponMin = group.couponMin();
       BigDecimal couponMax = group.couponMax();
       LocalDate earliest = group.earliestRedemption();
@@ -174,7 +179,7 @@ record ScreenerBondPageResponse(
           group.tradedVolume(),
           group.issuerType(),
           group.defaultOnRecordCount(),
-          bond == null ? null : Bond.of(bond, period));
+          bond == null ? null : Bond.of(bond, period, asOfDate));
     }
   }
 

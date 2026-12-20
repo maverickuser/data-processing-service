@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.5.0
+  version: 1.6.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -777,9 +777,16 @@ components:
         closePrice: { type: [number, 'null'], description: Price of one bond in rupees. }
         faceValue: { type: [number, 'null'] }
         tradedVolume: { type: [integer, 'null'], description: Units traded on that day. }
+    ScreenerTimeToMaturity:
+      type: object
+      additionalProperties: false
+      required: [value, unit]
+      properties:
+        value: { type: number, minimum: 0 }
+        unit: { type: string, enum: [DAYS, MONTHS, YEARS] }
     ScreenerBond:
       type: object
-      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced]
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced]
       properties:
         isin: { type: string }
         issuerName: { type: [string, 'null'] }
@@ -797,6 +804,11 @@ components:
         structure: { $ref: '#/components/schemas/ScreenerStructure' }
         redemptionDate: { type: [string, 'null'], format: date }
         matured: { type: boolean }
+        timeToMaturity:
+          description: "Time from asOfDate to redemptionDate: DAYS when under 60 (0 on the day), else whole calendar MONTHS when under 12, else YEARS to one decimal; null without redemptionDate or once matured (since 1.6.0)."
+          oneOf:
+            - { $ref: '#/components/schemas/ScreenerTimeToMaturity' }
+            - { type: 'null' }
         lastTrade: { $ref: '#/components/schemas/ScreenerLastTrade' }
         tradedVolume: { type: integer, minimum: 0, description: Units over the response's volumePeriod. }
         backing: { $ref: '#/components/schemas/ScreenerBacking' }
