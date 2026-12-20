@@ -17,6 +17,9 @@ public enum IssuerType {
   /** No issuer ownership type is stored. */
   NOT_KNOWN;
 
+  /** The ownership types, normalised, that NSDL sends for a public sector issuer. */
+  private static final Set<String> PSU_VALUES = Set.of("PSU", "PUBLIC SECTOR UNDERTAKING (PSU)");
+
   /**
    * Returns the issuer type of a stored {@code issuer_ownership_type}.
    *
@@ -29,10 +32,7 @@ public enum IssuerType {
     if (ownershipType == null) {
       return NOT_KNOWN;
     }
-    String value = ownershipType.strip().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
+    String value = ownershipType.strip().replaceAll("(?U)\\s+", " ").toUpperCase(Locale.ROOT);
     return PSU_VALUES.contains(value) ? GOVERNMENT_PSU : NON_PSU;
   }
-
-  /** The ownership types, normalised, that NSDL sends for a public sector issuer. */
-  private static final Set<String> PSU_VALUES = Set.of("PSU", "PUBLIC SECTOR UNDERTAKING (PSU)");
 }

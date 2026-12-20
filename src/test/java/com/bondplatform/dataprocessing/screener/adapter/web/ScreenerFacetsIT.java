@@ -244,7 +244,14 @@ class ScreenerFacetsIT extends ScreenerHttpTest {
   private void seedMix() {
     LocalDate asOf = asOf();
     String x1 = isin('M', 1);
-    security(x1, "ALPHA", "8", asOf.plusYears(3), "PSU", "Secured", "Senior");
+    security(
+        x1,
+        "ALPHA",
+        "8",
+        asOf.plusYears(3),
+        "Public Sector Undertaking (PSU)",
+        "Secured",
+        "Senior");
     rating(x1, "CRISIL", "CRISIL AAA");
     rating(x1, "ICRA", "ICRA AA");
     interest(x1, asOf.minusDays(30), asOf, asOf.plusDays(30), asOf.plusDays(60));
