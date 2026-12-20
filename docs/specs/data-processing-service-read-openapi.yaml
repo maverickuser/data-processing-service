@@ -1022,11 +1022,12 @@ components:
           description: "The reader's range and the bars within it; null without minUnits or maxUnits (since 1.7.0)."
           oneOf:
             - type: object
-              required: [min, max, barsInRange]
+              required: [min, max, barsInRange, barCount]
               properties:
                 min: { type: [integer, 'null'], minimum: 0 }
                 max: { type: [integer, 'null'], minimum: 0 }
                 barsInRange: { type: integer, minimum: 0 }
+                barCount: { type: integer, minimum: 0, description: "All the series' bars." }
             - type: 'null'
         band:
           description: "The 25th to 75th percentile of the bars' units by nearest rank, with their heights; null without bars."

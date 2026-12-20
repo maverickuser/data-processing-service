@@ -67,7 +67,8 @@ record ScreenerVolumesResponse(
             : new Range(
                 range.min(),
                 range.max(),
-                (int) series.bars().stream().filter(bar -> range.contains(bar.units())).count()),
+                (int) series.bars().stream().filter(bar -> range.contains(bar.units())).count(),
+                series.bars().size()),
         dated.statistics());
   }
 
@@ -79,8 +80,8 @@ record ScreenerVolumesResponse(
       int heightPercent,
       @Nullable Boolean inRange) {}
 
-  /** The reader's range as asked, and how many bars are within it. */
-  record Range(@Nullable BigInteger min, @Nullable BigInteger max, int barsInRange) {}
+  /** The reader's range as asked, how many bars are within it, and how many bars there are. */
+  record Range(@Nullable BigInteger min, @Nullable BigInteger max, int barsInRange, int barCount) {}
 
   /** The 25th to 75th percentile of the bars' units, with their heights. */
   record Band(BigInteger low, BigInteger high, int lowPercent, int highPercent) {}

@@ -2962,7 +2962,8 @@
                 "required": [
                   "min",
                   "max",
-                  "barsInRange"
+                  "barsInRange",
+                  "barCount"
                 ],
                 "properties": {
                   "min": {
@@ -2982,6 +2983,11 @@
                   "barsInRange": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "barCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "All the series' bars."
                   }
                 }
               },

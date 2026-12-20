@@ -87,6 +87,7 @@ class ScreenerVolumesResponseTest {
     assertThat(body.get("range").get("min").asInt()).isZero();
     assertThat(body.get("range").get("max").asInt()).isEqualTo(10);
     assertThat(body.get("range").get("barsInRange").asInt()).isEqualTo(1);
+    assertThat(body.get("range").get("barCount").asInt()).isEqualTo(3);
     JsonNode plain = ResponseJson.tree(ScreenerVolumesResponse.of(series, null));
     assertThat(plain.get("range").isNull()).isTrue();
     assertThat(plain.get("bars").get(0).get("inRange").isNull()).isTrue();
