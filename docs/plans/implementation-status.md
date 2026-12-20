@@ -4,7 +4,7 @@ Factual record of progress against the [implementation plan](completed/data-proc
 
 Rules: a PR link is added only when the PR exists. `State` is one of `not started`, `in progress`, `in review`, `merged`. `Verified checks` lists what actually ran and passed on the merged head. Planned or mocked work is never marked deployed or live-tested.
 
-Last updated: 2026-12-20 (decision 0018, the volume series' chosen days and range, in review. Before that, screener time to maturity, decision 0017, in review. Before that, screener derived values, decision 0016: D-0 to D-2 merged and deployed, D-GATE passed, the webapp's W-0 to W-4 merged; D-3 closes the plan into `completed/`).
+Last updated: 2026-12-20 (decision 0019, NSDL's spelling of a public sector issuer, in review. Before that, decision 0018, the volume series' chosen days and range, in review. Before that, screener time to maturity, decision 0017, in review. Before that, screener derived values, decision 0016: D-0 to D-2 merged and deployed, D-GATE passed, the webapp's W-0 to W-4 merged; D-3 closes the plan into `completed/`).
 
 | PR | Stack | Branch | State | PR link | Verified checks | Notes |
 |---|---|---|---|---|---|---|
@@ -124,6 +124,7 @@ Last updated: 2026-12-20 (decision 0018, the volume series' chosen days and rang
 | D-3 | Screener derived values (decision 0016) | `docs/screener-derived-values-close` | in review | [#128](https://github.com/maverickuser/data-processing-service/pull/128) | Local, Python 3.9.6, 2026-12-19: `python3 scripts/test_check_docs.py` (18 tests, OK) and `python3 scripts/check_docs.py` pass; CI green on the PR head. Nothing else ran (documentation only) | Closes the [plan](completed/screener-derived-values.md) into `completed/` with its requirement, reviews and final `tasks.json`; links updated in `docs/README.md`, `docs/plans/active/README.md`, the HLD front matter and the LLD 20 status paragraph. D-GATE passed 2026-12-19 (live facets `latestTradeAgeDays: 68`, `stale: true`, owner confirmed). Webapp: [#42](https://github.com/maverickuser/bond-screener-web/pull/42) 194b530, [#43](https://github.com/maverickuser/bond-screener-web/pull/43) 62e5fd7, [#44](https://github.com/maverickuser/bond-screener-web/pull/44) 93c3759, [#46](https://github.com/maverickuser/bond-screener-web/pull/46) c7a61cc, [#47](https://github.com/maverickuser/bond-screener-web/pull/47) 10c1e84. No code change; its merge releases unchanged code |
 | 0017 | Screener time to maturity (decision 0017) | `feat/screener-time-to-maturity` | merged | [#129](https://github.com/maverickuser/data-processing-service/pull/129) | Local, JDK 25: `make coverage-check`, `make lint`, `make check-contracts`, `make check-docs`, `make test-integration`; CI passed on the PR | Additive response property |
 | 0018 | Screener volume window and range (decision 0018) | `feat/screener-volume-range` | in review | [#130](https://github.com/maverickuser/data-processing-service/pull/130) | Local, JDK 25: `make lint`, `make coverage-check`, `make test-integration`, `make check-contracts`, `make check-docs` | |
+| 0019 | PSU issuer type spelling (decision 0019) | `fix/psu-issuer-type` | in review | | Local, JDK 25: `make lint`, `make coverage-check`, `make test-integration`, `make check-contracts`, `make check-docs` | |
 
 ## Deployment
 

@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import java.util.Locale;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -9,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * 20.7). Listed or private status has no source and is not derived.
  */
 public enum IssuerType {
-  /** The issuer ownership type is {@code PSU}. */
+  /** The issuer ownership type is {@code PSU} or {@code Public Sector Undertaking (PSU)}. */
   GOVERNMENT_PSU,
   /** Any other issuer ownership type, such as {@code Non PSU}. */
   NON_PSU,
@@ -20,13 +21,18 @@ public enum IssuerType {
    * Returns the issuer type of a stored {@code issuer_ownership_type}.
    *
    * @param ownershipType the value as stored, possibly {@code null}
-   * @return {@link #GOVERNMENT_PSU} when the value, trimmed, is {@code PSU} in any letter case;
-   *     {@link #NOT_KNOWN} when it is {@code null}; otherwise {@link #NON_PSU}
+   * @return {@link #GOVERNMENT_PSU} when the value, trimmed and with runs of whitespace read as one
+   *     space, is {@code PSU} or {@code Public Sector Undertaking (PSU)} in any letter case
+   *     (decision 0019); {@link #NOT_KNOWN} when it is {@code null}; otherwise {@link #NON_PSU}
    */
   public static IssuerType forOwnershipType(@Nullable String ownershipType) {
     if (ownershipType == null) {
       return NOT_KNOWN;
     }
-    return ownershipType.strip().toUpperCase(Locale.ROOT).equals("PSU") ? GOVERNMENT_PSU : NON_PSU;
+    String value = ownershipType.strip().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
+    return PSU_VALUES.contains(value) ? GOVERNMENT_PSU : NON_PSU;
   }
+
+  /** The ownership types, normalised, that NSDL sends for a public sector issuer. */
+  private static final Set<String> PSU_VALUES = Set.of("PSU", "PUBLIC SECTOR UNDERTAKING (PSU)");
 }

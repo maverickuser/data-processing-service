@@ -891,7 +891,7 @@ Agreed v1 presentation: while `collateral_status` is `Secured`, the read API ret
 |---|---|---|
 | `isin` | `isin` | Primary security identity |
 | `issuerName` | `issuer_name` | `issuerName` |
-| `issuerOwnershipType` | `issuer_ownership_type` | `issuerTypeOwner`, such as `Non PSU` |
+| `issuerOwnershipType` | `issuer_ownership_type` | `issuerTypeOwner`, such as `Non PSU` or `Public Sector Undertaking (PSU)` |
 | `instrumentType` | `instrument_type` | `instrumentType` |
 | `allotmentDate` | `allotment_date` | Main instrument `allotmentDate` |
 | `redemptionDate` | `redemption_date` | Scheduled `redemptionDate`; retain this name rather than maturity date |
@@ -1389,7 +1389,7 @@ The rank orders the notches as listed in step 5, from `AAA` (1) to `D` (18).
 
 | Value | Issuer type |
 |---|---|
-| `PSU`, in any letter case | `GOVERNMENT_PSU` |
+| `PSU` or `Public Sector Undertaking (PSU)`, in any letter case, with runs of whitespace read as one space (decision 0019) | `GOVERNMENT_PSU` |
 | any other value | `NON_PSU` |
 | null | `NOT_KNOWN` |
 
