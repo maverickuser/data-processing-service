@@ -1461,6 +1461,8 @@ The structure reads both NSDL lists and every date, while one bond's outstanding
 
 **Years to maturity.** A maturity bound of `y` years (a multiple of 0.25) is the as-of date plus `12·y` calendar months, which is a whole number of months. Years are never computed as a fraction of days.
 
+**Time to maturity** (decision 0017). `timeToMaturity` (`TimeToMaturity`) is the time from the as-of date to `redemptionDate` as `value` and `unit`: whole `DAYS` when fewer than 60 (0 on the redemption date); else whole calendar `MONTHS` (`ChronoUnit.MONTHS`) when fewer than 12; else `YEARS`, the whole months divided by 12 and rounded half up to one decimal place. It is `null` without a redemption date and for a matured row. It is worked out when the response is written, from the copy's as-of date, and the webapp shows it as sent.
+
 **Not derived (v1).** The screener responses have no field for any of these; the webapp shows them as "needs data" or "Not on record":
 
 - yield and XIRR, and any accrued interest or clean or dirty price;
@@ -1607,6 +1609,7 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
       "structure": "REGULAR",
       "redemptionDate": "2029-06-08",
       "matured": false,
+      "timeToMaturity": { "value": 2.5, "unit": "YEARS" },
       "lastTrade": { "tradeDate": "2026-11-27", "closePrice": 114200.00, "faceValue": 100000.00, "tradedVolume": 14 },
       "tradedVolume": 120,
       "backing": "UNSECURED",

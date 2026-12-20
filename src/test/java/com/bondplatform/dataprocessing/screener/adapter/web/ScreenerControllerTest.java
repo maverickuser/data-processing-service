@@ -118,6 +118,7 @@ class ScreenerControllerTest {
           "structure",
           "redemptionDate",
           "matured",
+          "timeToMaturity",
           "lastTrade",
           "tradedVolume",
           "backing",
@@ -449,6 +450,8 @@ class ScreenerControllerTest {
     assertThat(full.get("interestFrequency").asString()).isEqualTo("YEARLY");
     assertThat(full.get("structure").asString()).isEqualTo("REGULAR");
     assertThat(full.get("redemptionDate").asString()).isEqualTo("2029-06-08");
+    assertThat(full.at("/timeToMaturity/value").decimalValue()).isEqualByComparingTo("2.5");
+    assertThat(full.at("/timeToMaturity/unit").asString()).isEqualTo("YEARS");
     assertThat(full.get("matured").asBoolean()).isFalse();
     assertThat(full.get("lastTrade").propertyNames())
         .containsExactly("tradeDate", "closePrice", "faceValue", "tradedVolume");
