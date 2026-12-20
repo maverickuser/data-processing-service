@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A volume series with what it covers (LLD section 20.13, decision 0015).
  *
- * @param latestTradeDate the copy's anchor date: the window's last day
+ * @param latestTradeDate the copy's anchor date, where a period's window ends
  * @param asOfDate the copy's as-of date
  * @param scope whose trading is summed
  * @param period the window's length ending on the anchor date, or {@code null} for chosen days

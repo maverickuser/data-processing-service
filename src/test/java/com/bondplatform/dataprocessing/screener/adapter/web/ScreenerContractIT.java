@@ -85,6 +85,16 @@ class ScreenerContractIT extends ScreenerHttpTest {
         VOLUMES,
         200,
         send(get(URI.create(bond(isin('C', 1)) + "/volumes?scope=ISSUER&period=12M&bucket=WEEK"))));
+    // Decision 0018: chosen days and a range of the reader's own
+    check(
+        VOLUMES,
+        200,
+        send(
+            get(
+                URI.create(
+                    bond(isin('C', 1))
+                        + "/volumes?from=2020-01-01&to=2030-01-01&minUnits=0&maxUnits=5"))));
+    check(VOLUMES, 400, send(get(URI.create(bond(isin('C', 1)) + "/volumes?from=2026-13-01"))));
     check(VOLUMES, 400, send(get(URI.create(bond(isin('C', 1)) + "/volumes?bucket=YEAR"))));
     check(VOLUMES, 403, sendAsIs(get(URI.create(bond(isin('C', 1)) + "/volumes"))));
     check(VOLUMES, 404, send(get(URI.create(bond(isin('Z', 9)) + "/volumes"))));
