@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.6.0
+  version: 1.7.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -220,7 +220,7 @@ paths:
       summary: A bond's or its issuer's traded volume in day, week or month bars
       description: >-
         A bond of the screener's universe (since 1.4.0, decision 0015): the BSE units traded by the
-        bond, or by every bond with its issuer name, over a window ending on latestTradeDate, one
+        bond, or by every bond with its issuer name, over a period ending on latestTradeDate or over chosen days, one
         bar per day, Monday-to-Sunday week or calendar month holding a market day. Each bar's
         height for drawing, the total and the usual range are in the response, so the site only
         renders. A bond without an issuer name has no ISSUER series (404).
@@ -238,6 +238,22 @@ paths:
           in: query
           description: The window's length, ending on latestTradeDate.
           schema: { type: string, enum: [1W, 1M, 2M, 3M, 4M, 5M, 6M, 7M, 8M, 9M, 10M, 11M, 12M], default: 3M }
+        - name: from
+          in: query
+          description: The first day, moved into the last 12 months held; not with period. Without it, the day after 3 months before to (since 1.7.0).
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: The last day, a later one is taken as the latest trade date; not with period. Without it, the latest trade date (since 1.7.0).
+          schema: { type: string, format: date }
+        - name: minUnits
+          in: query
+          description: The fewest bonds a bar needs to count as in range (since 1.7.0).
+          schema: { type: integer, minimum: 0, maximum: 999999999999 }
+        - name: maxUnits
+          in: query
+          description: The most bonds a bar may have to count as in range; at least minUnits (since 1.7.0).
+          schema: { type: integer, minimum: 0, maximum: 999999999999 }
         - name: bucket
           in: query
           description: The bar length.
@@ -975,14 +991,19 @@ components:
     ScreenerVolumes:
       type: object
       description: A volume series (since 1.4.0, decision 0015).
-      required: [latestTradeDate, asOfDate, scope, period, bucket, firstDay, bondCount, totalUnits, bars, band, statistics]
+      required: [latestTradeDate, asOfDate, scope, period, bucket, firstDay, lastDay, bondCount, totalUnits, bars, band, range, statistics]
       properties:
-        latestTradeDate: { type: string, format: date, description: "The window's last day: the latest BSE trade date held." }
+        latestTradeDate: { type: string, format: date, description: "The latest BSE trade date held, where a period's window ends; lastDay closes the window." }
         asOfDate: { type: string, format: date, description: "The serving copy's as-of date." }
         scope: { type: string, enum: [BOND, ISSUER] }
-        period: { type: string, enum: [1W, 1M, 2M, 3M, 4M, 5M, 6M, 7M, 8M, 9M, 10M, 11M, 12M] }
+        period:
+          description: "The period asked for; null when from or to chose the days (since 1.7.0)."
+          oneOf:
+            - { type: string, enum: [1W, 1M, 2M, 3M, 4M, 5M, 6M, 7M, 8M, 9M, 10M, 11M, 12M] }
+            - type: 'null'
         bucket: { type: string, enum: [DAY, WEEK, MONTH] }
         firstDay: { type: string, format: date, description: "The window's first calendar day." }
+        lastDay: { type: string, format: date, description: "The window's last calendar day (since 1.7.0)." }
         bondCount: { type: integer, minimum: 1, description: "The bonds summed, matured ones included." }
         totalUnits: { type: integer, minimum: 0, description: Units traded over every bar. }
         bars:
@@ -990,12 +1011,24 @@ components:
           description: One bar per bucket holding a BSE market day, oldest first; a market day without trades adds 0.
           items:
             type: object
-            required: [firstDay, lastDay, units, heightPercent]
+            required: [firstDay, lastDay, units, heightPercent, inRange]
             properties:
               firstDay: { type: string, format: date, description: "The bar's first market day." }
               lastDay: { type: string, format: date, description: "The bar's last market day." }
               units: { type: integer, minimum: 0 }
               heightPercent: { type: integer, minimum: 0, maximum: 100, description: "Units as a whole percentage of the tallest bar's, rounded down; 0 when no bar has units. For drawing only." }
+              inRange: { type: [boolean, 'null'], description: "Whether units are above 0 and within minUnits and maxUnits; null without either (since 1.7.0)." }
+        range:
+          description: "The reader's range and the bars within it; null without minUnits or maxUnits (since 1.7.0)."
+          oneOf:
+            - type: object
+              required: [min, max, barsInRange, barCount]
+              properties:
+                min: { type: [integer, 'null'], minimum: 0 }
+                max: { type: [integer, 'null'], minimum: 0 }
+                barsInRange: { type: integer, minimum: 0 }
+                barCount: { type: integer, minimum: 0, description: "All the series' bars." }
+            - type: 'null'
         band:
           description: "The 25th to 75th percentile of the bars' units by nearest rank, with their heights; null without bars."
           oneOf:

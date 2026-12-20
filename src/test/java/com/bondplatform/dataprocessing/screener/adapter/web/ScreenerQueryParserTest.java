@@ -24,11 +24,15 @@ import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
+import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -428,7 +432,12 @@ class ScreenerQueryParserTest {
     Isin isin = Isin.of("INE831R08076");
     assertThat(parser.parseVolumes("ine831r08076", Map.of()))
         .isEqualTo(
-            new VolumesQuery(isin, VolumeScope.BOND, VolumePeriod.THREE_MONTHS, VolumeBucket.DAY));
+            new VolumesQuery(
+                isin,
+                VolumeScope.BOND,
+                VolumeWindow.of(VolumePeriod.THREE_MONTHS),
+                VolumeBucket.DAY,
+                null));
     assertThat(
             parser.parseVolumes(
                 "INE831R08076",
@@ -438,7 +447,30 @@ class ScreenerQueryParserTest {
                     "bucket", List.of("MONTH", "MONTH"))))
         .isEqualTo(
             new VolumesQuery(
-                isin, VolumeScope.ISSUER, VolumePeriod.TWELVE_MONTHS, VolumeBucket.MONTH));
+                isin,
+                VolumeScope.ISSUER,
+                VolumeWindow.of(VolumePeriod.TWELVE_MONTHS),
+                VolumeBucket.MONTH,
+                null));
+  }
+
+  /** U-SCR-28, decision 0018: chosen days and a range of the reader's own. */
+  @Test
+  void readsChosenDaysAndVolumeRange() {
+    VolumesQuery query =
+        parser.parseVolumes(
+            "INE831R08076",
+            Map.of(
+                "from", List.of("2026-10-01"),
+                "to", List.of("2026-10-31"),
+                "maxUnits", List.of("500")));
+
+    assertThat(query.window())
+        .isEqualTo(
+            new VolumeWindow(null, LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-31")));
+    assertThat(query.range()).isEqualTo(new VolumeRange(null, BigInteger.valueOf(500)));
+    assertThat(parser.parseVolumes("INE831R08076", Map.of("minUnits", List.of("0"))).range())
+        .isEqualTo(new VolumeRange(BigInteger.ZERO, null));
   }
 
   /** U-SCR-01, decision 0015: refused volume requests never show the value sent. */
@@ -458,6 +490,24 @@ class ScreenerQueryParserTest {
     return Stream.of(
         Arguments.of(MARKER + "831R0807", Map.of(), "The isin path segment is not valid."),
         Arguments.of(isin, Map.of(MARKER, List.of("1")), "The query has an unknown parameter."),
+        Arguments.of(isin, Map.of("from", List.of(MARKER)), "The from parameter is not valid."),
+        Arguments.of(isin, Map.of("to", List.of("2026-02-30")), "The to parameter is not valid."),
+        Arguments.of(
+            isin,
+            Map.of("from", List.of("2026-10-02"), "to", List.of("2026-10-01")),
+            "The from parameter must not exceed to."),
+        Arguments.of(
+            isin,
+            Map.of("from", List.of("2026-10-02"), "period", List.of("1M")),
+            "The period parameter is not accepted with from or to."),
+        Arguments.of(
+            isin, Map.of("minUnits", List.of("-1")), "The minUnits parameter is not valid."),
+        Arguments.of(
+            isin, Map.of("maxUnits", List.of("007")), "The maxUnits parameter is not valid."),
+        Arguments.of(
+            isin,
+            Map.of("minUnits", List.of("2"), "maxUnits", List.of("1")),
+            "The minUnits parameter must not exceed maxUnits."),
         Arguments.of(isin, Map.of("quantity", List.of("1")), "The query has an unknown parameter."),
         Arguments.of(isin, Map.of("scope", List.of(MARKER)), "The scope parameter is not valid."),
         Arguments.of(isin, Map.of("scope", List.of("issuer")), "The scope parameter is not valid."),

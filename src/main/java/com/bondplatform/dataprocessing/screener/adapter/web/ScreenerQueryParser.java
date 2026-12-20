@@ -19,11 +19,16 @@ import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
+import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
 import com.bondplatform.dataprocessing.shared.adapter.web.ApiProblemException;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemType;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -78,7 +83,15 @@ public final class ScreenerQueryParser {
   private static final String SCOPE_NAME = "scope";
   private static final String PERIOD_NAME = "period";
   private static final String BUCKET_NAME = "bucket";
-  private static final Set<String> VOLUMES_NAMES = Set.of(SCOPE_NAME, PERIOD_NAME, BUCKET_NAME);
+  private static final Set<String> VOLUMES_NAMES =
+      Set.of(SCOPE_NAME, PERIOD_NAME, BUCKET_NAME, "from", "to", "minUnits", "maxUnits");
+
+  /** A chosen day: {@code yyyy-MM-dd}. */
+  private static final Pattern DAY = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
+
+  /** A count of bonds: up to twelve digits, no sign or leading zero. */
+  private static final Pattern UNITS = Pattern.compile("0|[1-9][0-9]{0,11}");
+
   private static final String GROUP_BY_ISSUER = "issuer";
 
   /** No sign, no exponent, no leading zero, at most two decimals. */
@@ -109,11 +122,16 @@ public final class ScreenerQueryParser {
    *
    * @param isin the bond
    * @param scope the bond alone or its issuer
-   * @param period the window's length, ending on the anchor date
+   * @param window the period ending on the anchor date, or the chosen days
    * @param bucket the bar length
+   * @param range the reader's own volume range, or {@code null}
    */
   public record VolumesQuery(
-      Isin isin, VolumeScope scope, VolumePeriod period, VolumeBucket bucket) {}
+      Isin isin,
+      VolumeScope scope,
+      VolumeWindow window,
+      VolumeBucket bucket,
+      @Nullable VolumeRange range) {}
 
   /** The validated query of {@code GET /v1/screener/bonds}. */
   public record BondListQuery(ScreenerFilters filters, ScreenerListOptions options) {}
@@ -214,7 +232,9 @@ public final class ScreenerQueryParser {
   /**
    * Parses a volume series request (LLD section 20.13, decision 0015): {@code scope} {@code BOND}
    * (default) or {@code ISSUER}, {@code period} a volume period (default {@code 3M}), {@code
-   * bucket} {@code DAY} (default), {@code WEEK} or {@code MONTH}.
+   * bucket} {@code DAY} (default), {@code WEEK} or {@code MONTH}. Since decision 0018, {@code from}
+   * and {@code to} choose the days instead of {@code period}, and {@code minUnits} and {@code
+   * maxUnits} give the reader's own range per bar.
    *
    * @param isinText the path segment
    * @param query the query parameters
@@ -233,8 +253,63 @@ public final class ScreenerQueryParser {
     return new VolumesQuery(
         Isin.of(isinText),
         choice(query, SCOPE_NAME, VolumeScope::forWireName, VolumeScope.BOND),
-        choice(query, PERIOD_NAME, ScreenerQueryParser::seriesPeriod, VolumePeriod.THREE_MONTHS),
-        choice(query, BUCKET_NAME, VolumeBucket::forWireName, VolumeBucket.DAY));
+        window(query),
+        choice(query, BUCKET_NAME, VolumeBucket::forWireName, VolumeBucket.DAY),
+        range(query));
+  }
+
+  private static VolumeWindow window(Map<String, List<String>> query) {
+    LocalDate from = date(query, "from");
+    LocalDate to = date(query, "to");
+    if (from == null && to == null) {
+      return VolumeWindow.of(
+          choice(query, PERIOD_NAME, ScreenerQueryParser::seriesPeriod, VolumePeriod.THREE_MONTHS));
+    }
+    if (single(query, PERIOD_NAME) != null) {
+      throw problem("The period parameter is not accepted with from or to.");
+    }
+    if (from != null && to != null && from.isAfter(to)) {
+      throw problem("The from parameter must not exceed to.");
+    }
+    return new VolumeWindow(null, from, to);
+  }
+
+  private static @Nullable LocalDate date(Map<String, List<String>> query, String name) {
+    String text = single(query, name);
+    if (text == null) {
+      return null;
+    }
+    if (!DAY.matcher(text).matches()) {
+      throw invalid(name);
+    }
+    try {
+      return LocalDate.parse(text);
+    } catch (DateTimeParseException e) {
+      throw invalid(name);
+    }
+  }
+
+  private static @Nullable VolumeRange range(Map<String, List<String>> query) {
+    BigInteger min = units(query, "minUnits");
+    BigInteger max = units(query, "maxUnits");
+    if (min == null && max == null) {
+      return null;
+    }
+    if (min != null && max != null && min.compareTo(max) > 0) {
+      throw problem("The minUnits parameter must not exceed maxUnits.");
+    }
+    return new VolumeRange(min, max);
+  }
+
+  private static @Nullable BigInteger units(Map<String, List<String>> query, String name) {
+    String text = single(query, name);
+    if (text == null) {
+      return null;
+    }
+    if (!UNITS.matcher(text).matches()) {
+      throw invalid(name);
+    }
+    return new BigInteger(text);
   }
 
   /** A volume series' period: a volume period of at least a week, as the read OpenAPI lists. */

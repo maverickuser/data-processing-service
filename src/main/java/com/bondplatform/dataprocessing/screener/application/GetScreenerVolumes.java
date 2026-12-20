@@ -6,9 +6,9 @@ import com.bondplatform.dataprocessing.screener.domain.LiquidityStatistics;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
-import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.screener.domain.VolumeSeries;
+import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.LocalDate;
 import java.util.Objects;
@@ -17,9 +17,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Answers a bond's or its issuer's traded volume over a window ending on the copy's anchor date, in
- * day, week or month bars (LLD section 20.13, decision 0015), with the window's liquidity
- * statistics from the same read (decision 0016).
+ * Answers a bond's or its issuer's traded volume over a period ending on the copy's anchor date or
+ * over chosen days, in day, week or month bars (LLD section 20.13, decision 0015), with the
+ * window's liquidity statistics from the same read (decision 0016).
  */
 public class GetScreenerVolumes {
 
@@ -37,7 +37,7 @@ public class GetScreenerVolumes {
    *
    * @param isin the bond
    * @param scope the bond alone, or every bond of the copy with its issuer name
-   * @param period the window's length
+   * @param window the period or the chosen days
    * @param bucket the bar length
    * @return the series, or empty when the bond is not in the copy
    * @throws IssuerNotOnRecordException for {@code ISSUER} when the bond has no issuer name
@@ -45,31 +45,32 @@ public class GetScreenerVolumes {
    * @throws org.springframework.dao.DataAccessException when the read fails
    */
   public Optional<DatedVolumeSeries> find(
-      Isin isin, VolumeScope scope, VolumePeriod period, VolumeBucket bucket) {
+      Isin isin, VolumeScope scope, VolumeWindow window, VolumeBucket bucket) {
     ScreenerCopy copy = holder.current().copy();
     Optional<ScreenerBond> row =
         copy.rows().stream().filter(bond -> bond.isin().equals(isin)).findFirst();
-    return row.map(bond -> series(copy, bond, scope, period, bucket));
+    return row.map(bond -> series(copy, bond, scope, window, bucket));
   }
 
   private DatedVolumeSeries series(
       ScreenerCopy copy,
       ScreenerBond bond,
       VolumeScope scope,
-      VolumePeriod period,
+      VolumeWindow window,
       VolumeBucket bucket) {
     Set<Isin> isins = bonds(copy, bond, scope);
     // A copy with rows always has an anchor date
     LocalDate anchor = Objects.requireNonNull(copy.anchorDate());
-    LocalDate fromExclusive = period.windowStartExclusive(anchor);
-    DailyVolumes volumes = source.read(isins, fromExclusive, anchor);
+    VolumeWindow.Days days = window.days(anchor);
+    DailyVolumes volumes = source.read(isins, days.first().minusDays(1), days.last());
     return new DatedVolumeSeries(
         anchor,
         copy.asOfDate(),
         scope,
-        period,
+        window.period(),
         bucket,
-        fromExclusive.plusDays(1),
+        days.first(),
+        days.last(),
         isins.size(),
         VolumeSeries.of(volumes, bucket),
         LiquidityStatistics.of(volumes));

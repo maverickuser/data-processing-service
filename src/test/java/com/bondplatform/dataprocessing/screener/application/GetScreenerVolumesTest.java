@@ -16,6 +16,7 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
+import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -37,13 +38,37 @@ class GetScreenerVolumesTest {
   private final List<Read> reads = new ArrayList<>();
 
   @Test
+  void chosenDaysAreTheWindowReadAndTheSeriesHasNoPeriod() {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, null, null, 0);
+
+    DatedVolumeSeries series =
+        useCase(List.of(bond))
+            .find(
+                bond.isin(),
+                VolumeScope.BOND,
+                new VolumeWindow(null, ANCHOR.minusDays(4), ANCHOR.minusDays(1)),
+                VolumeBucket.DAY)
+            .orElseThrow();
+
+    assertThat(reads)
+        .containsExactly(new Read(Set.of(bond.isin()), ANCHOR.minusDays(5), ANCHOR.minusDays(1)));
+    assertThat(series.period()).isNull();
+    assertThat(series.firstDay()).isEqualTo(ANCHOR.minusDays(4));
+    assertThat(series.lastDay()).isEqualTo(ANCHOR.minusDays(1));
+  }
+
+  @Test
   void bondScopeReadsTheBondAloneOverTheWindowEndingOnTheAnchorDate() {
     ScreenerBond bond = row(isin(1), "Acme", null, null, null, null, 0);
     ScreenerBond sibling = row(isin(2), "Acme", null, null, null, null, 0);
 
     DatedVolumeSeries series =
         useCase(List.of(bond, sibling))
-            .find(bond.isin(), VolumeScope.BOND, VolumePeriod.ONE_MONTH, VolumeBucket.DAY)
+            .find(
+                bond.isin(),
+                VolumeScope.BOND,
+                VolumeWindow.of(VolumePeriod.ONE_MONTH),
+                VolumeBucket.DAY)
             .orElseThrow();
 
     LocalDate fromExclusive = VolumePeriod.ONE_MONTH.windowStartExclusive(ANCHOR);
@@ -68,7 +93,11 @@ class GetScreenerVolumesTest {
 
     DatedVolumeSeries series =
         useCase(List.of(bond, sibling, other))
-            .find(bond.isin(), VolumeScope.ISSUER, VolumePeriod.TWELVE_MONTHS, VolumeBucket.MONTH)
+            .find(
+                bond.isin(),
+                VolumeScope.ISSUER,
+                VolumeWindow.of(VolumePeriod.TWELVE_MONTHS),
+                VolumeBucket.MONTH)
             .orElseThrow();
 
     assertThat(reads).hasSize(1);
@@ -86,7 +115,10 @@ class GetScreenerVolumesTest {
     assertThatThrownBy(
             () ->
                 useCase.find(
-                    nameless.isin(), VolumeScope.ISSUER, VolumePeriod.ONE_MONTH, VolumeBucket.DAY))
+                    nameless.isin(),
+                    VolumeScope.ISSUER,
+                    VolumeWindow.of(VolumePeriod.ONE_MONTH),
+                    VolumeBucket.DAY))
         .isInstanceOf(IssuerNotOnRecordException.class)
         .hasMessage("The bond has no issuer name on record");
     assertThat(reads).isEmpty();
@@ -98,7 +130,10 @@ class GetScreenerVolumesTest {
 
     assertThat(
             useCase.find(
-                Isin.of(isin(9)), VolumeScope.BOND, VolumePeriod.ONE_MONTH, VolumeBucket.DAY))
+                Isin.of(isin(9)),
+                VolumeScope.BOND,
+                VolumeWindow.of(VolumePeriod.ONE_MONTH),
+                VolumeBucket.DAY))
         .isEmpty();
     assertThat(reads).isEmpty();
   }

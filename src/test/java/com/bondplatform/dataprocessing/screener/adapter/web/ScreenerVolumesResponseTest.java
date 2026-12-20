@@ -7,6 +7,7 @@ import com.bondplatform.dataprocessing.screener.domain.DatedVolumeSeries;
 import com.bondplatform.dataprocessing.screener.domain.LiquidityStatistics;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.screener.domain.VolumeSeries;
 import java.math.BigInteger;
@@ -55,6 +56,43 @@ class ScreenerVolumesResponseTest {
     assertThat(body.get("longestNoTradeDays").asInt()).isEqualTo(1);
   }
 
+  /** U-SCR-28, decision 0018: the reader's range marks each bar and counts those within it. */
+  @Test
+  void marksTheBarsWithinTheReadersRange() {
+    DailyVolumes volumes =
+        new DailyVolumes(
+            List.of(ANCHOR.minusDays(2), ANCHOR.minusDays(1), ANCHOR),
+            Map.of(ANCHOR.minusDays(2), BigInteger.TEN, ANCHOR, BigInteger.valueOf(50)));
+    DatedVolumeSeries series =
+        new DatedVolumeSeries(
+            ANCHOR,
+            ANCHOR.plusDays(1),
+            VolumeScope.BOND,
+            null,
+            VolumeBucket.DAY,
+            ANCHOR.minusDays(2),
+            ANCHOR,
+            1,
+            VolumeSeries.of(volumes, VolumeBucket.DAY),
+            LiquidityStatistics.of(volumes));
+
+    JsonNode body =
+        ResponseJson.tree(
+            ScreenerVolumesResponse.of(series, new VolumeRange(BigInteger.ZERO, BigInteger.TEN)));
+
+    assertThat(body.get("period").isNull()).isTrue();
+    assertThat(body.get("lastDay").asString()).isEqualTo(ANCHOR.toString());
+    assertThat(body.get("bars").valueStream().map(bar -> bar.get("inRange").asBoolean()))
+        .containsExactly(true, false, false);
+    assertThat(body.get("range").get("min").asInt()).isZero();
+    assertThat(body.get("range").get("max").asInt()).isEqualTo(10);
+    assertThat(body.get("range").get("barsInRange").asInt()).isEqualTo(1);
+    assertThat(body.get("range").get("barCount").asInt()).isEqualTo(3);
+    JsonNode plain = ResponseJson.tree(ScreenerVolumesResponse.of(series, null));
+    assertThat(plain.get("range").isNull()).isTrue();
+    assertThat(plain.get("bars").get(0).get("inRange").isNull()).isTrue();
+  }
+
   private static JsonNode statistics(DailyVolumes volumes) {
     JsonNode body =
         ResponseJson.tree(
@@ -66,9 +104,11 @@ class ScreenerVolumesResponseTest {
                     VolumePeriod.ONE_WEEK,
                     VolumeBucket.DAY,
                     ANCHOR.minusDays(6),
+                    ANCHOR,
                     1,
                     VolumeSeries.of(volumes, VolumeBucket.DAY),
-                    LiquidityStatistics.of(volumes))));
+                    LiquidityStatistics.of(volumes)),
+                null));
     assertThat(body.propertyNames()).last().isEqualTo("statistics");
     return body.get("statistics");
   }
