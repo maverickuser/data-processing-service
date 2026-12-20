@@ -57,6 +57,7 @@ import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.screener.domain.VolumeSeries;
+import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
 import com.bondplatform.dataprocessing.shared.adapter.web.SecurityHeadersFilter;
@@ -303,11 +304,15 @@ class ScreenerControllerTest {
             VolumePeriod.ONE_WEEK,
             VolumeBucket.DAY,
             LocalDate.parse("2026-11-21"),
+            ANCHOR,
             2,
             VolumeSeries.of(volumes, VolumeBucket.DAY),
             LiquidityStatistics.of(volumes));
     when(getVolumes.find(
-            Isin.of("INE831R08076"), VolumeScope.ISSUER, VolumePeriod.ONE_WEEK, VolumeBucket.DAY))
+            Isin.of("INE831R08076"),
+            VolumeScope.ISSUER,
+            VolumeWindow.of(VolumePeriod.ONE_WEEK),
+            VolumeBucket.DAY))
         .thenReturn(Optional.of(series));
 
     MockHttpServletResponse response =
@@ -350,6 +355,7 @@ class ScreenerControllerTest {
                     VolumePeriod.THREE_MONTHS,
                     VolumeBucket.WEEK,
                     LocalDate.parse("2026-08-28"),
+                    ANCHOR,
                     1,
                     VolumeSeries.of(new DailyVolumes(List.of(), Map.of()), VolumeBucket.WEEK),
                     LiquidityStatistics.of(new DailyVolumes(List.of(), Map.of())))));

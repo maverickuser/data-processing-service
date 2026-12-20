@@ -2159,6 +2159,8 @@ Agreed (2026-12-18, decision 0015). `GET /v1/screener/bonds/{isin}/volumes` answ
 
 **Window and bonds.** The window runs from the day after the period's exclusive start (section 20.6) to the copy's anchor date. The bonds are the row alone, or every row of the copy with the same issuer name, matured bonds included (as `trading` in section 20.12).
 
+**Chosen days and range (decision 0018).** `from` and `to` (`yyyy-MM-dd`) choose the days instead of `period`; `from` after `to`, or either with `period`, is a `400`. `VolumeWindow` moves them into the twelve months held, ending at the anchor date; without `to` the last day is the anchor date, and without `from` the first is three months before the last. `minUnits` and `maxUnits` (0 to 999,999,999,999, no leading zero; `minUnits` not above `maxUnits`) give the reader's range: each bar's `inRange` is whether its units are above 0 and within it, and `range` carries `min`, `max` and `barsInRange`; both are `null` without it. The response's `lastDay` closes the window and `period` is `null` for chosen days.
+
 **Sources.** Two statements, in one read-only `REPEATABLE READ` transaction with a 5-second statement timeout (`JdbcVolumeSource`), read the window's BSE summaries: the market days, every distinct `trade_date` with `exchange_name = 'BSE'`, found one at a time on the `(trade_date, exchange_name, isin)` index; and the chosen bonds' `traded_volume` summed per day. A summary without a volume adds nothing.
 
 **Bars.** `VolumeSeries` works the series out, so the site only draws it:

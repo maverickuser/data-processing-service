@@ -162,11 +162,12 @@ public class ScreenerController {
       return cacheable(
           ScreenerVolumesResponse.of(
               getVolumes
-                  .find(parsed.isin(), parsed.scope(), parsed.period(), parsed.bucket())
+                  .find(parsed.isin(), parsed.scope(), parsed.window(), parsed.bucket())
                   .orElseThrow(
                       () ->
                           new ApiProblemException(
-                              ProblemType.NOT_FOUND, "No screener bond has this ISIN."))));
+                              ProblemType.NOT_FOUND, "No screener bond has this ISIN.")),
+              parsed.range()));
     } catch (IssuerNotOnRecordException e) {
       throw new ApiProblemException(
           ProblemType.NOT_FOUND, "The bond has no issuer name on record.");
