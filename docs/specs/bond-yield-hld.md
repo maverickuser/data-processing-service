@@ -1,6 +1,6 @@
 # Bond yield (YTM) — high-level design
 
-Status: approved at G2 (2026-12-21) · Requirement: [requirement.md](../plans/active/bond-yield/requirement.md) (G1 approved 2026-12-20) · Plan: [bond-yield.md](../plans/active/bond-yield.md) · Decisions: [0020](../decisions/0020-store-bond-yields-at-publication.md) and [0021](../decisions/0021-bond-yield-method.md) here, [bond-screener-web 0017](https://github.com/maverickuser/bond-screener-web/blob/main/docs/decisions/0017-render-bond-yield.md)
+Status: approved at G2 (2026-12-21) · Requirement: [requirement.md](../plans/completed/bond-yield/requirement.md) (G1 approved 2026-12-20) · Plan: [bond-yield.md](../plans/completed/bond-yield.md) · Decisions: [0020](../decisions/0020-store-bond-yields-at-publication.md) and [0021](../decisions/0021-bond-yield-method.md) here, [bond-screener-web 0017](https://github.com/maverickuser/bond-screener-web/blob/main/docs/decisions/0017-render-bond-yield.md)
 
 This document is authoritative for the cross-repository design of the feature. Each repository's LLD is authoritative for its internals: this repository's [LLD section 24](structured-file-processing-lld.md#24-bond-yield) (computation, storage, recompute) and the sections decision 0020 changes: 8.1 and 13.7 (publication), 20 (route table), 20.6, 20.7 and 20.9 to 20.12 (reads), 22.1 (schema), 23.1, 23.5 and 23.8 (functions, roles, metrics), and the [bond-screener-web LLD](https://github.com/maverickuser/bond-screener-web/blob/main/docs/specs/bond-screener-web-lld.md) sections 3.1, 4.2 and 5.
 
@@ -231,7 +231,7 @@ Golden values (LLD 24.11; owner, 2026-12-20: Excel is not required, established 
 
 ## 8. Rollout and merge order
 
-**Merge mode** (owner, 2026-12-21): every merge to `main` deploys, in both repositories (`deploy.yml`: build, migrate, promote, smoke in DPS; build, apply, upload, S-WEB-01 in web). Pull requests merge one at a time; the next merges only after the previous one's Deploy and Smoke runs have passed. The task graph and its waves are in the [plan](../plans/active/bond-yield.md); the order below is the design's constraint on it.
+**Merge mode** (owner, 2026-12-21): every merge to `main` deploys, in both repositories (`deploy.yml`: build, migrate, promote, smoke in DPS; build, apply, upload, S-WEB-01 in web). Pull requests merge one at a time; the next merges only after the previous one's Deploy and Smoke runs have passed. The task graph and its waves are in the [plan](../plans/completed/bond-yield.md); the order below is the design's constraint on it.
 
 1. **D-0** design (this document, LLD, decisions, test IDs, plans). Deploys nothing new.
 2. **D-1a, D-1b, D-1c, D-1d** `bondyield.domain` (numerics and solver; cash flows and accrual; street yield; `YieldFigure` in `screener.domain`, the record and the calculator) with the golden fixtures. Unused by any path; deploy unchanged behaviour.

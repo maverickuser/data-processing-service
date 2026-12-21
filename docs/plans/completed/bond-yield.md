@@ -1,13 +1,13 @@
 # Bond yield (YTM)
 
-Status: approved at G2 and G3 2026-12-21.
+Status: completed 2026-12-22. D-0 to D-4b are merged in this repository, and each merge deployed to production; the owner's first production recompute ran on 2026-12-22; this plan's D-5 (the close) moves it into `completed/`. The webapp's W-0 to W-2a are merged, and its W-2b (bond-screener-web #55) closes the web plan in that repository.
 
 Goal: data-processing-service stores a yield to maturity (XIRR headline, ISMA street yield, VWAP yield, or a reason) for every BSE daily summary when it is published, recomputes it when NSDL's inputs change, and sends it on the screener's list (sortable) and bond details; bond-screener-web renders it. Decision records: [0020](../../decisions/0020-store-bond-yields-at-publication.md) and [0021](../../decisions/0021-bond-yield-method.md).
 
 - Requirement (authoritative for scope): [requirement.md](bond-yield/requirement.md)
 - High-level design (authoritative across repositories): [bond-yield-hld.md](../../specs/bond-yield-hld.md), on GitHub at <https://github.com/maverickuser/data-processing-service/blob/main/docs/specs/bond-yield-hld.md>
 - This service's design: [LLD section 24](../../specs/structured-file-processing-lld.md#24-bond-yield) and sections 8.1, 13.7, the section 20 route table, 20.6, 20.7, 20.9 to 20.12, 22.1, 23.1, 23.5, 23.8; test cases U-YLD-01 to U-YLD-15, I-YLD-01 to I-YLD-08, I-ADM-07d, U-SCR-29 to U-SCR-31 and I-SCR-19 in [testing-strategy.md](../../engineering/testing-strategy.md)
-- Webapp plan: <https://github.com/maverickuser/bond-screener-web/blob/main/docs/plans/active/bond-yield.md>
+- Webapp plan: <https://github.com/maverickuser/bond-screener-web/blob/main/docs/plans/completed/bond-yield.md>
 
 ## Gates
 
@@ -28,14 +28,30 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 5. **D-RUN (owner)**: Actions → "Recompute yields" → Run workflow on `main`, after D-3's deploy. Not an agent step.
 6. **D-4 Read side** (second stack, after D-2a): D-4a internal plumbing (statement 1 LEFT JOIN, details fourth statement, records, comparator and position; nothing exposed); D-4b parser, both mappings and the whole read OpenAPI 1.8.0 with the guards replaced. U-SCR-29 to U-SCR-31, I-SCR-19; U-SCR-07, I-SCR-15a, I-SCR-16, I-READ-06 extended. May merge before D-RUN.
 7. **D-GATE (manual)**: D-4 deployed and smoke green, D-RUN finished (`done: true`), a live `GET https://bonds.kagent.app/v1/screener/bonds/{isin}` answers with `yieldToMaturity`, and the owner has seen `YieldComputationDuration` from any real run (recompute, NSDL trigger, or a bhavcopy if one arrives) within budget and no `yield-calculation-errors` alarm since D-2. Then the webapp's W-1 may merge.
-8. **D-5 Close**: after the webapp's last PR, this plan moves to `docs/plans/completed/`.
+8. **D-5 Close**: this plan moves to `docs/plans/completed/` (this PR, with the status file and tech debt). The web plan closes in bond-screener-web with W-2b.
 
 ## PRs
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| D-0 | `docs/bond-yield` | [data-processing-service #132](https://github.com/maverickuser/data-processing-service/pull/132) | pr_open |
-| W-0 | `docs/bond-yield` (bond-screener-web) | [bond-screener-web #52](https://github.com/maverickuser/bond-screener-web/pull/52) | pr_open |
+| D-0 | `docs/bond-yield` | [data-processing-service #132](https://github.com/maverickuser/data-processing-service/pull/132) | merged (05e99a4) |
+| D-1a | `feat/bond-yield-numerics` | [data-processing-service #133](https://github.com/maverickuser/data-processing-service/pull/133) | merged (b2330f7) |
+| D-1b | `feat/bond-yield-cashflows` | [data-processing-service #134](https://github.com/maverickuser/data-processing-service/pull/134) | merged (aa136f6) |
+| D-1c | `feat/bond-yield-street` | [data-processing-service #135](https://github.com/maverickuser/data-processing-service/pull/135) | merged (b96b0df) |
+| D-1d | `feat/bond-yield-calculator` | [data-processing-service #136](https://github.com/maverickuser/data-processing-service/pull/136) | merged (6e5d447) |
+| D-2a | `feat/bond-yield-storage` | [data-processing-service #137](https://github.com/maverickuser/data-processing-service/pull/137) | merged (9ff329a) |
+| D-2b | `feat/bond-yield-application` | [data-processing-service #138](https://github.com/maverickuser/data-processing-service/pull/138) | merged (8da6b20) |
+| D-2c | `feat/bond-yield-write-path` | [data-processing-service #139](https://github.com/maverickuser/data-processing-service/pull/139) | merged (29f9f60) |
+| D-3a | `feat/bond-yield-recompute` | [data-processing-service #140](https://github.com/maverickuser/data-processing-service/pull/140) | merged (777ffa7) |
+| D-4a | `feat/bond-yield-read-plumbing` | [data-processing-service #141](https://github.com/maverickuser/data-processing-service/pull/141) | merged (eceea6b) |
+| D-3b | `feat/bond-yield-recompute-function` | [data-processing-service #142](https://github.com/maverickuser/data-processing-service/pull/142) | merged (dcf2a24) |
+| D-4b | `feat/bond-yield-read-api` | [data-processing-service #143](https://github.com/maverickuser/data-processing-service/pull/143) | merged (cf7f892) |
+| R-RUN | — | no PR | done 2026-12-22: the owner's first production recompute, one batch (outcomes in tech debt) |
+| W-0 | `docs/bond-yield (bond-screener-web)` | [bond-screener-web #52](https://github.com/maverickuser/bond-screener-web/pull/52) | merged (ed52c6f) |
+| W-1 | `feat/bond-yield-resync` | [bond-screener-web #53](https://github.com/maverickuser/bond-screener-web/pull/53) | merged (b1c5148) |
+| W-2a | `feat/bond-yield-render` | [bond-screener-web #54](https://github.com/maverickuser/bond-screener-web/pull/54) | merged (f5eb9be) |
+| W-2b | `feat/bond-yield-web-list` | [bond-screener-web #55](https://github.com/maverickuser/bond-screener-web/pull/55) | in review; it closes the web plan |
+| D-5 | `docs/bond-yield-close` | this PR | in review |
 
 ## Task DAG
 
@@ -189,8 +205,12 @@ Numbered steps for S-DPS and S-READ:
 
 - 2026-12-21: G2 approved; task DAG written (G3 approved 2026-12-21).
 - 2026-12-20: G1 approved; design written in `docs/bond-yield` (D-0), not yet committed.
+- 2026-12-21: D-0 to D-4b merged one at a time, in the order of the merge procedure above (PRs table); every merge to `main` deploys. Two branch names differ from the DAG's: D-1b was `feat/bond-yield-cashflows` and D-2b `feat/bond-yield-application`; the tasks.json here records the real names.
+- 2026-12-21: the I-YLD-07 yield load budgets were raised from 2 s and 1 s to 3 s and 1.5 s after GitHub runner measurements of 1.97 to 2.0 s and 1.04 s for the warm passes (the design estimate of 1 s and 0.5 s is exceeded); recorded in tech debt.
+- 2026-12-22: R-RUN, the first production recompute: 1,854 bonds, 20,221 summaries, one batch. Outcomes: AVAILABLE 15,582; NO_CASH_FLOWS 2,414; INCONSISTENT_SCHEDULE 1,407; OUT_OF_RANGE 645; MISSING_FUTURE_AMOUNTS 160; MATURED 12; CALCULATION_ERROR 1. Follow-ups are in tech debt.
+- 2026-12-22: the webapp's W-0, W-1 and W-2a are merged; W-2b (bond-screener-web #55) is in review. D-5 (this PR) moves the plan to `completed/` and records the status and tech debt. R-ALERT (the production `alert_email`) stays open as a tech debt row.
 
 
-## Date to watch
+## Date to watch (resolved)
 
-bond-page-data's stored source files expire about 18-19 Jan 2027. If D-2a (V15) has not merged and deployed by **2027-01-08**, the owner chooses that day between waiting and swapping migration numbers (bond-page-data takes V15; D-2a renumbers to V16). The orchestrator raises it on that date.
+bond-page-data's stored source files expire about 18-19 Jan 2027, so D-2a (V15) had to deploy by 2027-01-08. It merged and deployed on 2026-12-21 (#137), so the date no longer applies; bond-page-data's V16 follows V15.

@@ -1126,7 +1126,7 @@ The first two screener endpoints were added by decision 0011 (2026-11-28) for th
 
 Decision 0016 (2026-12-18, read OpenAPI 1.5.0) adds values derived at read time to the four screener responses: the data's age on the list and facets, and on one bond's details and volume series the values of [screener-derived-values-hld.md](screener-derived-values-hld.md). Task D-2 of the [completed plan](../plans/completed/screener-derived-values.md) built them and read OpenAPI 1.5.0 (#127, 155ea8a, deployed 2026-12-19), and [implementation-status.md](../plans/implementation-status.md) records what is built and deployed.
 
-Decision 0020 (approved at G2 2026-12-21, read OpenAPI 1.8.0) adds the stored yield of section 24 to the list rows (`ytm`, and `sort=ytm`) and to one bond's details (`yieldToMaturity`); the [bond-yield HLD](bond-yield-hld.md) is the cross-repository design. 1.8.0 is written whole by the PR that serves it, task D-4b of the [plan](../plans/active/bond-yield.md), after task D-4a had added the read plumbing without changing a response; the routes answer 1.8.0 from that merge.
+Decision 0020 (approved at G2 2026-12-21, read OpenAPI 1.8.0) adds the stored yield of section 24 to the list rows (`ytm`, and `sort=ytm`) and to one bond's details (`yieldToMaturity`); the [bond-yield HLD](bond-yield-hld.md) is the cross-repository design. 1.8.0 is written whole by the PR that serves it, task D-4b of the [plan](../plans/completed/bond-yield.md), after task D-4a had added the read plumbing without changing a response; the routes answer 1.8.0 from that merge.
 
 Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
 
@@ -2694,7 +2694,7 @@ Alarms on these metrics are part of the deployment (plan stack I): `JobOutcome` 
 
 ## 24. Bond yield
 
-Agreed design (approved at G2 on 2026-12-21; decisions 0020 and 0021; [bond-yield-hld.md](bond-yield-hld.md)). For every BSE daily market summary the service stores one yield record, computed when the summary is published and recomputed when the bond's NSDL inputs change. The screener reads the records as stored (sections 20.7, 20.9, 20.12); nothing is computed at read time except the display percent.
+Built and deployed (D-0 to D-4b merged on 2026-12-21, the first production recompute ran on 2026-12-22; [plan, completed](../plans/completed/bond-yield.md)). Agreed design (approved at G2 on 2026-12-21; decisions 0020 and 0021; [bond-yield-hld.md](bond-yield-hld.md)). For every BSE daily market summary the service stores one yield record, computed when the summary is published and recomputed when the bond's NSDL inputs change. The screener reads the records as stored (sections 20.7, 20.9, 20.12); nothing is computed at read time except the display percent.
 
 ### 24.1 Components
 
