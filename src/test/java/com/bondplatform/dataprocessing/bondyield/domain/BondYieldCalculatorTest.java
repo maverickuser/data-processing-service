@@ -1,0 +1,329 @@
+package com.bondplatform.dataprocessing.bondyield.domain;
+
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.date;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.full;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.inputs;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.interest;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.LocalDate;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Test cases U-YLD-02 (the reasons through the calculator, AC-6), U-YLD-07 (out of range and not
+ * converged are never 0, an {@code ArithmeticException} spoils one figure only) and the VWAP rules
+ * of LLD section 24.5. The cash-flow rules themselves are in {@code YieldCashFlowsTest}.
+ */
+class BondYieldCalculatorTest {
+  private static final BigDecimal MICRO = new BigDecimal("1E-12");
+
+  private final BondYieldCalculator calculator =
+      new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+
+  /** A half-yearly 10% bond: allotted 15 Jul 2026, three coupons of 5, redeemed 15 Jan 2028. */
+  private static YieldInputs bond() {
+    return inputs(
+        "2026-07-15",
+        "2028-01-15",
+        interest("2027-01-15", "5.00"),
+        interest("2027-07-15", "5.00"),
+        interest("2028-01-15", "5.00"),
+        full("2028-01-15", "100.00"));
+  }
+
+  private static YieldPrices prices(
+      @Nullable String close, @Nullable String volume, @Nullable String turnover) {
+    return new YieldPrices(
+        Isin.of("INE000000001"),
+        date("2026-10-01"),
+        "BSE",
+        close == null ? null : new BigDecimal(close),
+        new BigDecimal("100.00"),
+        volume == null ? null : new BigInteger(volume),
+        turnover == null ? null : new BigDecimal(turnover));
+  }
+
+  private BondYieldRecord calculate(@Nullable String close, YieldInputs inputs) {
+    return calculator.calculate(prices(close, "1000", "100000.00"), inputs);
+  }
+
+  private static void assertEveryFigure(BondYieldRecord stored, YieldReason reason) {
+    for (YieldFigure figure :
+        new YieldFigure[] {stored.xirr(), stored.streetYield(), stored.vwapYield()}) {
+      assertThat(figure).isEqualTo(YieldFigure.absent(reason));
+    }
+  }
+
+  @Test
+  void computesEveryFigureAndStoresThePricesUsed() {
+    BondYieldRecord stored = calculate("100.00", bond());
+
+    assertThat(stored.calculationVersion()).isEqualTo(BondYieldCalculator.VERSION);
+    assertThat(stored.settlementDate()).isEqualTo(date("2026-10-02"));
+    assertThat(stored.cleanPrice()).isEqualByComparingTo("100.00");
+    // 5.00 x 79 of the 184 days from 15 Jul 2026 to 15 Jan 2027
+    assertThat(stored.accruedInterest()).isEqualByComparingTo("2.15");
+    assertThat(stored.dirtyPrice()).isEqualByComparingTo("102.15");
+    assertThat(stored.vwapPrice()).isEqualByComparingTo("100.00");
+    assertThat(stored.streetYieldCompounding()).isEqualTo(StreetCompounding.HALF_YEARLY);
+    assertThat(stored.xirr().reason()).isNull();
+    assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.09"), new BigDecimal("0.11"));
+    assertThat(stored.streetYield().value())
+        .isBetween(new BigDecimal("0.09"), new BigDecimal("0.11"));
+    // the VWAP price equals the close price, so the two XIRRs are the same
+    assertThat(stored.vwapYield()).isEqualTo(stored.xirr());
+  }
+
+  @Test
+  void theSameInputsGiveIdenticalRecords() {
+    assertThat(calculate("100.00", bond())).isEqualTo(calculate("100.00", bond()));
+  }
+
+  @Test
+  void theVwapYieldUsesTurnoverOverVolumeRoundedHalfEvenToPaise() {
+    BondYieldRecord cheap = calculator.calculate(prices("100.00", "1000", "98035.00"), bond());
+    BondYieldRecord rounded = calculator.calculate(prices("100.00", "1000", "100025.00"), bond());
+
+    assertThat(cheap.vwapPrice()).isEqualByComparingTo("98.04");
+    assertThat(rounded.vwapPrice()).isEqualByComparingTo("100.02");
+    assertThat(cheap.vwapYield().value()).isGreaterThan(cheap.xirr().value());
+  }
+
+  @Test
+  void noUsableVolumeOrTurnoverIsNoPriceForTheVwapYieldOnly() {
+    for (YieldPrices summary :
+        new YieldPrices[] {
+          prices("100.00", null, "100000.00"),
+          prices("100.00", "0", "100000.00"),
+          prices("100.00", "-5", "100000.00"),
+          prices("100.00", "1000", null),
+          prices("100.00", "1000", "-1.00"),
+          prices("100.00", "1000", "0.00")
+        }) {
+      BondYieldRecord stored = calculator.calculate(summary, bond());
+
+      assertThat(stored.vwapYield())
+          .as("%s", summary)
+          .isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
+      assertThat(stored.xirr().value()).isNotNull();
+    }
+  }
+
+  @Test
+  void noClosePriceIsNoPriceForTheXirrAndStreetYieldButTheVwapYieldComputes() {
+    for (@Nullable String close : new @Nullable String[] {null, "0.00", "-1.00"}) {
+      BondYieldRecord stored = calculate(close, bond());
+
+      assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
+      assertThat(stored.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
+      assertThat(stored.cleanPrice()).isNull();
+      assertThat(stored.dirtyPrice()).isNull();
+      assertThat(stored.accruedInterest()).isEqualByComparingTo("2.15");
+      assertThat(stored.streetYieldCompounding()).isNull();
+      assertThat(stored.vwapYield().value()).isNotNull();
+    }
+  }
+
+  @Test
+  void bondWithoutAnyPriceHasNoPriceNotNoCashFlows() {
+    BondYieldRecord stored = calculator.calculate(prices(null, null, null), inputs(null, null));
+
+    assertEveryFigure(stored, YieldReason.NO_PRICE);
+    assertThat(stored.accruedInterest()).isNull();
+  }
+
+  @Test
+  void everyCashFlowReasonIsTheReasonOfEveryFigureAndNeverValue() {
+    BondYieldRecord none = calculate("100.00", inputs("2026-07-15", "2028-01-15"));
+    assertEveryFigure(none, YieldReason.NO_CASH_FLOWS);
+    BondYieldRecord matured =
+        calculate(
+            "100.00",
+            inputs(
+                "2026-07-15",
+                "2026-10-02",
+                interest("2026-10-02", "5.00"),
+                full("2026-10-02", "100.00")));
+    assertEveryFigure(matured, YieldReason.MATURED);
+    BondYieldRecord missing =
+        calculate(
+            "100.00",
+            inputs(
+                "2026-07-15",
+                "2028-01-15",
+                interest("2027-01-15", null),
+                full("2028-01-15", "100.00")));
+    assertEveryFigure(missing, YieldReason.MISSING_FUTURE_AMOUNTS);
+    BondYieldRecord inconsistent =
+        calculate(
+            "100.00",
+            inputs(
+                "2026-07-15",
+                "2028-01-15",
+                interest("2027-01-15", "5.00"),
+                interest("2028-01-15", "5.00")));
+    assertEveryFigure(inconsistent, YieldReason.INCONSISTENT_SCHEDULE);
+
+    for (BondYieldRecord stored : new BondYieldRecord[] {none, matured, missing, inconsistent}) {
+      assertThat(stored.accruedInterest()).isNull();
+      assertThat(stored.dirtyPrice()).isNull();
+      assertThat(stored.streetYieldCompounding()).isNull();
+    }
+  }
+
+  @Test
+  void theFaceValueOfAnAmortisedBondIsTheBuyersOutstandingPrincipal() {
+    // BSE's face value stepped down to 40 after a partial redemption; 40 is still to be repaid
+    YieldInputs amortised =
+        inputs(
+            "2026-07-15",
+            "2028-01-15",
+            interest("2027-01-15", "2.00"),
+            interest("2027-07-15", "2.00"),
+            interest("2028-01-15", "2.00"),
+            full("2028-01-15", "40.00"));
+    YieldPrices reduced =
+        new YieldPrices(
+            Isin.of("INE000000001"),
+            date("2026-10-01"),
+            "BSE",
+            new BigDecimal("40.00"),
+            new BigDecimal("40.00"),
+            null,
+            null);
+
+    BondYieldRecord stored = calculator.calculate(reduced, amortised);
+
+    assertThat(stored.xirr().reason()).isNull();
+    assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.08"), new BigDecimal("0.12"));
+  }
+
+  @Test
+  void irregularInterestDatesGiveNoStreetYieldAndNoCompoundingButTheXirrComputes() {
+    YieldInputs irregular =
+        inputs(
+            "2026-06-01",
+            "2027-09-05",
+            interest("2026-12-01", "2.00"),
+            interest("2027-01-20", "2.00"),
+            interest("2027-09-05", "2.00"),
+            full("2027-09-05", "100.00"));
+
+    BondYieldRecord stored = calculate("99.00", irregular);
+
+    assertThat(stored.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.IRREGULAR_SCHEDULE));
+    assertThat(stored.streetYieldCompounding()).isNull();
+    assertThat(stored.xirr().value()).isNotNull();
+    assertThat(stored.vwapYield().value()).isNotNull();
+  }
+
+  @Test
+  void zeroCouponBondsAccrueNothingAndCompoundYearly() {
+    YieldInputs zero = inputs("2026-07-15", "2029-08-20", full("2029-08-20", "100.00"));
+
+    BondYieldRecord stored = calculate("72.40", zero);
+
+    assertThat(stored.accruedInterest()).isEqualByComparingTo("0");
+    assertThat(stored.dirtyPrice()).isEqualByComparingTo("72.40");
+    assertThat(stored.streetYieldCompounding()).isEqualTo(StreetCompounding.YEARLY);
+    assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.10"), new BigDecimal("0.12"));
+  }
+
+  @Test
+  void yieldAboveFiftyPercentIsStoredWithItsValueAndOutOfRange() {
+    BondYieldRecord stored = calculate("60.00", bond());
+
+    assertThat(stored.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+    assertThat(stored.xirr().value()).isGreaterThan(new BigDecimal("0.5"));
+    assertThat(stored.streetYield().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+    assertThat(stored.streetYield().value()).isGreaterThan(new BigDecimal("0.5"));
+  }
+
+  @Test
+  void rootBeyondTheBracketIsOutOfRangeWithoutValueNeverNotConverged() {
+    BondYieldRecord above = calculator.calculate(prices("0.50", null, null), bond());
+    BondYieldRecord below = calculator.calculate(prices("1000000000.00", null, null), bond());
+
+    for (BondYieldRecord stored : new BondYieldRecord[] {above, below}) {
+      assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.OUT_OF_RANGE));
+      assertThat(stored.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.OUT_OF_RANGE));
+    }
+  }
+
+  @Test
+  void dirtyPriceOfZeroOrLessIsNotConvergedNotZero() {
+    // An ex-interest trade: the 5 Oct coupon is the seller's, so the accrued interest is negative
+    YieldInputs exInterest =
+        inputs(
+            "2026-04-05",
+            "2027-04-05",
+            YieldFixtures.flow(
+                "Interest", "2026-10-05", "2026-10-01", "50.00", YieldFixtures.RECORDED),
+            interest("2027-04-05", "50.00"),
+            full("2027-04-05", "100.00"));
+
+    BondYieldRecord stored = calculator.calculate(prices("0.50", null, null), exInterest);
+
+    assertThat(stored.accruedInterest()).isNegative();
+    assertThat(stored.dirtyPrice()).isNegative();
+    assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NOT_CONVERGED));
+    assertThat(stored.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.NOT_CONVERGED));
+  }
+
+  /** Throws from its first logarithm only, which is the first evaluation of the XIRR figure. */
+  private static final class FailingOnceMath extends DecimalMath {
+    private final AtomicInteger calls = new AtomicInteger();
+
+    @Override
+    public BigDecimal ln(BigDecimal x) {
+      if (calls.getAndIncrement() == 0) {
+        throw new ArithmeticException("injected");
+      }
+      return super.ln(x);
+    }
+  }
+
+  @Test
+  void anArithmeticExceptionInOneFigureLeavesTheOthersComputed() {
+    BondYieldCalculator failing = new BondYieldCalculator(new FailingOnceMath(), new YieldSolver());
+    BondYieldRecord healthy = calculate("100.00", bond());
+
+    BondYieldRecord stored = failing.calculate(prices("100.00", "1000", "100000.00"), bond());
+
+    assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NOT_CONVERGED));
+    assertThat(stored.streetYield()).isEqualTo(healthy.streetYield());
+    assertThat(stored.vwapYield()).isEqualTo(healthy.vwapYield());
+  }
+
+  @Test
+  void shownYieldIsWithinTheRangeAndAtScaleTwelve() {
+    BigDecimal xirr = Objects.requireNonNull(calculate("100.00", bond()).xirr().value());
+
+    assertThat(YieldRange.isShown(xirr)).isTrue();
+    assertThat(xirr.scale()).isEqualTo(12);
+    assertThat(xirr.abs()).isGreaterThan(MICRO);
+  }
+
+  @Test
+  void tradeOnFridaySettlesOnTheMonday() {
+    YieldPrices friday =
+        new YieldPrices(
+            Isin.of("INE000000001"),
+            LocalDate.parse("2026-10-02"),
+            "BSE",
+            new BigDecimal("100.00"),
+            new BigDecimal("100.00"),
+            null,
+            null);
+
+    assertThat(calculator.calculate(friday, bond()).settlementDate()).isEqualTo(date("2026-10-05"));
+  }
+}
