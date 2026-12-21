@@ -18,19 +18,21 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.JsonNode;
 
 /**
- * I-READ-06 for the screener operations of the read OpenAPI 1.5.0 (decisions 0011, 0014, 0015 and
- * 0016): every response the four routes serve, {@code 200} in each mode, {@code 400}, {@code 403},
- * {@code 404}, {@code 500} and {@code 503}, holds to the document's schema for its status and
+ * I-READ-06 for the screener operations of the read OpenAPI 1.8.0 (decisions 0011, 0014, 0015, 0016
+ * and 0020): every response the four routes serve, {@code 200} in each mode, {@code 400}, {@code
+ * 403}, {@code 404}, {@code 500} and {@code 503}, holds to the document's schema for its status and
  * content type and carries the headers it documents with their documented values. The bond details
- * are checked with the outstanding face value and purchase sums both set and {@code null}. A
- * facets, bond or volumes {@code 500} cannot be caused from outside; {@code HttpErrorResponsesIT}
- * and U-SCR-07 check the shared problem shape and its {@code no-store}.
+ * are checked with the outstanding face value and purchase sums both set and {@code null}, and with
+ * a yield that is shown, out of range, and not yet computed (decision 0020). A facets, bond or
+ * volumes {@code 500} cannot be caused from outside; {@code HttpErrorResponsesIT} and U-SCR-07
+ * check the shared problem shape and its {@code no-store}.
  */
 class ScreenerContractIT extends ScreenerHttpTest {
 
@@ -64,6 +66,12 @@ class ScreenerContractIT extends ScreenerHttpTest {
       check(path, 403, sendAsIs(get(path).header(ScreenerOriginFilter.HEADER, "wrong")));
     }
     check(BONDS, 400, send(get(BONDS).queryParam("pageToken", "changed")));
+    // Decision 0020: the yield sort, a unknown sort still refused, and the yield on a row
+    JsonNode byYield = JSON.readTree(check(BONDS, 200, send(get(URI.create(BONDS + "?sort=ytm")))));
+    assertThat(byYield.at("/items/0/ytm/reason").isNull()).isTrue();
+    assertThat(byYield.at("/items/1/ytm/reason").asString()).isEqualTo("OUT_OF_RANGE");
+    check(BONDS, 200, send(get(URI.create(BONDS + "?sort=ytm&order=asc&groupBy=issuer"))));
+    check(BONDS, 400, send(get(URI.create(BONDS + "?sort=yield"))));
     // Decision 0014: one bond's details, with and without payments, and its problems
     check(BOND, 200, send(get(URI.create(bond(isin('C', 1)) + "?quantity=25"))));
     check(BOND, 200, send(get(URI.create(bond(isin('C', 3))))));
@@ -72,7 +80,13 @@ class ScreenerContractIT extends ScreenerHttpTest {
         JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 1)) + "?quantity=2")))));
     assertThat(valued.at("/outstandingFaceValue/basis").asString()).isEqualTo("LAST_TRADE");
     assertThat(valued.at("/cashFlows/youGetBack/comparedWithYouPay").isString()).isTrue();
+    assertThat(valued.at("/yieldToMaturity/status").asString()).isEqualTo("AVAILABLE");
+    JsonNode outOfRange =
+        JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 2)))))));
+    assertThat(outOfRange.at("/yieldToMaturity/xirr/value").isNull()).isTrue();
+    assertThat(outOfRange.at("/yieldToMaturity/xirr/reason").asString()).isEqualTo("OUT_OF_RANGE");
     JsonNode unvalued = JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 5)))))));
+    assertThat(unvalued.at("/yieldToMaturity/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
     assertThat(unvalued.get("outstandingFaceValue").isNull()).isTrue();
     assertThat(unvalued.at("/cashFlows/youPay").isNull()).isTrue();
     assertThat(unvalued.at("/cashFlows/youGetBack").isNull()).isTrue();
@@ -132,6 +146,8 @@ class ScreenerContractIT extends ScreenerHttpTest {
     security(isin('C', 2), "TWO BOND ISSUER", "9.10", asOf().plusYears(5), "PSU", null, null);
     rating(isin('C', 2), "CARE", "CARE D");
     summary(isin('C', 2), asOf().minusDays(3), "BSE", 4L);
+    storedYield(isin('C', 1), asOf().minusDays(1), "0.081234567890", null, "HALF_YEARLY");
+    storedYield(isin('C', 2), asOf().minusDays(3), "0.700000000000", "OUT_OF_RANGE", null);
     security(isin('C', 3), null, null);
     traded(isin('C', 3));
     security(isin('C', 4), "MATURED ISSUER", "7", asOf().minusYears(1), null, null, null);
@@ -199,6 +215,32 @@ class ScreenerContractIT extends ScreenerHttpTest {
         .isEmpty();
     covered.add(path + " " + status);
     return body;
+  }
+
+  /** Stores a yield record of the bond's BSE summary; its street yield is {@code NO_PRICE}. */
+  private void storedYield(
+      String isin,
+      LocalDate tradeDate,
+      String xirr,
+      @Nullable String reason,
+      @Nullable String compounding) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_yields
+              (isin, trade_date, exchange_name, calculation_version, settlement_date,
+               clean_price, accrued_interest, dirty_price, vwap_price, street_yield_compounding,
+               xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield,
+               vwap_yield_reason, computed_at)
+            VALUES (:isin, :tradeDate, 'BSE', 1, :tradeDate, 101.2500, -1.50, 99.7500, 100.00,
+                    :compounding, CAST(:xirr AS NUMERIC), :reason, NULL, 'NO_PRICE',
+                    0.080000000000, NULL, TIMESTAMPTZ '2026-06-15 12:00:00+00')
+            """)
+        .param("isin", isin)
+        .param("tradeDate", tradeDate)
+        .param("compounding", compounding)
+        .param("xirr", xirr)
+        .param("reason", reason)
+        .update();
   }
 
   private void scheduled(String isin, String eventType, LocalDate dueDate, String amount) {

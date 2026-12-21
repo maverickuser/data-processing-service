@@ -21,6 +21,7 @@ import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -139,11 +140,174 @@ class ScreenerBondDetailResponseTest {
     assertThat(traded.at("/outstandingFaceValue/changedOn").isNull()).isTrue();
   }
 
+  /** Test case U-SCR-31, task D-4b: an available record writes every property as stored. */
+  @Test
+  void writesAnAvailableYieldRecordWithPercentsAndStoredScales() {
+    JsonNode yield =
+        yieldOf(
+            record(
+                YieldFigure.shown(new BigDecimal("0.076917402113")),
+                YieldFigure.shown(new BigDecimal("0.078000000000")),
+                YieldCompounding.YEARLY));
+
+    assertThat(yield.propertyNames())
+        .containsExactly(
+            "status",
+            "reason",
+            "priceDate",
+            "priceAgeDays",
+            "settlementDate",
+            "cleanPrice",
+            "accruedInterest",
+            "dirtyPrice",
+            "vwapPrice",
+            "streetYieldCompounding",
+            "xirr",
+            "streetYield",
+            "vwapYield",
+            "calculationVersion",
+            "computedAt");
+    assertThat(yield.get("status").asString()).isEqualTo("AVAILABLE");
+    assertThat(yield.get("reason").isNull()).isTrue();
+    assertThat(yield.get("priceDate").asString()).isEqualTo(AS_OF.minusDays(1).toString());
+    assertThat(yield.get("priceAgeDays").asInt()).isEqualTo(1);
+    assertThat(yield.get("settlementDate").asString()).isEqualTo("2026-11-30");
+    assertThat(yield.get("cleanPrice").toString()).isEqualTo("1000.00");
+    assertThat(yield.get("accruedInterest").toString()).isEqualTo("-12.50");
+    assertThat(yield.get("dirtyPrice").toString()).isEqualTo("987.50");
+    assertThat(yield.get("vwapPrice").toString()).isEqualTo("998.00");
+    assertThat(yield.get("streetYieldCompounding").asString()).isEqualTo("YEARLY");
+    assertThat(yield.at("/xirr").propertyNames()).containsExactly("value", "percent", "reason");
+    assertThat(yield.at("/xirr/value").toString()).isEqualTo("0.076917402113");
+    assertThat(yield.at("/xirr/percent").toString()).isEqualTo("7.69");
+    assertThat(yield.at("/streetYield/percent").toString()).isEqualTo("7.80");
+    assertThat(yield.at("/vwapYield/percent").toString()).isEqualTo("8.10");
+    assertThat(yield.get("calculationVersion").asInt()).isEqualTo(3);
+    assertThat(yield.get("computedAt").asString()).isEqualTo("2026-11-28T10:00:00Z");
+  }
+
+  /** Test case U-SCR-31, task D-4b: an unavailable headline is UNAVAILABLE with its reason. */
+  @Test
+  void writesAnUnavailableHeadlineWithItsReasonAndNoValue() {
+    JsonNode yield =
+        yieldOf(
+            record(
+                YieldFigure.absent(YieldReason.NOT_CONVERGED),
+                YieldFigure.absent(YieldReason.IRREGULAR_SCHEDULE),
+                null));
+
+    assertThat(yield.get("status").asString()).isEqualTo("UNAVAILABLE");
+    assertThat(yield.get("reason").asString()).isEqualTo("NOT_CONVERGED");
+    assertThat(yield.at("/xirr/value").isNull()).isTrue();
+    assertThat(yield.at("/xirr/percent").isNull()).isTrue();
+    assertThat(yield.at("/streetYield/reason").asString()).isEqualTo("IRREGULAR_SCHEDULE");
+    assertThat(yield.get("streetYieldCompounding").isNull()).isTrue();
+    assertThat(yield.at("/vwapYield/percent").toString()).isEqualTo("8.10");
+  }
+
+  /** Test case U-SCR-31, task D-4b: an out-of-range value is never sent. */
+  @Test
+  void neverSendsAnOutOfRangeValue() {
+    JsonNode yield =
+        yieldOf(
+            record(
+                YieldFigure.outOfRange(new BigDecimal("9.500000000000")),
+                YieldFigure.absent(YieldReason.OUT_OF_RANGE),
+                YieldCompounding.MONTHLY));
+
+    assertThat(yield.get("status").asString()).isEqualTo("UNAVAILABLE");
+    assertThat(yield.get("reason").asString()).isEqualTo("OUT_OF_RANGE");
+    assertThat(yield.at("/xirr/value").isNull()).isTrue();
+    assertThat(yield.at("/xirr/percent").isNull()).isTrue();
+    assertThat(ResponseJson.text(yield)).doesNotContain("9.5");
+  }
+
+  /** Test case U-SCR-31, task D-4b: without a record, not yet computed, never null as a whole. */
+  @Test
+  void writesNotYetComputedEverywhereWithoutRecord() {
+    JsonNode yield = yieldOf(BondYield.notYetComputed());
+
+    assertThat(yield.isObject()).isTrue();
+    assertThat(yield.get("status").asString()).isEqualTo("UNAVAILABLE");
+    assertThat(yield.get("reason").asString()).isEqualTo("NOT_YET_COMPUTED");
+    for (String figure : List.of("xirr", "streetYield", "vwapYield")) {
+      assertThat(yield.at("/" + figure + "/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
+      assertThat(yield.at("/" + figure + "/value").isNull()).isTrue();
+      assertThat(yield.at("/" + figure + "/percent").isNull()).isTrue();
+    }
+    assertThat(yield.get("priceDate").asString()).isEqualTo(AS_OF.minusDays(1).toString());
+    assertThat(yield.get("priceAgeDays").asInt()).isEqualTo(1);
+    for (String name :
+        List.of(
+            "settlementDate",
+            "cleanPrice",
+            "accruedInterest",
+            "dirtyPrice",
+            "vwapPrice",
+            "streetYieldCompounding",
+            "calculationVersion",
+            "computedAt")) {
+      assertThat(yield.get(name).isNull()).as(name).isTrue();
+    }
+  }
+
+  /** Test case U-SCR-31, task D-4b: the price age is null with no trade age. */
+  @Test
+  void writesNullPriceAgeWithoutDataAge() {
+    JsonNode body =
+        ResponseJson.tree(
+            detail(
+                null,
+                false,
+                null,
+                new PurchaseSums(null, null, null, null),
+                BondYield.notYetComputed()));
+
+    assertThat(body.at("/yieldToMaturity/priceAgeDays").isNull()).isTrue();
+    assertThat(body.at("/yieldToMaturity/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
+  }
+
+  private static JsonNode yieldOf(BondYield stored) {
+    return ResponseJson.tree(
+            detail(
+                new DataAge(1, false),
+                false,
+                null,
+                new PurchaseSums(null, null, null, null),
+                stored))
+        .get("yieldToMaturity");
+  }
+
+  private static BondYield record(
+      YieldFigure xirr, YieldFigure street, @Nullable YieldCompounding compounding) {
+    return new BondYield(
+        3,
+        LocalDate.parse("2026-11-30"),
+        new BigDecimal("1000.00"),
+        new BigDecimal("-12.50"),
+        new BigDecimal("987.50"),
+        new BigDecimal("998.00"),
+        compounding,
+        xirr,
+        street,
+        YieldFigure.shown(new BigDecimal("0.081000000000")),
+        Instant.parse("2026-11-28T10:00:00Z"));
+  }
+
   private static ScreenerBondDetailResponse detail(
       @Nullable DataAge age,
       boolean thinlyTraded,
       @Nullable OutstandingFaceValue faceValue,
       PurchaseSums purchase) {
+    return detail(age, thinlyTraded, faceValue, purchase, BondYield.notYetComputed());
+  }
+
+  private static ScreenerBondDetailResponse detail(
+      @Nullable DataAge age,
+      boolean thinlyTraded,
+      @Nullable OutstandingFaceValue faceValue,
+      PurchaseSums purchase,
+      BondYield yield) {
     ScreenerBond bond = bond();
     CashFlowTable table =
         CashFlowScheduler.schedule(
@@ -172,7 +336,7 @@ class ScreenerBondDetailResponseTest {
             thinlyTraded,
             faceValue,
             purchase,
-            BondYield.notYetComputed()));
+            yield));
   }
 
   private static ScreenerBond bond() {
