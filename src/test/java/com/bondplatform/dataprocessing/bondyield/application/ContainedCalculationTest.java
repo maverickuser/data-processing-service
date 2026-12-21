@@ -1,0 +1,205 @@
+package com.bondplatform.dataprocessing.bondyield.application;
+
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.bond;
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.prices;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
+import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+/** U-YLD-09 (containment) and U-YLD-10 (the calculator that throws). */
+class ContainedCalculationTest {
+
+  private static final String BAD = "INE000000002";
+  private static final String GOOD = "INE000000001";
+
+  private final BondYieldCalculator calculator = mock(BondYieldCalculator.class);
+  private final ContainedCalculation contained = new ContainedCalculation(calculator);
+  private final ListAppender<ILoggingEvent> log = new ListAppender<>();
+  private final Logger logger = (Logger) LoggerFactory.getLogger(ContainedCalculation.class);
+
+  @BeforeEach
+  void captureLog() {
+    log.start();
+    logger.addAppender(log);
+  }
+
+  @AfterEach
+  void releaseLog() {
+    logger.detachAppender(log);
+  }
+
+  private void badBondThrows(RuntimeException failure) {
+    BondYieldCalculator real = new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+    when(calculator.calculate(any(), any()))
+        .thenAnswer(
+            call -> {
+              YieldPrices p = call.getArgument(0);
+              if (p.isin().equals(Isin.of(BAD))) {
+                throw failure;
+              }
+              return real.calculate(p, call.getArgument(1));
+            });
+  }
+
+  @Test
+  void failingBondGetsCalculationErrorAndTheRestCompute() {
+    badBondThrows(new IllegalStateException("secret 123.45"));
+    List<YieldPrices> input =
+        List.of(
+            prices(GOOD, "2026-10-01", "100.00"),
+            prices(BAD, "2026-10-01", "100.00"),
+            prices(BAD, "2026-09-30", "100.00"),
+            prices(BAD, "2026-09-29", "100.00"));
+
+    List<BondYieldRecord> records =
+        contained.calculate(input, Map.of(Isin.of(GOOD), bond(), Isin.of(BAD), bond()));
+
+    assertThat(records).hasSize(4);
+    assertThat(records.get(0).xirr().reason()).isNull();
+    assertThat(records.get(0).xirr().value()).isNotNull();
+    for (int i = 1; i < 4; i++) {
+      BondYieldRecord failed = records.get(i);
+      assertThat(failed.xirr().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+      assertThat(failed.streetYield().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+      assertThat(failed.vwapYield().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+      assertThat(failed.cleanPrice()).isNull();
+      assertThat(failed.isin()).isEqualTo(Isin.of(BAD));
+      assertThat(failed.tradeDate()).isEqualTo(input.get(i).tradeDate());
+    }
+    assertThat(records.get(1).settlementDate()).isEqualTo(LocalDate.parse("2026-10-02"));
+  }
+
+  @Test
+  void oneWarnLinePerBondNamesIsinCountFirstDateClassAndFrameButNoMessage() {
+    badBondThrows(new IllegalStateException("secret 123.45"));
+
+    contained.calculate(
+        List.of(
+            prices(BAD, "2026-10-01", "100.00"),
+            prices(BAD, "2026-09-30", "100.00"),
+            prices(BAD, "2026-09-29", "100.00"),
+            prices(GOOD, "2026-10-01", "100.00")),
+        Map.of());
+
+    assertThat(log.list).hasSize(1);
+    ILoggingEvent event = log.list.get(0);
+    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+    String line = event.getFormattedMessage();
+    assertThat(line)
+        .startsWith("Yield calculation failed")
+        .contains("isin=" + BAD, "summaries=3", "firstTradeDate=2026-10-01")
+        .contains("exceptionClass=java.lang.IllegalStateException")
+        .contains("topFrame=" + ContainedCalculationTest.class.getName())
+        .doesNotContain("secret")
+        .doesNotContain("123.45");
+    assertThat(event.getThrowableProxy()).isNull();
+  }
+
+  @Test
+  void invariantViolationWhileBuildingTheRecordIsContained() {
+    when(calculator.calculate(any(), any()))
+        .thenAnswer(
+            call -> {
+              YieldPrices p = call.getArgument(0);
+              return new BondYieldRecord(
+                  p.isin(),
+                  p.tradeDate(),
+                  p.exchangeName(),
+                  0,
+                  p.tradeDate(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  com.bondplatform.dataprocessing.screener.domain.YieldFigure.absent(
+                      YieldReason.NO_PRICE),
+                  com.bondplatform.dataprocessing.screener.domain.YieldFigure.absent(
+                      YieldReason.NO_PRICE),
+                  com.bondplatform.dataprocessing.screener.domain.YieldFigure.absent(
+                      YieldReason.NO_PRICE));
+            });
+
+    List<BondYieldRecord> records =
+        contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of());
+
+    assertThat(records.get(0).xirr().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+    assertThat(log.list.get(0).getFormattedMessage())
+        .contains("exceptionClass=java.lang.IllegalArgumentException");
+  }
+
+  @Test
+  void exceptionWithoutStackStillLogs() {
+    RuntimeException bare =
+        new RuntimeException("x", null, false, false) {
+          private static final long serialVersionUID = 1L;
+        };
+    badBondThrows(bare);
+
+    contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of());
+
+    assertThat(log.list.get(0).getFormattedMessage()).contains("topFrame=unknown");
+  }
+
+  @Test
+  void errorIsNotCaught() {
+    when(calculator.calculate(any(), any())).thenThrow(new StackOverflowError());
+
+    assertThatThrownBy(
+            () -> contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of()))
+        .isInstanceOf(StackOverflowError.class);
+  }
+
+  @Test
+  void bondWithNoEntryGetsEmptyInputs() {
+    when(calculator.calculate(any(), any()))
+        .thenAnswer(
+            call -> {
+              YieldInputs in = call.getArgument(1);
+              assertThat(in.cashFlows()).isEmpty();
+              return BondYieldRecord.failed(call.getArgument(0), LocalDate.parse("2026-10-02"));
+            });
+
+    assertThat(contained.calculate(List.of(prices(GOOD, "2026-10-01", "100.00")), Map.of()))
+        .hasSize(1);
+  }
+
+  @Test
+  void countsGroupByHeadlineOutcome() {
+    BondYieldCalculator real = new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+    ContainedCalculation realContained = new ContainedCalculation(real);
+
+    List<BondYieldRecord> records =
+        realContained.calculate(
+            List.of(prices(GOOD, "2026-10-01", "100.00"), prices(BAD, "2026-10-01", null)),
+            Map.of(Isin.of(GOOD), bond()));
+    YieldCounts counts = ContainedCalculation.countsOf(records);
+
+    assertThat(counts.count(YieldCounts.AVAILABLE)).isEqualTo(1);
+    assertThat(counts.count("NO_PRICE")).isEqualTo(1);
+    assertThat(counts.total()).isEqualTo(2);
+  }
+}

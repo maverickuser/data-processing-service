@@ -52,7 +52,7 @@ src/main/java/com/bondplatform/dataprocessing/
   pipeline/                     dataset handlers joining source, both stages, and publication for a job
   review/                       public read APIs
   screener/                     bond screener: rating values, derived row attributes, origin check of /v1/screener, the copy loader, holder and warm-up, the query parser, the controller of both screener routes, their request log and metrics
-  bondyield/                    bond yield to maturity: domain rules (settlement date, range, `DecimalMath`, solver, XIRR and street-yield present values, cash flows, accrued interest, the stored `BondYieldRecord` and the `BondYieldCalculator` that builds it), the ports `BondYieldInputs` and `BondYieldStore` and their JDBC adapters; nothing calls them yet
+  bondyield/                    bond yield to maturity: domain rules (settlement date, range, `DecimalMath`, solver, XIRR and street-yield present values, cash flows, accrued interest, the stored `BondYieldRecord` and the `BondYieldCalculator` that builds it), the ports `BondYieldInputs` and `BondYieldStore` and their JDBC adapters, `ContainedCalculation`, `RecordBondYields` and `RecomputeBondYields` (which implement the publication ports `SummaryYieldRecorder` and `SecurityYieldRecomputer`) and their `BondYieldConfiguration`; no publication path calls them yet
   operations/                   retention cleanup, failing of stuck jobs
   lambda/                       thin Lambda entry points: read API (with the screener warm-up), submission API, queue, sweeper, retention, migration
   shared/                       value types (Isin, Percent), clock and ID suppliers, problem details
