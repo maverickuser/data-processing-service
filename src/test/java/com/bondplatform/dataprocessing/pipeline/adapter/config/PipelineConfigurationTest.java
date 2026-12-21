@@ -10,6 +10,7 @@ import com.bondplatform.dataprocessing.contract.application.ContractRegistry;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.job.application.JobCompletion;
 import com.bondplatform.dataprocessing.publication.application.PublishDailyMarketSummaries;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.source.application.LoadManifest;
 import com.bondplatform.dataprocessing.source.application.SourceObjectReader;
 import java.util.List;
@@ -31,6 +32,7 @@ class PipelineConfigurationTest {
                     mock(RejectedRecordStore.class),
                     mock(JobCompletion.class),
                     mock(PublishDailyMarketSummaries.class),
+                    mock(YieldMetrics.class),
                     TransactionOperations.withoutTransaction())
                 .dataset())
         .isEqualTo(PipelineConfiguration.BSE_DEBT_TRADES);

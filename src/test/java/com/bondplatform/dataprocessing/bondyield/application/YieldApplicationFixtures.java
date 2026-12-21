@@ -93,7 +93,9 @@ final class YieldApplicationFixtures {
         throw failure;
       }
       inputReads.add(List.copyOf(isins));
-      return inputs;
+      Map<Isin, YieldInputs> requested = new java.util.HashMap<>(inputs);
+      requested.keySet().retainAll(isins);
+      return requested;
     }
 
     @Override

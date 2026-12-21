@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -88,5 +89,32 @@ class EmfMetricsTest {
     assertThat(line.get("_aws").get("CloudWatchMetrics").get(0).get("Dimensions").toString())
         .isEqualTo("[[\"Dataset\"],[]]");
     assertThat(line.get("RunDuration").asLong()).isEqualTo(1500);
+  }
+
+  // U-YLD-13: YieldComputation is published by trigger and outcome and by outcome alone
+  @Test
+  void yieldComputationIsPublishedByTriggerAndOutcomeAndByOutcomeAlone() {
+    metrics.record(
+        Metric.YIELD_COMPUTATION, 2, Map.of("Trigger", "nsdl", "Outcome", "CALCULATION_ERROR"));
+    metrics.record(Metric.YIELD_COMPUTATION_DURATION, 80, Map.of("Trigger", "nsdl"));
+
+    List<String> lines = bytes.toString(StandardCharsets.UTF_8).lines().toList();
+    JsonNode count = JsonMapper.builder().build().readTree(lines.get(0));
+    assertThat(count.get("_aws").get("CloudWatchMetrics").get(0).get("Dimensions").toString())
+        .isEqualTo("[[\"Trigger\",\"Outcome\"],[\"Outcome\"]]");
+    assertThat(count.get("Outcome").asString()).isEqualTo("CALCULATION_ERROR");
+    assertThat(count.get("YieldComputation").asLong()).isEqualTo(2);
+    JsonNode duration = JsonMapper.builder().build().readTree(lines.get(1));
+    assertThat(
+            duration
+                .get("_aws")
+                .get("CloudWatchMetrics")
+                .get(0)
+                .get("Metrics")
+                .get(0)
+                .get("Unit")
+                .asString())
+        .isEqualTo("Milliseconds");
+    assertThat(duration.get("YieldComputationDuration").asLong()).isEqualTo(80);
   }
 }

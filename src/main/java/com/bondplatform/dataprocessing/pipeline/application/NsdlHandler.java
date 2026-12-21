@@ -23,6 +23,8 @@ import com.bondplatform.dataprocessing.mapping.domain.JsonRequestStatus;
 import com.bondplatform.dataprocessing.mapping.domain.ScalarPrecedenceResolver;
 import com.bondplatform.dataprocessing.mapping.domain.SecurityFieldMapper;
 import com.bondplatform.dataprocessing.publication.application.PublishSecurityDetails;
+import com.bondplatform.dataprocessing.publication.application.PublishedDetails;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.publication.domain.JsonFileCounts;
 import com.bondplatform.dataprocessing.publication.domain.SecurityDetails;
 import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
@@ -82,6 +84,7 @@ public class NsdlHandler implements DatasetHandler {
   private final JsonRejectionStore rejections;
   private final JobCompletion completion;
   private final PublishSecurityDetails publication;
+  private final YieldMetrics yieldMetrics;
   private final TransactionOperations transactions;
 
   /**
@@ -101,6 +104,7 @@ public class NsdlHandler implements DatasetHandler {
       JsonRejectionStore rejections,
       JobCompletion completion,
       PublishSecurityDetails publication,
+      YieldMetrics yieldMetrics,
       TransactionOperations transactions) {
     if (!(contracts.source() instanceof SourceContract.Json json)) {
       throw new IllegalArgumentException(
@@ -119,6 +123,7 @@ public class NsdlHandler implements DatasetHandler {
     this.rejections = rejections;
     this.completion = completion;
     this.publication = publication;
+    this.yieldMetrics = yieldMetrics;
     this.transactions = transactions;
   }
 
@@ -179,12 +184,15 @@ public class NsdlHandler implements DatasetHandler {
             entries.map(isin, jobId, entrySources));
     JobStatus status =
         JsonRequestStatus.of(files.stream().map(FileResult::used).toList(), errorCount);
-    publication.publish(
-        job,
-        new SecurityDetails(isin, applied.scalars(), applied.collections()),
-        counts(files, evidence),
-        status,
-        Math.toIntExact(errorCount));
+    PublishedDetails published =
+        publication.publish(
+            job,
+            new SecurityDetails(isin, applied.scalars(), applied.collections()),
+            counts(files, evidence),
+            status,
+            Math.toIntExact(errorCount));
+    // The publication has committed: the metric describes records that exist.
+    yieldMetrics.record(YieldMetrics.Trigger.NSDL, published.yields());
   }
 
   /** A file that could not be read is skipped with one error; the others continue. */

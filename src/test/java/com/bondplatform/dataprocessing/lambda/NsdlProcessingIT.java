@@ -27,7 +27,10 @@ import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -44,6 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
  * the manifests, the JSON files and the canonical files, and an SQS-compatible job queue polled
  * here as Lambda's event source mapping would.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class NsdlProcessingIT extends PostgresIntegrationTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -326,6 +330,49 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
     process("run_n1", ISIN, samples());
 
     assertThat(summary()).isEqualTo(before);
+  }
+
+  // I-OPS-05 (the worker's yield part), I-YLD-03 end to end: the NSDL job recomputes the stored
+  // summary in its transaction, then records the metric and logs the counts without a price
+  @Test
+  void nsdlJobRecomputesTheStoredSummaryAndLogsAndRecordsTheYieldMetrics(CapturedOutput output) {
+    jdbc.sql(
+            "INSERT INTO securities_data.securities (isin, created_at, updated_at)"
+                + " VALUES (:isin, now(), now())")
+        .param("isin", ISIN)
+        .update();
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_daily_market_summaries
+              (isin, trade_date, exchange_name, close_price, face_value, traded_volume, turnover,
+               source_request_id, source_file, source_location, created_at, updated_at)
+            VALUES (:isin, DATE '2026-01-05', 'BSE', 100.5, 100, 10, 1005,
+               gen_random_uuid(), 'BSE_fgroup05012026.csv', '2', now(), now())
+            """)
+        .param("isin", ISIN)
+        .update();
+
+    JobId job = process("run_n1", ISIN, samples());
+
+    assertThat(statusOf(job)).isEqualTo("COMPLETED");
+    assertThat(count("security_yields")).isOne();
+    JsonNode recomputed = JsonLines.log(output, "Yields recomputed");
+    assertThat(recomputed.path("message").asString())
+        .startsWith("Yields recomputed, isin=" + ISIN + ", summaries=1, ")
+        .doesNotContain("100.5")
+        .doesNotContain("1005");
+    assertThat(recomputed.path("jobId").asString()).isEqualTo(job.value().toString());
+    assertThat(JsonLines.metric(output, "YieldComputation"))
+        .singleElement()
+        .satisfies(
+            line -> {
+              assertThat(line.path("Trigger").asString()).isEqualTo("nsdl");
+              assertThat(line.path("Outcome").asString()).isNotBlank();
+              assertThat(line.path("YieldComputation").asLong()).isOne();
+            });
+    assertThat(JsonLines.metric(output, "YieldComputationDuration"))
+        .singleElement()
+        .satisfies(line -> assertThat(line.path("Trigger").asString()).isEqualTo("nsdl"));
   }
 
   private JobId process(String runId, String isin, Map<String, byte[]> files) {

@@ -40,7 +40,7 @@ class RecomputeBondYieldsTest {
           inputs,
           store,
           new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver())),
-          Clock.fixed(NOW, ZoneOffset.UTC));
+          Clock.fixed(NOW.plusSeconds(3600), ZoneOffset.UTC));
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final Logger logger = (Logger) LoggerFactory.getLogger(RecomputeBondYields.class);
 
@@ -71,6 +71,8 @@ class RecomputeBondYieldsTest {
         .extracting(r -> r.tradeDate().toString())
         .containsExactly("2025-10-02", "2026-10-01");
     assertThat(store.times).containsExactly(NOW);
+    assertThat(inputs.inputReads).containsExactly(java.util.List.of(Isin.of(ISIN)));
+    assertThat(store.written).allSatisfy(r -> assertThat(r.isin().value()).isEqualTo(ISIN));
     assertThat(counts.total()).isEqualTo(2);
     assertThat(log.list.get(0).getFormattedMessage())
         .startsWith("Yields recomputed, isin=" + ISIN + ", summaries=2, available=2");

@@ -47,22 +47,26 @@ coverage-check: test-unit
 test-integration:
 	$(MVN) verify -DskipUnitTests=true -Dassembly.skipAssembly=true
 
-## test-load: run only the load tests (*IT tagged `load`, such as I-SCR-15a) on a resource-limited PostgreSQL 16 in Docker;
+## test-load: run only the load tests (*IT tagged `load`, such as I-SCR-15a and I-YLD-07) on a resource-limited PostgreSQL 16 in Docker;
 ## each prints its measurements and the machine's size. Never against production: each starts its own container.
-## Fails when this run wrote no I-SCR-15a result, or one whose tests were all skipped (a tag or filter that matches nothing)
-LOAD_REPORT := target/failsafe-reports/TEST-com.bondplatform.dataprocessing.screener.adapter.persistence.ScreenerCopyRefreshLoadIT.xml
+## Fails when this run wrote no result for one of LOAD_TESTS, or one whose tests were all skipped (a tag or filter that matches nothing)
+LOAD_PACKAGE := com.bondplatform.dataprocessing
+LOAD_TESTS := screener.adapter.persistence.ScreenerCopyRefreshLoadIT bondyield.adapter.persistence.BondYieldLoadIT
 LOAD_START := target/test-load.started
 test-load:
 	mkdir -p target
 	touch $(LOAD_START)
 	$(MVN) verify -DskipUnitTests=true -Dassembly.skipAssembly=true -DintegrationTestGroups=load -DintegrationTestExcludedGroups=
-	@[ $(LOAD_REPORT) -nt $(LOAD_START) ] || { echo "test-load: this run wrote no ScreenerCopyRefreshLoadIT result in target/failsafe-reports; no load test ran" >&2; exit 1; }
-	@tests=$$(sed -n 's/.*<testsuite [^>]*tests="\([0-9]*\)".*/\1/p' $(LOAD_REPORT) | head -n 1); \
-	skipped=$$(sed -n 's/.*<testsuite [^>]*skipped="\([0-9]*\)".*/\1/p' $(LOAD_REPORT) | head -n 1); \
-	if [ -z "$$tests" ] || [ "$$tests" -eq 0 ] || [ "$$tests" -eq "$${skipped:-0}" ]; then \
-	  echo "test-load: ScreenerCopyRefreshLoadIT ran no test (tests=$${tests:-?}, skipped=$${skipped:-?})" >&2; exit 1; \
-	fi; \
-	echo "test-load: ScreenerCopyRefreshLoadIT ran $$tests tests ($${skipped:-0} skipped)"
+	@set -e; for name in $(LOAD_TESTS); do \
+	  report=target/failsafe-reports/TEST-$(LOAD_PACKAGE).$$name.xml; short=$${name##*.}; \
+	  [ $$report -nt $(LOAD_START) ] || { echo "test-load: this run wrote no $$short result in target/failsafe-reports; no load test ran" >&2; exit 1; }; \
+	  tests=$$(sed -n 's/.*<testsuite [^>]*tests="\([0-9]*\)".*/\1/p' $$report | head -n 1); \
+	  skipped=$$(sed -n 's/.*<testsuite [^>]*skipped="\([0-9]*\)".*/\1/p' $$report | head -n 1); \
+	  if [ -z "$$tests" ] || [ "$$tests" -eq 0 ] || [ "$$tests" -eq "$${skipped:-0}" ]; then \
+	    echo "test-load: $$short ran no test (tests=$${tests:-?}, skipped=$${skipped:-?})" >&2; exit 1; \
+	  fi; \
+	  echo "test-load: $$short ran $$tests tests ($${skipped:-0} skipped)"; \
+	done
 
 ## check-contracts: the four processing contracts are present and well formed; each OpenAPI document is equal in YAML and JSON, its schemas use only JSON Schema 2020-12 and OpenAPI 3.1 keywords, and it holds no null value except a schema's literal values, example payloads and x- extensions
 check-contracts:

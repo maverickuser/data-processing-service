@@ -27,6 +27,8 @@ import com.bondplatform.dataprocessing.publication.domain.LockedSecurity;
 import com.bondplatform.dataprocessing.publication.domain.SecurityDetailsRequest;
 import com.bondplatform.dataprocessing.publication.domain.SourceReference;
 import com.bondplatform.dataprocessing.publication.domain.StoredCoupon;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
@@ -45,6 +47,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -58,6 +61,7 @@ class PublishDailyMarketSummariesTest {
 
   private final SecurityRepository securities = mock(SecurityRepository.class);
   private final DailyMarketSummaryRepository summaries = mock(DailyMarketSummaryRepository.class);
+  private final SummaryYieldRecorder yields = mock(SummaryYieldRecorder.class);
   private final JobCompletion completion = mock(JobCompletion.class);
   private final OutboxEventStore outbox = mock(OutboxEventStore.class);
   private final ClaimedJob job = mock(ClaimedJob.class, RETURNS_DEEP_STUBS);
@@ -65,11 +69,17 @@ class PublishDailyMarketSummariesTest {
       new PublishDailyMarketSummaries(
           securities,
           summaries,
+          yields,
           completion,
           outbox,
           new SequentialIds(),
           Clock.fixed(NOW, ZoneOffset.UTC),
           SOURCE);
+
+  @BeforeEach
+  void yieldStepWritesNothing() {
+    when(yields.recordFor(any(), any())).thenReturn(YieldCounts.none());
+  }
 
   @Test
   void createsSecuritiesRequestsTheirDetailsThenUpsertsSummariesThenFinishesJob() {
@@ -77,10 +87,10 @@ class PublishDailyMarketSummariesTest {
         List.of(summary("INE001A07AB1"), summary("INE002B08CD2"), summary("INE001A07AB1"));
     when(securities.insertMissing(any(), any())).thenReturn(Set.of(Isin.of("INE002B08CD2")));
 
-    Set<Isin> created = publish.publish(job, accepted, List.of(), OUTCOME);
+    Set<Isin> created = publish.publish(job, accepted, List.of(), OUTCOME).created();
 
     assertThat(created).containsExactly(Isin.of("INE002B08CD2"));
-    InOrder order = inOrder(securities, outbox, summaries, completion);
+    InOrder order = inOrder(securities, outbox, summaries, yields, completion);
     order
         .verify(securities)
         .insertMissing(Set.of(Isin.of("INE001A07AB1"), Isin.of("INE002B08CD2")), NOW);
@@ -97,7 +107,62 @@ class PublishDailyMarketSummariesTest {
                 request.cloudEvent(),
                 NOW));
     order.verify(summaries).upsertAll(accepted, NOW);
+    order.verify(yields).recordFor(accepted, NOW);
     order.verify(completion).complete(job, OUTCOME);
+  }
+
+  // U-YLD-13 (what the pipeline records after commit), AC-1 (the yield is written in the
+  // transaction)
+  @Test
+  void returnsWhatTheYieldStepWroteAndHowLongItTook() {
+    List<DailyMarketSummary> accepted = List.of(summary("INE001A07AB1"));
+    YieldCounts counts = YieldCounts.of(List.of("AVAILABLE"));
+    when(yields.recordFor(accepted, NOW)).thenReturn(counts);
+    Instant[] ticks = {NOW, NOW, NOW.plusMillis(35)};
+    int[] next = {0};
+    Clock stepping =
+        new Clock() {
+          @Override
+          public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+          }
+
+          @Override
+          public Clock withZone(java.time.ZoneId zone) {
+            return this;
+          }
+
+          @Override
+          public Instant instant() {
+            return ticks[Math.min(next[0]++, ticks.length - 1)];
+          }
+        };
+    PublishDailyMarketSummaries timed =
+        new PublishDailyMarketSummaries(
+            securities,
+            summaries,
+            yields,
+            completion,
+            outbox,
+            new SequentialIds(),
+            stepping,
+            SOURCE);
+
+    PublishedSummaries published = timed.publish(job, accepted, List.of(), OUTCOME);
+
+    assertThat(published.yields()).isEqualTo(new YieldWrite(counts, 35));
+  }
+
+  // I-YLD-02 at unit level: a failing yield step stops the publication before the job is finished
+  @Test
+  void failingYieldStepFailsThePublicationBeforeTheJobIsFinished() {
+    List<DailyMarketSummary> accepted = List.of(summary("INE001A07AB1"));
+    when(yields.recordFor(any(), any())).thenThrow(new IllegalStateException("database"));
+
+    assertThatThrownBy(() -> publish.publish(job, accepted, List.of(), OUTCOME))
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(completion, never()).complete(any(), any());
   }
 
   @Test
@@ -125,6 +190,7 @@ class PublishDailyMarketSummariesTest {
         new PublishDailyMarketSummaries(
             securities,
             summaries,
+            yields,
             completion,
             outbox,
             new SequentialIds(),
@@ -140,7 +206,7 @@ class PublishDailyMarketSummariesTest {
   void fileWithoutAcceptedRowsOnlyFinishesJob() {
     JobOutcome failed = new JobOutcome(JobStatus.FAILED, "{\"sourceRecords\":1}", 1);
 
-    Set<Isin> created = publish.publish(job, List.of(), List.of(), failed);
+    Set<Isin> created = publish.publish(job, List.of(), List.of(), failed).created();
 
     assertThat(created).isEmpty();
     verify(outbox, never()).append(any());

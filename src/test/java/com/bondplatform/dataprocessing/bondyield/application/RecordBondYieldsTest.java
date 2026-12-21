@@ -40,7 +40,7 @@ class RecordBondYieldsTest {
           inputs,
           store,
           new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver())),
-          Clock.fixed(NOW, ZoneOffset.UTC));
+          Clock.fixed(NOW.plusSeconds(3600), ZoneOffset.UTC));
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final Logger logger = (Logger) LoggerFactory.getLogger(RecordBondYields.class);
 

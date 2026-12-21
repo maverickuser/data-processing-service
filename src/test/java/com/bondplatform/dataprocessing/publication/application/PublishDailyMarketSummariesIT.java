@@ -24,7 +24,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,11 +50,13 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
     ClaimedJob job = start("run_101");
 
     var created =
-        publish.publish(
-            job,
-            List.of(summary(job, ALPHA, "100.5"), summary(job, BETA, "99")),
-            List.of(),
-            outcome(JobStatus.COMPLETED));
+        publish
+            .publish(
+                job,
+                List.of(summary(job, ALPHA, "100.5"), summary(job, BETA, "99")),
+                List.of(),
+                outcome(JobStatus.COMPLETED))
+            .created();
 
     assertThat(created).containsExactlyInAnyOrder(Isin.of(ALPHA), Isin.of(BETA));
     assertThat(stored(ALPHA)).containsEntry("source_request_id", job.job().id().value());
@@ -75,8 +76,13 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
 
     ClaimedJob second = start("run_102");
     var created =
-        publish.publish(
-            second, List.of(summary(second, ALPHA, null)), List.of(), outcome(JobStatus.COMPLETED));
+        publish
+            .publish(
+                second,
+                List.of(summary(second, ALPHA, null)),
+                List.of(),
+                outcome(JobStatus.COMPLETED))
+            .created();
 
     assertThat(created).isEmpty();
     assertThat(stored(ALPHA))
@@ -94,7 +100,7 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
     ClaimedJob second = start("run_102");
 
     try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-      List<Future<Set<Isin>>> results =
+      List<Future<PublishedSummaries>> results =
           pool.invokeAll(
               List.of(
                   () ->
@@ -104,8 +110,8 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
                       publish.publish(
                           second, List.of(summary(second, ALPHA, "2")), List.of(), completed())));
       int created = 0;
-      for (Future<Set<Isin>> result : results) {
-        created += result.get().size();
+      for (Future<PublishedSummaries> result : results) {
+        created += result.get().created().size();
       }
       assertThat(created).isEqualTo(1);
     }

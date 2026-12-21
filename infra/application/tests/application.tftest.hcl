@@ -461,6 +461,18 @@ run "schedules_and_alarms" {
       aws_cloudwatch_metric_alarm.outbox_backlog.threshold == 600 && aws_cloudwatch_metric_alarm.outbox_backlog.period == 86400 && aws_cloudwatch_metric_alarm.outbox_backlog.treat_missing_data == "breaching" &&
       aws_cloudwatch_metric_alarm.failed_jobs.dimensions["Outcome"] == "FAILED" && length(aws_cloudwatch_metric_alarm.failed_jobs.dimensions) == 1 &&
       aws_cloudwatch_metric_alarm.stuck_jobs.metric_name == "StuckJobsFailed" &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.alarm_name == "data-processing-service-yield-calculation-errors" &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.namespace == "BondPlatform/DataProcessing" &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.metric_name == "YieldComputation" &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.dimensions == tomap({ Outcome = "CALCULATION_ERROR" }) &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.statistic == "Sum" &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.period == 300 &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.evaluation_periods == 1 &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.comparison_operator == "GreaterThanThreshold" &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.threshold == 0 &&
+      aws_cloudwatch_metric_alarm.yield_calculation_errors.treat_missing_data == "notBreaching" &&
+      contains(aws_cloudwatch_metric_alarm.yield_calculation_errors.alarm_actions, "arn:aws:sns:ap-south-1:123456789012:data-processing-service-alarms") &&
+      strcontains(aws_cloudwatch_metric_alarm.yield_calculation_errors.alarm_description, "LLD section 24.9, runbook") &&
       aws_cloudwatch_metric_alarm.dead_letters.threshold == 0
     )
     error_message = "Alarms cover function errors, the DLQ, failed and stuck jobs, the outbox backlog, and API 5xx."

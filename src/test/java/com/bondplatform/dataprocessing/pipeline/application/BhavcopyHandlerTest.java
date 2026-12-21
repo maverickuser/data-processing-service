@@ -36,8 +36,12 @@ import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest.PinnedCont
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
 import com.bondplatform.dataprocessing.job.domain.StoredJob;
 import com.bondplatform.dataprocessing.publication.application.PublishDailyMarketSummaries;
+import com.bondplatform.dataprocessing.publication.application.PublishedSummaries;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
 import com.bondplatform.dataprocessing.publication.domain.ExchangeCoupon;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
 import com.bondplatform.dataprocessing.source.application.LoadManifest;
@@ -53,7 +57,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -84,7 +90,43 @@ class BhavcopyHandlerTest {
   private final RejectedRecordStore rejectedRecords = mock(RejectedRecordStore.class);
   private final JobCompletion completion = mock(JobCompletion.class);
   private final PublishDailyMarketSummaries publication = mock(PublishDailyMarketSummaries.class);
+  private final YieldMetrics yieldMetrics = mock(YieldMetrics.class);
   private final BhavcopyHandler handler = handler(CONTRACTS);
+
+  @BeforeEach
+  void publicationWritesNoYield() {
+    when(publication.publish(any(), any(), any(), any()))
+        .thenReturn(new PublishedSummaries(Set.of(), YieldWrite.NONE));
+  }
+
+  // U-YLD-13, I-OPS-05: the metric is recorded after the publication returned, with its trigger
+  @Test
+  void recordsTheYieldMetricOnlyAfterThePublicationCommitted() {
+    ClaimedJob job = claimed(pinnedVersions());
+    givenSource(job, golden());
+    when(canonicalFile.commit()).thenReturn(CANONICAL_KEY);
+    YieldWrite written = new YieldWrite(YieldCounts.of(List.of("AVAILABLE", "NO_PRICE")), 12);
+    when(publication.publish(any(), any(), any(), any()))
+        .thenReturn(new PublishedSummaries(Set.of(), written));
+
+    handler.process(job);
+
+    InOrder order = inOrder(publication, yieldMetrics);
+    order.verify(publication).publish(eq(job), anyList(), anyList(), any());
+    order.verify(yieldMetrics).record(YieldMetrics.Trigger.BHAVCOPY, written);
+  }
+
+  @Test
+  void recordsNoYieldMetricWhenThePublicationFails() {
+    ClaimedJob job = claimed(pinnedVersions());
+    givenSource(job, golden());
+    when(canonicalFile.commit()).thenReturn(CANONICAL_KEY);
+    when(publication.publish(any(), any(), any(), any())).thenThrow(new IllegalStateException());
+
+    assertThatThrownBy(() -> handler.process(job)).isInstanceOf(IllegalStateException.class);
+
+    verifyNoInteractions(yieldMetrics);
+  }
 
   @Test
   void handlesTheBhavcopyDataset() {
@@ -287,6 +329,7 @@ class BhavcopyHandlerTest {
         rejectedRecords,
         completion,
         publication,
+        yieldMetrics,
         TransactionOperations.withoutTransaction());
   }
 
