@@ -4,6 +4,7 @@ import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -61,6 +62,12 @@ public class JdbcBondYieldStore implements BondYieldStore {
     return !jdbc.queryForList(
             BondYieldSql.LOCK_SECURITY, Map.of("isin", isin.value()), String.class)
         .isEmpty();
+  }
+
+  @Override
+  public void limitLockWait(Duration timeout) {
+    jdbc.queryForObject(
+        BondYieldSql.LIMIT_LOCK_WAIT, Map.of("timeout", timeout.toMillis() + "ms"), String.class);
   }
 
   private static SqlParameterSource parametersOf(

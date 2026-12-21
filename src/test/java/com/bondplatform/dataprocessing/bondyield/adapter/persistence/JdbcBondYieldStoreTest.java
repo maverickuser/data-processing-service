@@ -127,6 +127,18 @@ class JdbcBondYieldStoreTest {
   }
 
   @Test
+  void limitsTheLockWaitOfTheCurrentTransactionOnly() {
+    store.limitLockWait(java.time.Duration.ofSeconds(30));
+
+    assertThat(BondYieldSql.LIMIT_LOCK_WAIT)
+        .contains("set_config('lock_timeout'")
+        .endsWith("true)");
+    verify(jdbc)
+        .queryForObject(
+            eq(BondYieldSql.LIMIT_LOCK_WAIT), eq(Map.of("timeout", "30000ms")), eq(String.class));
+  }
+
+  @Test
   void doesNotTouchTheDatabaseWhenThereIsNothingToWrite() {
     store.upsert(List.of(), COMPUTED_AT);
 

@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.application;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 
@@ -29,4 +30,12 @@ public interface BondYieldStore {
    * @return whether the security exists
    */
   boolean lockSecurity(Isin isin);
+
+  /**
+   * Limits, for the caller's transaction only, how long a statement waits for a row lock; a wait
+   * that reaches it fails with SQL state {@code 55P03}.
+   *
+   * @param timeout the longest wait, a whole number of milliseconds above 0
+   */
+  void limitLockWait(Duration timeout);
 }

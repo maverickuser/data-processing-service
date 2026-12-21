@@ -12,6 +12,7 @@ import com.bondplatform.dataprocessing.shared.domain.JobId;
 import com.bondplatform.dataprocessing.shared.domain.TradeDate;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -109,7 +110,13 @@ final class YieldApplicationFixtures {
 
     @Override
     public List<Isin> isinsWithBseSummaries(@Nullable Isin afterIsin, int limit) {
-      return List.of();
+      return summaries.stream()
+          .map(YieldPrices::isin)
+          .distinct()
+          .filter(isin -> afterIsin == null || isin.value().compareTo(afterIsin.value()) > 0)
+          .sorted(java.util.Comparator.comparing(Isin::value))
+          .limit(limit)
+          .toList();
     }
 
     @Override
@@ -129,13 +136,24 @@ final class YieldApplicationFixtures {
       if (failure != null) {
         throw failure;
       }
+      calls.add("upsert");
       written.addAll(records);
       times.add(computedAt);
     }
 
+    final List<String> calls = new ArrayList<>();
+    @Nullable Duration lockWait;
+
     @Override
     public boolean lockSecurity(Isin isin) {
+      calls.add("lock " + isin.value());
       return true;
+    }
+
+    @Override
+    public void limitLockWait(Duration timeout) {
+      calls.add("limit");
+      lockWait = timeout;
     }
   }
 }
