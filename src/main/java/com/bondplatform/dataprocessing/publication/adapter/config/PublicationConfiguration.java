@@ -7,6 +7,10 @@ import com.bondplatform.dataprocessing.publication.application.PublishDailyMarke
 import com.bondplatform.dataprocessing.publication.application.PublishSecurityDetails;
 import com.bondplatform.dataprocessing.publication.application.SecurityCollectionRepository;
 import com.bondplatform.dataprocessing.publication.application.SecurityRepository;
+import com.bondplatform.dataprocessing.publication.application.SecurityYieldRecomputer;
+import com.bondplatform.dataprocessing.publication.application.SummaryYieldRecorder;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import com.bondplatform.dataprocessing.shared.supplier.IdSupplier;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,13 +27,14 @@ public class PublicationConfiguration {
   public PublishDailyMarketSummaries publishDailyMarketSummaries(
       SecurityRepository securities,
       DailyMarketSummaryRepository summaries,
+      SummaryYieldRecorder yields,
       JobCompletion completion,
       OutboxEventStore outbox,
       IdSupplier ids,
       Clock clock,
       PublicationProperties properties) {
     return new PublishDailyMarketSummaries(
-        securities, summaries, completion, outbox, ids, clock, properties.source());
+        securities, summaries, yields, completion, outbox, ids, clock, properties.source());
   }
 
   /** Publishes completely evaluated JSON requests. */
@@ -37,8 +42,15 @@ public class PublicationConfiguration {
   public PublishSecurityDetails publishSecurityDetails(
       SecurityRepository securities,
       SecurityCollectionRepository collections,
+      SecurityYieldRecomputer yields,
       JobCompletion completion,
       Clock clock) {
-    return new PublishSecurityDetails(securities, collections, completion, clock);
+    return new PublishSecurityDetails(securities, collections, yields, completion, clock);
+  }
+
+  /** Records the yield metrics of a publication after it commits. */
+  @Bean
+  public YieldMetrics yieldMetrics(Metrics metrics) {
+    return new YieldMetrics(metrics);
   }
 }

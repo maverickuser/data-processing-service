@@ -1,7 +1,7 @@
 name: load
 
 # The load tests (JUnit tag `load`, `make test-load`; LLD section 20.9) at the design's worst-case
-# volume, on pull requests that change the screener or a migration. Nothing here deploys or uses
+# volume, on pull requests that change the screener, the bond yield or a migration. Nothing here deploys or uses
 # AWS credentials: each test starts its own resource-limited PostgreSQL container on the runner.
 # Not part of `ci passed`: the reviewer requires it green on the PR that adds a load case, and it is
 # informational afterwards.
@@ -12,6 +12,8 @@ on:
     paths:
       - 'src/main/java/com/bondplatform/dataprocessing/screener/**'
       - 'src/test/java/com/bondplatform/dataprocessing/screener/**'
+      - 'src/main/java/com/bondplatform/dataprocessing/bondyield/**'
+      - 'src/test/java/com/bondplatform/dataprocessing/bondyield/**'
       - 'src/main/resources/db/migration/**'
       - '.github/workflows/load.yml'
 

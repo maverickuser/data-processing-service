@@ -53,7 +53,9 @@ class PublishSecurityDetailsIT extends PostgresIntegrationTest {
     ClaimedJob job = start("run_201");
 
     JobOutcome outcome =
-        publish.publish(job, details(job, "Simple", listings(job)), FILES, completed(), 0);
+        publish
+            .publish(job, details(job, "Simple", listings(job)), FILES, completed(), 0)
+            .outcome();
 
     assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 3, 1, 0));
     Map<String, Object> row = security();
@@ -78,7 +80,9 @@ class PublishSecurityDetailsIT extends PostgresIntegrationTest {
 
     ClaimedJob second = start("run_202");
     JobOutcome outcome =
-        publish.publish(second, details(second, "Simple", listings(second)), FILES, completed(), 0);
+        publish
+            .publish(second, details(second, "Simple", listings(second)), FILES, completed(), 0)
+            .outcome();
 
     assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 0, 0, 0));
     assertThat(security()).isEqualTo(before);
@@ -95,7 +99,9 @@ class PublishSecurityDetailsIT extends PostgresIntegrationTest {
 
     ClaimedJob second = start("run_202");
     JobOutcome outcome =
-        publish.publish(second, details(second, "Compound", List.of()), FILES, completed(), 0);
+        publish
+            .publish(second, details(second, "Compound", List.of()), FILES, completed(), 0)
+            .outcome();
 
     assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 1, 0, 0));
     assertThat(security().get("coupon_type")).isEqualTo("Compound");
@@ -133,19 +139,21 @@ class PublishSecurityDetailsIT extends PostgresIntegrationTest {
     ClaimedJob second = start("run_202");
     SourceReference unsecured = new SourceReference(second.job().id(), "a.json", "$.cover");
     JobOutcome outcome =
-        publish.publish(
-            second,
-            new SecurityDetails(
-                ISIN,
-                new SecurityScalars(
-                    Map.of(
-                        "collateralStatus",
-                        new SecurityScalars.Field(text("Unsecured"), unsecured)),
-                    Set.of("assetCoverageBasis", "assetCoverage")),
-                empty()),
-            FILES,
-            completed(),
-            0);
+        publish
+            .publish(
+                second,
+                new SecurityDetails(
+                    ISIN,
+                    new SecurityScalars(
+                        Map.of(
+                            "collateralStatus",
+                            new SecurityScalars.Field(text("Unsecured"), unsecured)),
+                        Set.of("assetCoverageBasis", "assetCoverage")),
+                    empty()),
+                FILES,
+                completed(),
+                0)
+            .outcome();
 
     assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 2, 0, 0));
     Map<String, Object> row = security();
@@ -207,7 +215,9 @@ class PublishSecurityDetailsIT extends PostgresIntegrationTest {
 
     ClaimedJob second = start("run_202");
     JobOutcome outcome =
-        publish.publish(second, details(second, "Simple", List.of()), FILES, completed(), 0);
+        publish
+            .publish(second, details(second, "Simple", List.of()), FILES, completed(), 0)
+            .outcome();
 
     assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 0, 0, 0));
     assertThat((BigDecimal) coupon().get("coupon_rate_value")).isEqualByComparingTo("9.10");

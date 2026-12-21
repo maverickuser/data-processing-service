@@ -1,0 +1,539 @@
+package com.bondplatform.dataprocessing.publication.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bondplatform.dataprocessing.admission.SubmissionEvents;
+import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
+import com.bondplatform.dataprocessing.job.application.JobRunRepository;
+import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
+import com.bondplatform.dataprocessing.job.domain.JobOutcome;
+import com.bondplatform.dataprocessing.job.domain.JobStatus;
+import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
+import com.bondplatform.dataprocessing.publication.domain.CashFlow;
+import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
+import com.bondplatform.dataprocessing.publication.domain.JsonFileCounts;
+import com.bondplatform.dataprocessing.publication.domain.SecurityCollections;
+import com.bondplatform.dataprocessing.publication.domain.SecurityDetails;
+import com.bondplatform.dataprocessing.publication.domain.SecurityEntry;
+import com.bondplatform.dataprocessing.publication.domain.SecurityScalars;
+import com.bondplatform.dataprocessing.publication.domain.SecurityValue;
+import com.bondplatform.dataprocessing.publication.domain.SourceReference;
+import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import com.bondplatform.dataprocessing.shared.domain.JobId;
+import com.bondplatform.dataprocessing.shared.domain.TradeDate;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionOperations;
+
+/**
+ * The yield write path inside both publication transactions, against PostgreSQL (I-YLD-01 to
+ * I-YLD-05; LLD sections 8.1, 13.7 and 24.7). The bond is a half-yearly 10% bond allotted 15 Jul
+ * 2026 and redeemed 15 Jan 2028, so a summary of 5 Oct 2026 at par has a yield once its cash flows
+ * are stored.
+ */
+class BondYieldWritePathIT extends PostgresIntegrationTest {
+
+  private static final String ALPHA = "INE001A07AB1";
+  private static final String BETA = "INE002B08CD2";
+  private static final String DAY1 = "2026-10-05";
+  private static final String DAY2 = "2026-10-06";
+  private static final JsonFileCounts FILES = new JsonFileCounts(1, 1, 0, 0);
+
+  @Autowired private AdmitSubmission admitSubmission;
+  @Autowired private JobRunRepository jobRuns;
+  @Autowired private TransactionOperations transactions;
+  @Autowired private PublishDailyMarketSummaries bhavcopy;
+  @Autowired private PublishSecurityDetails nsdl;
+  @Autowired private SummaryYieldRecorder recorder;
+  @Autowired private SecurityYieldRecomputer recomputer;
+
+  @AfterEach
+  void removeTheInjectedFailure() {
+    jdbc.sql("DROP TRIGGER IF EXISTS fail_yield_write ON securities_data.security_yields").update();
+    jdbc.sql("DROP FUNCTION IF EXISTS securities_data.fail_yield_write()").update();
+  }
+
+  // I-YLD-01: one record per accepted BSE summary, written in the publication's transaction
+  @Test
+  void bhavcopyWritesOneRecordPerBseSummaryWithEveryColumn() {
+    ClaimedJob nsdlJob = startNsdl("run_n1");
+    nsdl.publish(nsdlJob, nsdlDetails(nsdlJob, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+    ClaimedJob job = startBhavcopy("run_b1", DAY1);
+
+    PublishedSummaries published =
+        bhavcopy.publish(
+            job,
+            List.of(
+                summary(job, ALPHA, DAY1, "BSE", "100.00"),
+                summary(job, ALPHA, DAY1, "NSE", "100.00"),
+                summary(job, BETA, DAY1, "BSE", "99.00")),
+            List.of(),
+            outcome());
+
+    assertThat(published.yields().counts().byOutcome())
+        .containsExactly(Map.entry("AVAILABLE", 1), Map.entry("NO_CASH_FLOWS", 1));
+    assertThat(yieldCount()).isEqualTo(2);
+    Map<String, Object> alpha = yieldRow(ALPHA, DAY1);
+    assertThat(alpha.get("xirr")).isNotNull();
+    assertThat(alpha.get("xirr_reason")).isNull();
+    assertThat(alpha.get("street_yield")).isNotNull();
+    assertThat(alpha.get("vwap_yield")).isNotNull();
+    assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
+    assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
+    assertThat(alpha.get("calculation_version")).isEqualTo(1);
+    assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
+    assertThat(alpha.get("accrued_interest")).isNotNull();
+    assertThat(alpha.get("dirty_price")).isNotNull();
+    assertThat(alpha.get("computed_at")).isNotNull();
+    assertThat(yieldRow(BETA, DAY1)).containsEntry("xirr_reason", "NO_CASH_FLOWS");
+    assertThat(jobStatus(job)).isEqualTo("COMPLETED");
+  }
+
+  // I-YLD-02: bhavcopy; a failure after the records are written rolls everything back
+  @Test
+  void failureAfterTheRecordsRollsBackSummariesAndRecordsAndTheRetryWritesThemOnce() {
+    ClaimedJob job = startBhavcopy("run_b1", DAY1);
+    ClaimedJob notRunning = new ClaimedJob(job.job(), UUID.randomUUID(), job.attemptNumber());
+    List<DailyMarketSummary> accepted = List.of(summary(job, BETA, DAY1, "BSE", "99.00"));
+
+    assertThatThrownBy(() -> bhavcopy.publish(notRunning, accepted, List.of(), outcome()))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(summaryCount()).isZero();
+    assertThat(yieldCount()).isZero();
+
+    bhavcopy.publish(job, accepted, List.of(), outcome());
+
+    assertThat(summaryCount()).isOne();
+    assertThat(yieldCount()).isOne();
+  }
+
+  // I-YLD-02: a failing store fails the bhavcopy job's publication and leaves nothing
+  @Test
+  void failingYieldStoreFailsTheBhavcopyPublication() {
+    failEveryYieldWrite();
+    ClaimedJob job = startBhavcopy("run_b1", DAY1);
+
+    assertThatThrownBy(
+            () ->
+                bhavcopy.publish(
+                    job, List.of(summary(job, BETA, DAY1, "BSE", "99.00")), List.of(), outcome()))
+        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+
+    assertThat(summaryCount()).isZero();
+    assertThat(securityCount()).isZero();
+    assertThat(jobStatus(job)).isEqualTo("PROCESSING");
+  }
+
+  // I-YLD-02: NSDL; a failure after the recompute rolls back the cash flows and the records
+  @Test
+  void failureAfterTheNsdlRecomputeRollsBackTheCashFlowsAndTheOldRecordsStay() {
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+    assertThat(yieldRow(ALPHA, DAY1)).containsEntry("xirr_reason", "NO_CASH_FLOWS");
+    ClaimedJob job = startNsdl("run_n1");
+    ClaimedJob notRunning = new ClaimedJob(job.job(), UUID.randomUUID(), job.attemptNumber());
+
+    assertThatThrownBy(
+            () ->
+                nsdl.publish(
+                    notRunning, nsdlDetails(job, ALPHA, true), FILES, JobStatus.COMPLETED, 0))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(cashFlowCount()).isZero();
+    assertThat(yieldRow(ALPHA, DAY1)).containsEntry("xirr_reason", "NO_CASH_FLOWS");
+
+    nsdl.publish(job, nsdlDetails(job, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+
+    assertThat(cashFlowCount()).isEqualTo(4);
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+  }
+
+  // I-YLD-02: a failing store fails the NSDL job's publication too
+  @Test
+  void failingYieldStoreFailsTheNsdlPublicationAndKeepsTheCashFlowsOut() {
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+    failEveryYieldWrite();
+    ClaimedJob job = startNsdl("run_n1");
+
+    assertThatThrownBy(
+            () -> nsdl.publish(job, nsdlDetails(job, ALPHA, true), FILES, JobStatus.COMPLETED, 0))
+        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+
+    assertThat(cashFlowCount()).isZero();
+    assertThat(jobStatus(job)).isEqualTo("PROCESSING");
+  }
+
+  // I-YLD-03: appending cash flows recomputes the window in the same transaction
+  @Test
+  void nsdlPublishRecomputesTheWindowAndLeavesAnOlderSummaryAndAnIdenticalRequestAlone() {
+    publishBhavcopy("run_b0", "2025-06-02", ALPHA, "100.00");
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+    Map<String, Object> outside = yieldRow(ALPHA, "2025-06-02");
+    ClaimedJob job = startNsdl("run_n1");
+
+    PublishedDetails first =
+        nsdl.publish(job, nsdlDetails(job, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+
+    assertThat(first.yields().counts().count("AVAILABLE")).isOne();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr")).isNotNull();
+    assertThat(yieldRow(ALPHA, "2025-06-02")).isEqualTo(outside);
+    Map<String, Object> computed = yieldRow(ALPHA, DAY1);
+
+    ClaimedJob again = startNsdl("run_n2");
+    PublishedDetails second =
+        nsdl.publish(again, nsdlDetails(again, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+
+    assertThat(second.yields())
+        .isEqualTo(com.bondplatform.dataprocessing.publication.domain.YieldWrite.NONE);
+    assertThat(yieldRow(ALPHA, DAY1)).isEqualTo(computed);
+  }
+
+  // I-YLD-05: reprocessing rewrites identical figures; an older file changes only its own date
+  @Test
+  void reprocessingAndALateOlderFileWriteIdenticalFiguresAndOnlyTheirOwnDate() {
+    ClaimedJob nsdlJob = startNsdl("run_n1");
+    nsdl.publish(nsdlJob, nsdlDetails(nsdlJob, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+    publishBhavcopy("run_b2", DAY2, ALPHA, "101.00");
+    Map<String, Object> day2 = yieldRow(ALPHA, DAY2);
+
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+
+    assertThat(yieldRow(ALPHA, DAY2)).isEqualTo(day2);
+    Map<String, Object> day1 = yieldRow(ALPHA, DAY1);
+    publishBhavcopy("run_b3", DAY1, ALPHA, "100.00");
+    Map<String, Object> rerun = new LinkedHashMap<>(yieldRow(ALPHA, DAY1));
+    Map<String, Object> before = new LinkedHashMap<>(day1);
+    Object rewritten = rerun.remove("computed_at");
+    before.remove("computed_at");
+    assertThat(rewritten).isNotNull();
+    assertThat(rerun).isEqualTo(before);
+    assertThat(yieldCount()).isEqualTo(2);
+  }
+
+  // I-YLD-04: an NSDL transaction holding the row makes the bhavcopy wait, then compute from it
+  @Test
+  void bhavcopyWaitsForAnNsdlTransactionHoldingTheRowAndThenComputesFromItsCashFlows()
+      throws Exception {
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+    ClaimedJob nsdlJob = startNsdl("run_n1");
+    ClaimedJob bhavcopyJob = startBhavcopy("run_b2", DAY2);
+    CountDownLatch holding = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      final Future<?> holder =
+          pool.submit(
+              () ->
+                  transactions.executeWithoutResult(
+                      status -> {
+                        nsdl.publish(
+                            nsdlJob,
+                            nsdlDetails(nsdlJob, ALPHA, true),
+                            FILES,
+                            JobStatus.COMPLETED,
+                            0);
+                        holding.countDown();
+                        await(release);
+                      }));
+      assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+      Future<PublishedSummaries> waiting =
+          pool.submit(
+              () ->
+                  bhavcopy.publish(
+                      bhavcopyJob,
+                      List.of(summary(bhavcopyJob, ALPHA, DAY2, "BSE", "100.00")),
+                      List.of(),
+                      outcome()));
+      awaitLockWait();
+      assertThat(waiting.isDone()).isFalse();
+      release.countDown();
+      holder.get(30, TimeUnit.SECONDS);
+      waiting.get(30, TimeUnit.SECONDS);
+    }
+
+    assertThat(yieldRow(ALPHA, DAY2).get("xirr_reason")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+  }
+
+  // I-YLD-04: the other order; the NSDL recompute waits and then includes the new summary
+  @Test
+  void nsdlWaitsForABhavcopyTransactionHoldingTheRowAndThenRecomputesItsSummary() throws Exception {
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+    ClaimedJob bhavcopyJob = startBhavcopy("run_b2", DAY2);
+    ClaimedJob nsdlJob = startNsdl("run_n1");
+    CountDownLatch holding = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      final Future<?> holder =
+          pool.submit(
+              () ->
+                  transactions.executeWithoutResult(
+                      status -> {
+                        bhavcopy.publish(
+                            bhavcopyJob,
+                            List.of(summary(bhavcopyJob, ALPHA, DAY2, "BSE", "100.00")),
+                            List.of(),
+                            outcome());
+                        holding.countDown();
+                        await(release);
+                      }));
+      assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+      Future<PublishedDetails> waiting =
+          pool.submit(
+              () ->
+                  nsdl.publish(
+                      nsdlJob, nsdlDetails(nsdlJob, ALPHA, true), FILES, JobStatus.COMPLETED, 0));
+      awaitLockWait();
+      assertThat(waiting.isDone()).isFalse();
+      release.countDown();
+      holder.get(30, TimeUnit.SECONDS);
+      waiting.get(30, TimeUnit.SECONDS);
+    }
+
+    assertThat(yieldRow(ALPHA, DAY2).get("xirr_reason")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+  }
+
+  // I-YLD-04: two bhavcopies of different trade dates over the same ISINs never deadlock
+  @Test
+  void twoBhavcopiesOfDifferentDatesOverTheSameIsinsBothComplete() throws Exception {
+    ClaimedJob first = startBhavcopy("run_b1", DAY1);
+    ClaimedJob second = startBhavcopy("run_b2", DAY2);
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      List<Future<PublishedSummaries>> results = new ArrayList<>();
+      results.add(
+          pool.submit(
+              () ->
+                  bhavcopy.publish(
+                      first,
+                      List.of(
+                          summary(first, BETA, DAY1, "BSE", "99.00"),
+                          summary(first, ALPHA, DAY1, "BSE", "100.00")),
+                      List.of(),
+                      outcome())));
+      results.add(
+          pool.submit(
+              () ->
+                  bhavcopy.publish(
+                      second,
+                      List.of(
+                          summary(second, ALPHA, DAY2, "BSE", "100.00"),
+                          summary(second, BETA, DAY2, "BSE", "99.00")),
+                      List.of(),
+                      outcome())));
+      for (Future<PublishedSummaries> result : results) {
+        result.get(60, TimeUnit.SECONDS);
+      }
+    }
+
+    assertThat(yieldCount()).isEqualTo(4);
+  }
+
+  // I-YLD-02 (R3 of the D-2b review): the wired use cases run only inside a transaction
+  @Test
+  void theWiredYieldPortsRefuseToRunOutsideATransactionAndJoinOneInside() {
+    Instant now = Instant.parse("2026-10-07T00:00:00Z");
+
+    assertThatThrownBy(() -> recorder.recordFor(List.of(), now))
+        .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+    assertThatThrownBy(() -> recomputer.recomputeFor(Isin.of(ALPHA), now))
+        .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+
+    com.bondplatform.dataprocessing.publication.domain.YieldCounts joined =
+        Objects.requireNonNull(transactions.execute(status -> recorder.recordFor(List.of(), now)));
+    com.bondplatform.dataprocessing.publication.domain.YieldCounts recomputed =
+        Objects.requireNonNull(
+            transactions.execute(status -> recomputer.recomputeFor(Isin.of(ALPHA), now)));
+    assertThat(joined.total()).isZero();
+    assertThat(recomputed.total()).isZero();
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      if (!latch.await(60, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("The test never released the transaction");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** Polls until a backend waits for a row lock, so the test never sleeps for a guessed time. */
+  private void awaitLockWait() throws InterruptedException {
+    for (int attempt = 0; attempt < 300; attempt++) {
+      long waiting =
+          jdbc.sql(
+                  "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                      + " AND datname = current_database()")
+              .query(Long.class)
+              .single();
+      if (waiting > 0) {
+        return;
+      }
+      Thread.sleep(100);
+    }
+    throw new IllegalStateException("No transaction waited for the row lock");
+  }
+
+  private void failEveryYieldWrite() {
+    jdbc.sql(
+            "CREATE FUNCTION securities_data.fail_yield_write() RETURNS trigger LANGUAGE plpgsql"
+                + " AS $$ BEGIN RAISE EXCEPTION 'injected yield store failure'; END $$")
+        .update();
+    jdbc.sql(
+            "CREATE TRIGGER fail_yield_write BEFORE INSERT OR UPDATE ON"
+                + " securities_data.security_yields FOR EACH ROW EXECUTE FUNCTION"
+                + " securities_data.fail_yield_write()")
+        .update();
+  }
+
+  private void publishBhavcopy(String run, String tradeDate, String isin, String close) {
+    ClaimedJob job = startBhavcopy(run, tradeDate);
+    bhavcopy.publish(
+        job, List.of(summary(job, isin, tradeDate, "BSE", close)), List.of(), outcome());
+  }
+
+  private ClaimedJob startBhavcopy(String fetchRunId, String tradeDate) {
+    return start(SubmissionEvents.bse(fetchRunId, tradeDate));
+  }
+
+  private ClaimedJob startNsdl(String fetchRunId) {
+    return start(SubmissionEvents.nsdl(fetchRunId, ALPHA));
+  }
+
+  private ClaimedJob start(Map<String, Object> event) {
+    JobId id = admitSubmission.admit(SubmissionEvents.submissionOf(event), event).jobId();
+    UUID runId = UUID.randomUUID();
+    return Objects.requireNonNull(
+        transactions.execute(
+            status -> {
+              var job = jobRuns.lockForRun(id).orElseThrow();
+              jobRuns.startRun(id, runId, 1, Instant.parse("2026-10-07T00:00:00Z"));
+              return new ClaimedJob(job, runId, 1);
+            }));
+  }
+
+  private static DailyMarketSummary summary(
+      ClaimedJob job, String isin, String tradeDate, String exchange, String close) {
+    return new DailyMarketSummary(
+        Isin.of(isin),
+        TradeDate.parseIso(tradeDate),
+        ExchangeName.of(exchange),
+        "973812",
+        null,
+        null,
+        null,
+        new BigDecimal(close),
+        new BigInteger("1000"),
+        BigInteger.ONE,
+        new BigDecimal("100000.00"),
+        new BigDecimal("100.00"),
+        new SourceReference(job.job().id(), "BSE_fgroup.csv", "2"));
+  }
+
+  /** The bond's allotment and redemption dates, and four schedule cash flows when asked. */
+  private static SecurityDetails nsdlDetails(ClaimedJob job, String isin, boolean withCashFlows) {
+    JobId id = job.job().id();
+    SourceReference source = new SourceReference(id, isin + "_cash-flow.json", "$.cashFlow");
+    Map<String, SecurityScalars.Field> fields = new LinkedHashMap<>();
+    fields.put(
+        "allotmentDate",
+        new SecurityScalars.Field(new SecurityValue.Date(LocalDate.parse("2026-07-15")), source));
+    fields.put(
+        "redemptionDate",
+        new SecurityScalars.Field(new SecurityValue.Date(LocalDate.parse("2028-01-15")), source));
+    List<SecurityEntry<CashFlow>> flows =
+        withCashFlows
+            ? List.of(
+                flow(isin, source, "Interest", "2027-01-15", "5.00"),
+                flow(isin, source, "Interest", "2027-07-15", "5.00"),
+                flow(isin, source, "Interest", "2028-01-15", "5.00"),
+                flow(isin, source, "Full Redemption", "2028-01-15", "100.00"))
+            : List.of();
+    return new SecurityDetails(
+        Isin.of(isin),
+        new SecurityScalars(fields),
+        new SecurityCollections(flows, List.of(), List.of(), List.of()));
+  }
+
+  private static SecurityEntry<CashFlow> flow(
+      String isin, SourceReference source, String type, String due, String amount) {
+    return new SecurityEntry<>(
+        Isin.of(isin),
+        new CashFlow(
+            CashFlow.SourceCategory.SCHEDULE,
+            type,
+            null,
+            LocalDate.parse(due),
+            new BigDecimal(amount),
+            null,
+            null),
+        source);
+  }
+
+  private static JobOutcome outcome() {
+    return new JobOutcome(
+        JobStatus.COMPLETED,
+        "{\"sourceRecords\":2,\"acceptedRows\":2,\"invalidRows\":0,\"supersededRows\":0}",
+        0);
+  }
+
+  private Map<String, Object> yieldRow(String isin, String tradeDate) {
+    return jdbc.sql(
+            "SELECT * FROM securities_data.security_yields WHERE isin = :isin"
+                + " AND trade_date = :date AND exchange_name = 'BSE'")
+        .param("isin", isin)
+        .param("date", LocalDate.parse(tradeDate))
+        .query()
+        .singleRow();
+  }
+
+  private long yieldCount() {
+    return count("security_yields");
+  }
+
+  private long summaryCount() {
+    return count("security_daily_market_summaries");
+  }
+
+  private long securityCount() {
+    return count("securities");
+  }
+
+  private long cashFlowCount() {
+    return count("security_cash_flows");
+  }
+
+  private long count(String table) {
+    return jdbc.sql("SELECT count(*) FROM securities_data." + table).query(Long.class).single();
+  }
+
+  private String jobStatus(ClaimedJob job) {
+    return jdbc.sql("SELECT status FROM data_processing.ingestion_requests WHERE id = :id")
+        .param("id", job.job().id().value())
+        .query(String.class)
+        .single();
+  }
+}

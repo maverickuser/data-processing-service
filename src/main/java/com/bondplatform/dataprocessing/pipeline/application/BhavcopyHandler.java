@@ -17,6 +17,8 @@ import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
 import com.bondplatform.dataprocessing.mapping.domain.DailyMarketSummaryMapper;
 import com.bondplatform.dataprocessing.mapping.domain.ExchangeCouponMapper;
 import com.bondplatform.dataprocessing.publication.application.PublishDailyMarketSummaries;
+import com.bondplatform.dataprocessing.publication.application.PublishedSummaries;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
 import com.bondplatform.dataprocessing.publication.domain.ExchangeCoupon;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
@@ -40,8 +42,9 @@ import org.springframework.transaction.support.TransactionOperations;
  * While rows are handed over it writes each to the canonical file, stores quarantined rows in
  * bounded batches, each in its own transaction, and maps accepted rows to summaries and coupon
  * rates. Only then is the canonical file stored and its key recorded on the run. Last, the
- * summaries and the job's outcome are published in one transaction. A file rejected as a whole
- * fails the job without a retry and changes no summary.
+ * summaries, their yields and the job's outcome are published in one transaction, and the yield
+ * metric is recorded once it has committed. A file rejected as a whole fails the job without a
+ * retry and changes no summary.
  */
 public class BhavcopyHandler implements DatasetHandler {
 
@@ -56,6 +59,7 @@ public class BhavcopyHandler implements DatasetHandler {
   private final RejectedRecordStore rejectedRecords;
   private final JobCompletion completion;
   private final PublishDailyMarketSummaries publication;
+  private final YieldMetrics yieldMetrics;
   private final TransactionOperations transactions;
 
   /**
@@ -74,6 +78,7 @@ public class BhavcopyHandler implements DatasetHandler {
       RejectedRecordStore rejectedRecords,
       JobCompletion completion,
       PublishDailyMarketSummaries publication,
+      YieldMetrics yieldMetrics,
       TransactionOperations transactions) {
     if (!(contracts.source() instanceof SourceContract.Csv csv)) {
       throw new IllegalArgumentException(
@@ -90,6 +95,7 @@ public class BhavcopyHandler implements DatasetHandler {
     this.rejectedRecords = rejectedRecords;
     this.completion = completion;
     this.publication = publication;
+    this.yieldMetrics = yieldMetrics;
     this.transactions = transactions;
   }
 
@@ -153,8 +159,11 @@ public class BhavcopyHandler implements DatasetHandler {
         case CsvCanonicalizer.Outcome.Completed completed -> {
           rejected.flush();
           completion.recordCanonicalFile(job, canonical.commit());
-          publication.publish(
-              job, accepted, coupons, completed.counts().outcome(rejected.issueCount()));
+          PublishedSummaries published =
+              publication.publish(
+                  job, accepted, coupons, completed.counts().outcome(rejected.issueCount()));
+          // The publication has committed: the metric describes records that exist.
+          yieldMetrics.record(YieldMetrics.Trigger.BHAVCOPY, published.yields());
         }
       }
     }

@@ -15,10 +15,13 @@ import com.bondplatform.dataprocessing.publication.domain.ExchangeCoupon;
 import com.bondplatform.dataprocessing.publication.domain.LockedSecurity;
 import com.bondplatform.dataprocessing.publication.domain.SecurityDetailsRequest;
 import com.bondplatform.dataprocessing.publication.domain.StoredCoupon;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.supplier.IdSupplier;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -40,8 +43,9 @@ import org.springframework.transaction.annotation.Transactional;
  * traded security in ISIN order, stores the coupon rates the file reports where they take
  * precedence (decision 0004), records one security-details request in the outbox for each security
  * it created and for each one {@link DetailsRequestPolicy} asks again for (LLD section 14.3,
- * decision 0005), upserts every summary, and finishes the job. A failure at any step rolls back
- * every summary, security, coupon, and request of the file.
+ * decision 0005), upserts every summary, records the yield of each BSE summary (LLD section 24.7,
+ * decision 0020), and finishes the job. A failure at any step rolls back every summary, security,
+ * coupon, and request of the file.
  *
  * <p>A file's rate that differs from a stored NSDL rate is logged as a warning; the file's rate is
  * stored all the same.
@@ -52,6 +56,7 @@ public class PublishDailyMarketSummaries {
 
   private final SecurityRepository securities;
   private final DailyMarketSummaryRepository summaries;
+  private final SummaryYieldRecorder yields;
   private final JobCompletion completion;
   private final OutboxEventStore outbox;
   private final IdSupplier ids;
@@ -66,6 +71,7 @@ public class PublishDailyMarketSummaries {
   public PublishDailyMarketSummaries(
       SecurityRepository securities,
       DailyMarketSummaryRepository summaries,
+      SummaryYieldRecorder yields,
       JobCompletion completion,
       OutboxEventStore outbox,
       IdSupplier ids,
@@ -73,6 +79,7 @@ public class PublishDailyMarketSummaries {
       URI eventSource) {
     this.securities = securities;
     this.summaries = summaries;
+    this.yields = yields;
     this.completion = completion;
     this.outbox = outbox;
     this.ids = ids;
@@ -87,12 +94,12 @@ public class PublishDailyMarketSummaries {
    * @param accepted the summaries of every accepted row, in file order
    * @param coupons the coupon rates of the accepted rows that report one
    * @param outcome the job's final status, counts, and error count
-   * @return the ISINs whose securities this call created; their details are already requested, as
-   *     are those of the existing securities asked for again
+   * @return the ISINs whose securities this call created, and what the yield step wrote, for the
+   *     caller's metric; returned once the transaction has committed
    * @throws IllegalStateException if the job is not running this attempt; nothing is stored
    */
   @Transactional
-  public Set<Isin> publish(
+  public PublishedSummaries publish(
       ClaimedJob job,
       List<DailyMarketSummary> accepted,
       List<ExchangeCoupon> coupons,
@@ -106,8 +113,17 @@ public class PublishDailyMarketSummaries {
     storeCoupons(job, coupons, locked, now);
     requestDetails(isins, created, coupons, locked, now);
     summaries.upsertAll(accepted, now);
+    YieldWrite written = recordYields(accepted, now);
     completion.complete(job, outcome);
-    return created;
+    return new PublishedSummaries(created, written);
+  }
+
+  /** Records the yields inside the transaction, after the summaries they are computed from. */
+  private YieldWrite recordYields(List<DailyMarketSummary> accepted, Instant now) {
+    Instant started = clock.instant();
+    YieldCounts counts = yields.recordFor(accepted, now);
+    return new YieldWrite(
+        counts, Math.max(0, Duration.between(started, clock.instant()).toMillis()));
   }
 
   private void storeCoupons(

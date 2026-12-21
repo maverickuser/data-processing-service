@@ -45,10 +45,10 @@ public final class YieldSolver {
     if (dirtyPrice.signum() <= 0) {
       return new NotConverged();
     }
-    if (f.evaluate(UPPER_BOUND).value().compareTo(dirtyPrice) > 0) {
+    if (valueUntilAbove(f, UPPER_BOUND, dirtyPrice).compareTo(dirtyPrice) > 0) {
       return new OutOfRange(Side.ABOVE);
     }
-    if (f.evaluate(LOWER_BOUND).value().compareTo(dirtyPrice) < 0) {
+    if (valueUntilAbove(f, LOWER_BOUND, dirtyPrice).compareTo(dirtyPrice) < 0) {
       return new OutOfRange(Side.BELOW);
     }
     BigDecimal tolerance = dirtyPrice.multiply(RELATIVE_TOLERANCE);
@@ -75,6 +75,21 @@ public final class YieldSolver {
       previousError = error;
     }
     return new NotConverged();
+  }
+
+  /**
+   * The value the bracket checks compare with the price: for the two present values of this
+   * package, the exact value or a partial sum above {@code cap} that proves the value is above it
+   * (they skip the slope and stop early); for any other function, the full value.
+   */
+  private static BigDecimal valueUntilAbove(PresentValue f, BigDecimal rate, BigDecimal cap) {
+    if (f instanceof XirrPresentValue xirr) {
+      return xirr.valueUntilAbove(rate, cap);
+    }
+    if (f instanceof StreetPresentValue street) {
+      return street.valueUntilAbove(rate, cap);
+    }
+    return f.evaluate(rate).value();
   }
 
   /**

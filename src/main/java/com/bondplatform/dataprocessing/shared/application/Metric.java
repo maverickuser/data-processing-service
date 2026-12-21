@@ -32,7 +32,16 @@ public enum Metric {
   SCREENER_LATENCY("ScreenerLatency", "Milliseconds", List.of("Route", "Refreshed")),
 
   /** How long a successful load of the screener copy took, by what asked for it. */
-  SCREENER_COPY_LOAD("ScreenerCopyLoad", "Milliseconds", List.of("Trigger"));
+  SCREENER_COPY_LOAD("ScreenerCopyLoad", "Milliseconds", List.of("Trigger")),
+
+  /**
+   * How many yield records a publication or recompute wrote, by what computed them and the headline
+   * outcome, and by outcome alone so one alarm covers every trigger (LLD section 24.9).
+   */
+  YIELD_COMPUTATION("YieldComputation", "Count", List.of("Trigger", "Outcome"), List.of("Outcome")),
+
+  /** How long computing and writing the yield records took, by what computed them. */
+  YIELD_COMPUTATION_DURATION("YieldComputationDuration", "Milliseconds", List.of("Trigger"));
 
   private final String metricName;
   private final String unit;

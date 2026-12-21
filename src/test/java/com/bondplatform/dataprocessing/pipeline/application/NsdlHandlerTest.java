@@ -25,16 +25,21 @@ import com.bondplatform.dataprocessing.contract.application.PinnedContracts;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.job.application.JobCompletion;
 import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
+import com.bondplatform.dataprocessing.job.domain.JobOutcome;
 import com.bondplatform.dataprocessing.job.domain.JobStatus;
 import com.bondplatform.dataprocessing.job.domain.ManifestLocation;
 import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest.PinnedContractVersions;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
 import com.bondplatform.dataprocessing.job.domain.StoredJob;
 import com.bondplatform.dataprocessing.publication.application.PublishSecurityDetails;
+import com.bondplatform.dataprocessing.publication.application.PublishedDetails;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.publication.domain.JsonFileCounts;
 import com.bondplatform.dataprocessing.publication.domain.SecurityDetails;
 import com.bondplatform.dataprocessing.publication.domain.SecurityScalars;
 import com.bondplatform.dataprocessing.publication.domain.SecurityValue;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
@@ -56,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -79,9 +85,45 @@ class NsdlHandlerTest {
   private final JsonRejectionStore rejections = mock(JsonRejectionStore.class);
   private final JobCompletion completion = mock(JobCompletion.class);
   private final PublishSecurityDetails publication = mock(PublishSecurityDetails.class);
+  private final YieldMetrics yieldMetrics = mock(YieldMetrics.class);
   private final NsdlHandler handler = handler(CONTRACTS);
   private final ClaimedJob job = claimed(pinnedVersions());
   private final List<ManifestFile> listed = new ArrayList<>();
+
+  @BeforeEach
+  void publicationRecomputesNothing() {
+    when(publication.publish(any(), any(), any(), any(), anyInt()))
+        .thenReturn(
+            new PublishedDetails(new JobOutcome(JobStatus.COMPLETED, "{}", 0), YieldWrite.NONE));
+  }
+
+  // U-YLD-13, I-OPS-05: the metric is recorded after the publication returned, with its trigger
+  @Test
+  void recordsTheYieldMetricOnlyAfterThePublicationCommitted() {
+    givenSample("isin-details", EARLY);
+    givenStored(0);
+    YieldWrite written = new YieldWrite(YieldCounts.of(List.of("AVAILABLE")), 7);
+    when(publication.publish(any(), any(), any(), any(), anyInt()))
+        .thenReturn(new PublishedDetails(new JobOutcome(JobStatus.COMPLETED, "{}", 0), written));
+
+    handler.process(job);
+
+    InOrder order = inOrder(publication, yieldMetrics);
+    order.verify(publication).publish(eq(job), any(), any(), any(), anyInt());
+    order.verify(yieldMetrics).record(YieldMetrics.Trigger.NSDL, written);
+  }
+
+  @Test
+  void recordsNoYieldMetricWhenThePublicationFails() {
+    givenSample("isin-details", EARLY);
+    givenStored(0);
+    when(publication.publish(any(), any(), any(), any(), anyInt()))
+        .thenThrow(new IllegalStateException());
+
+    assertThatThrownBy(() -> handler.process(job)).isInstanceOf(IllegalStateException.class);
+
+    verifyNoInteractions(yieldMetrics);
+  }
 
   @Test
   void handlesTheNsdlDataset() {
@@ -312,6 +354,7 @@ class NsdlHandlerTest {
         rejections,
         completion,
         publication,
+        yieldMetrics,
         TransactionOperations.withoutTransaction());
   }
 

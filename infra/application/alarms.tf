@@ -63,6 +63,23 @@ resource "aws_cloudwatch_metric_alarm" "failed_jobs" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
+# Any bond whose yield calculation threw (LLD section 24.9, decision 0020). The publication itself
+# succeeded; the record holds CALCULATION_ERROR. The runbook is in LLD section 24.9.
+resource "aws_cloudwatch_metric_alarm" "yield_calculation_errors" {
+  alarm_name          = "${local.name}-yield-calculation-errors"
+  alarm_description   = "A bond yield could not be calculated; the publication itself succeeded. See LLD section 24.9, runbook."
+  namespace           = local.metric_namespace
+  metric_name         = "YieldComputation"
+  dimensions          = { Outcome = "CALCULATION_ERROR" }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
 resource "aws_cloudwatch_metric_alarm" "stuck_jobs" {
   alarm_name          = "${local.name}-stuck-jobs"
   alarm_description   = "The sweeper failed a job that made no progress."

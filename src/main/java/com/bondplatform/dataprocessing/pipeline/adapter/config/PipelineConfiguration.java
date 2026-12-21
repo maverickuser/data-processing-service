@@ -12,6 +12,7 @@ import com.bondplatform.dataprocessing.pipeline.application.BhavcopyHandler;
 import com.bondplatform.dataprocessing.pipeline.application.NsdlHandler;
 import com.bondplatform.dataprocessing.publication.application.PublishDailyMarketSummaries;
 import com.bondplatform.dataprocessing.publication.application.PublishSecurityDetails;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.source.application.LoadManifest;
 import com.bondplatform.dataprocessing.source.application.SourceObjectReader;
 import org.springframework.context.annotation.Bean;
@@ -41,6 +42,7 @@ public class PipelineConfiguration {
       JsonRejectionStore rejections,
       JobCompletion completion,
       PublishSecurityDetails publication,
+      YieldMetrics yieldMetrics,
       TransactionOperations transactions) {
     return new NsdlHandler(
         contracts.contractsFor(NSDL_SECURITY),
@@ -52,6 +54,7 @@ public class PipelineConfiguration {
         rejections,
         completion,
         publication,
+        yieldMetrics,
         transactions);
   }
 
@@ -66,6 +69,7 @@ public class PipelineConfiguration {
       RejectedRecordStore rejectedRecords,
       JobCompletion completion,
       PublishDailyMarketSummaries publication,
+      YieldMetrics yieldMetrics,
       TransactionOperations transactions) {
     return new BhavcopyHandler(
         contracts.contractsFor(BSE_DEBT_TRADES),
@@ -76,6 +80,7 @@ public class PipelineConfiguration {
         rejectedRecords,
         completion,
         publication,
+        yieldMetrics,
         transactions);
   }
 }

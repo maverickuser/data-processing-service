@@ -7,7 +7,11 @@ import static org.mockito.Mockito.mock;
 import com.bondplatform.dataprocessing.job.application.JobCompletion;
 import com.bondplatform.dataprocessing.outbox.application.OutboxEventStore;
 import com.bondplatform.dataprocessing.publication.application.DailyMarketSummaryRepository;
+import com.bondplatform.dataprocessing.publication.application.SecurityCollectionRepository;
 import com.bondplatform.dataprocessing.publication.application.SecurityRepository;
+import com.bondplatform.dataprocessing.publication.application.SecurityYieldRecomputer;
+import com.bondplatform.dataprocessing.publication.application.SummaryYieldRecorder;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import com.bondplatform.dataprocessing.shared.supplier.IdSupplier;
 import java.net.URI;
 import java.time.Clock;
@@ -47,11 +51,27 @@ class PublicationPropertiesTest {
                 .publishDailyMarketSummaries(
                     mock(SecurityRepository.class),
                     mock(DailyMarketSummaryRepository.class),
+                    mock(SummaryYieldRecorder.class),
                     mock(JobCompletion.class),
                     mock(OutboxEventStore.class),
                     mock(IdSupplier.class),
                     Clock.systemUTC(),
                     properties))
         .isNotNull();
+  }
+
+  @Test
+  void configurationCreatesTheSecurityDetailsPublisherAndTheYieldMetrics() {
+    PublicationConfiguration configuration = new PublicationConfiguration();
+
+    assertThat(
+            configuration.publishSecurityDetails(
+                mock(SecurityRepository.class),
+                mock(SecurityCollectionRepository.class),
+                mock(SecurityYieldRecomputer.class),
+                mock(JobCompletion.class),
+                Clock.systemUTC()))
+        .isNotNull();
+    assertThat(configuration.yieldMetrics(mock(Metrics.class))).isNotNull();
   }
 }

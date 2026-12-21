@@ -156,6 +156,28 @@ class BhavcopyProcessingIT extends PostgresIntegrationTest {
               assertThat(line.path("JobOutcome").asLong()).isOne();
             });
     assertThat(JsonLines.metric(output, "RunDuration")).hasSize(1);
+    // I-OPS-05 (the worker's yield part): both bonds have no NSDL data, so both are NO_CASH_FLOWS
+    assertThat(JsonLines.log(output, "Yields recorded").path("message").asString())
+        .startsWith("Yields recorded, summaries=2, available=0")
+        .contains("noCashFlows=2")
+        .doesNotContain("100.5")
+        .doesNotContain("1000");
+    assertThat(JsonLines.metric(output, "YieldComputation"))
+        .singleElement()
+        .satisfies(
+            line -> {
+              assertThat(line.path("Trigger").asString()).isEqualTo("bhavcopy");
+              assertThat(line.path("Outcome").asString()).isEqualTo("NO_CASH_FLOWS");
+              assertThat(line.path("YieldComputation").asLong()).isEqualTo(2);
+            });
+    assertThat(JsonLines.metric(output, "YieldComputationDuration"))
+        .singleElement()
+        .satisfies(line -> assertThat(line.path("Trigger").asString()).isEqualTo("bhavcopy"));
+    assertThat(
+            jdbc.sql("SELECT count(*) FROM securities_data.security_yields")
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
   }
 
   // I-CSV-02 end to end, I-EVT-04
