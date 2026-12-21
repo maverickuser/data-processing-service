@@ -125,32 +125,49 @@ class BondYieldLoadIT {
         UNION ALL SELECT '%s', DATE '2026-12-15', DATE '2036-12-15', now(), now()
         """
             .formatted(BONDS, HEAVY_ISIN));
+    // A mix, by n mod 8: two par 9% bonds, a deep discount, a premium, an amortising bond, a
+    // zero-coupon bond, one priced far below its cash flows (out of range) and a long low coupon.
+    // Every bond has 120 monthly cash flows except the zero-coupon bond's single payment.
     master.execute(
         """
         INSERT INTO securities_data.security_cash_flows (id, isin, event_type, due_date, amount_payable,
           source_request_id, source_file, source_location, first_recorded_at, source_category)
         SELECT gen_random_uuid(), s.isin,
-               CASE WHEN m = %d THEN 'Full Redemption' ELSE 'Interest' END,
+               CASE WHEN m = %1$d THEN 'Full Redemption'
+                    WHEN k = 4 AND m > 108 THEN 'Partial Redemption'
+                    ELSE 'Interest' END,
                (DATE '2026-12-15' + (m || ' month')::interval)::date,
-               CASE WHEN m = %d THEN 100 ELSE 0.75 END,
+               CASE WHEN m = %1$d AND k = 5 THEN 250
+                    WHEN m = %1$d THEN 100
+                    WHEN k = 4 AND m > 108 THEN 8
+                    WHEN k = 3 THEN 1.25
+                    WHEN k = 7 THEN 0.20
+                    ELSE 0.75 END,
                gen_random_uuid(), 'f.json', '$', now(), 'SCHEDULE'
-        FROM securities_data.securities s, generate_series(1, %d) m
+        FROM (SELECT isin, CASE WHEN isin = '%2$s' THEN 0 ELSE substr(isin, 5)::int %% 8 END k
+              FROM securities_data.securities) s,
+             generate_series(1, %1$d) m
+        WHERE k <> 5 OR m = %1$d
         """
-            .formatted(CASH_FLOWS, CASH_FLOWS, CASH_FLOWS));
+            .formatted(CASH_FLOWS, HEAVY_ISIN));
     master.execute(
         """
         INSERT INTO securities_data.security_daily_market_summaries (isin, trade_date, exchange_name,
           close_price, face_value, traded_volume, turnover, source_request_id, source_file,
           source_location, created_at, updated_at)
-        SELECT s.isin, d::date, 'BSE', 100 + (random() * 2), 100, 1000, 100000,
-               gen_random_uuid(), 'b.csv', '2', now(), now()
+        SELECT s.isin, d::date, 'BSE',
+               CASE WHEN s.isin = '%2$s' THEN 96 + (d::date - DATE '%3$s') %% 9
+                    ELSE CASE substr(s.isin, 5)::int %% 8
+                      WHEN 2 THEN 62.5 WHEN 3 THEN 121 WHEN 4 THEN 104.2 WHEN 5 THEN 95
+                      WHEN 6 THEN 15 WHEN 7 THEN 88 ELSE 100.5 END END,
+               100, 1000, 100000, gen_random_uuid(), 'b.csv', '2', now(), now()
         FROM securities_data.securities s,
-             generate_series(DATE '%s' - %d, DATE '%s', interval '1 day') d
-        WHERE s.isin = '%s' OR d::date = DATE '%s'
+             generate_series(DATE '%3$s' - %1$d, DATE '%3$s', interval '1 day') d
+        WHERE s.isin = '%2$s' OR d::date = DATE '%3$s'
         """
-            .formatted(TRADE_DAY, SUMMARIES - 1, TRADE_DAY, HEAVY_ISIN, TRADE_DAY));
+            .formatted(SUMMARIES - 1, HEAVY_ISIN, TRADE_DAY));
     report.add(
-        "Seed: %d bonds x %d cash flows, %d BSE summaries (%d on %s, %d for %s)"
+        "Seed: %d bonds (a mix of 8 kinds) of up to %d cash flows, %d BSE summaries (%d on %s, %d for %s)"
             .formatted(
                 BONDS + 1,
                 CASH_FLOWS,
@@ -196,9 +213,9 @@ class BondYieldLoadIT {
             calculation,
             Clock.systemUTC());
 
-    List<DailyMarketSummary> file = bhavcopy();
+    List<DailyMarketSummary> file = bhavcopy(jdbc);
     JdbcBondYieldInputs reads = new JdbcBondYieldInputs(jdbc);
-    List<Isin> traded = bhavcopy().stream().map(DailyMarketSummary::isin).toList();
+    List<Isin> traded = file.stream().map(DailyMarketSummary::isin).toList();
     measure(
         "reading the inputs of the %d bonds only".formatted(BONDS),
         () -> {
@@ -221,8 +238,8 @@ class BondYieldLoadIT {
     assertThat(bhavcopy.counts().total()).isEqualTo(BONDS);
     assertThat(nsdl.counts().total()).isEqualTo(SUMMARIES);
     assertThat(bhavcopy.counts().count(YieldCounts.AVAILABLE))
-        .as("computed, not refused")
-        .isEqualTo(BONDS);
+        .as("most of the mix computes, the rest has a reason")
+        .isBetween(BONDS * 6 / 10, BONDS - 1);
     assertThat(nsdl.counts().count(YieldCounts.AVAILABLE)).isEqualTo(SUMMARIES);
     assertThat(bhavcopy.scaledCpu())
         .as("worker-scaled thread CPU of a bhavcopy of %d bonds", BONDS)
@@ -261,28 +278,28 @@ class BondYieldLoadIT {
   private record Measurement(
       String label, Duration wall, Duration cpu, Duration scaledCpu, YieldCounts counts) {}
 
-  private static List<DailyMarketSummary> bhavcopy() {
-    List<DailyMarketSummary> file = new ArrayList<>();
+  /** The 450 summaries of the trade day, as the file of a bhavcopy would hand them over. */
+  private List<DailyMarketSummary> bhavcopy(NamedParameterJdbcTemplate jdbc) {
     SourceReference source = new SourceReference(new JobId(UUID.randomUUID()), "b.csv", "2");
-    for (int bond = 1; bond <= BONDS + 1; bond++) {
-      String isin = bond <= BONDS ? "INE0%08d".formatted(bond) : HEAVY_ISIN;
-      file.add(
-          new DailyMarketSummary(
-              Isin.of(isin),
-              TradeDate.parseIso(TRADE_DAY),
-              ExchangeName.of("BSE"),
-              null,
-              null,
-              null,
-              null,
-              new BigDecimal("100.50"),
-              BigInteger.valueOf(1000),
-              null,
-              new BigDecimal("100000.00"),
-              new BigDecimal("100.00"),
-              source));
-    }
-    return file.subList(0, BONDS);
+    return jdbc.query(
+        "SELECT isin, close_price FROM securities_data.security_daily_market_summaries"
+            + " WHERE trade_date = :day AND isin <> :heavy ORDER BY isin",
+        Map.of("day", java.sql.Date.valueOf(TRADE_DAY), "heavy", HEAVY_ISIN),
+        (row, number) ->
+            new DailyMarketSummary(
+                Isin.of(row.getString("isin")),
+                TradeDate.parseIso(TRADE_DAY),
+                ExchangeName.of("BSE"),
+                null,
+                null,
+                null,
+                null,
+                row.getBigDecimal("close_price"),
+                BigInteger.valueOf(1000),
+                null,
+                new BigDecimal("100000.00"),
+                new BigDecimal("100.00"),
+                source));
   }
 
   private static String runnerSize() {

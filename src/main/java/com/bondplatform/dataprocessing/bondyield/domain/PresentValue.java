@@ -23,19 +23,4 @@ public interface PresentValue {
    * @throws ArithmeticException when the arithmetic cannot be carried out
    */
   Evaluation evaluate(BigDecimal rate);
-
-  /**
-   * The present value at one yield, or a partial sum proving it exceeds {@code cap}. The solver
-   * uses it for its bracket checks, which need neither the slope nor the sum of cash flows once
-   * they already pass the price. The default evaluates in full.
-   *
-   * @param rate the yield as a decimal, above -1
-   * @param cap the price the caller compares the value with
-   * @return the exact value, or a value above {@code cap} that the exact value is at least as large
-   *     as
-   * @throws ArithmeticException when the arithmetic cannot be carried out
-   */
-  default BigDecimal valueUntilAbove(BigDecimal rate, BigDecimal cap) {
-    return evaluate(rate).value();
-  }
 }

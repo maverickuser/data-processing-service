@@ -87,8 +87,12 @@ public final class StreetPresentValue implements PresentValue {
     return run(rate, true, null);
   }
 
-  @Override
-  public BigDecimal valueUntilAbove(BigDecimal rate, BigDecimal cap) {
+  /**
+   * The value for {@link YieldSolver}'s bracket checks only: the exact value, or a partial sum
+   * above {@code cap} that proves the exact value is above it (the sum stops early when every
+   * amount is non-negative). No slope is computed. Not part of the public contract.
+   */
+  BigDecimal valueUntilAbove(BigDecimal rate, BigDecimal cap) {
     return run(rate, false, nonNegative ? cap : null).value();
   }
 
