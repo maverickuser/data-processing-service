@@ -15,6 +15,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,26 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
         .isEqualTo(new BigDecimal("8750.00"));
     assertThat(facts.scheduledCashFlows().getFirst().firstRecordedAt())
         .isBefore(Instant.now().plusSeconds(1));
+  }
+
+  /** Decision 0020, task D-1b: the scheduled cash flows carry their record date, null if absent. */
+  @Test
+  void scheduledCashFlowsCarryTheirRecordDateOrNull() {
+    security(BOND);
+    cashFlow(BOND, "SCHEDULE", "Interest", "2026-06-02", "93.42", null);
+    cashFlow(BOND, "SCHEDULE", "Full Redemption", "2026-12-02", "1000", null);
+    jdbc.sql(
+            "UPDATE securities_data.security_cash_flows SET record_date = DATE '2026-05-18'"
+                + " WHERE event_type = 'Interest'")
+        .update();
+
+    List<StoredCashFlow> flows = source.read(Isin.of(BOND)).scheduledCashFlows();
+
+    assertThat(flows)
+        .extracting(StoredCashFlow::eventType, StoredCashFlow::recordDate)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple("Interest", LocalDate.parse("2026-05-18")),
+            org.assertj.core.groups.Tuple.tuple("Full Redemption", null));
   }
 
   @Test

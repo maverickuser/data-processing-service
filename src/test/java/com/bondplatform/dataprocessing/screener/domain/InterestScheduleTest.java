@@ -279,6 +279,52 @@ class InterestScheduleTest {
         .isInstanceOf(UnsupportedOperationException.class);
   }
 
+  /** Task D-1b: {@code of} builds the lists of statement 3 and so classifies as the copy does. */
+  @ParameterizedTest(name = "{0}, as of {2}")
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          monthly | 2026-01-15 2026-02-15 2026-03-15 2026-04-15 2026-05-15 2026-06-15 2026-07-15 | 2026-04-20 | 2026-07-15
+          quarterly | 2026-01-15 2026-04-15 2026-07-15 2026-10-15 2027-01-15 2027-04-15 | 2026-08-01 | 2027-04-15
+          half-yearly | 2026-01-15 2026-07-15 2027-01-15 2027-07-15 2028-01-15 2028-07-15 | 2027-01-15 | 2028-07-15
+          yearly | 2025-06-09 2026-06-08 2027-06-08 2028-06-08 2029-06-08 2030-06-08 | 2028-06-07 | 2030-06-08
+          irregular | 2026-01-15 2026-02-01 2026-06-30 2026-07-04 2027-01-01 2028-05-05 | 2026-06-30 | 2028-05-05
+          """)
+  void buildsTheListsOfTheCopyLoadAndSoClassifiesAsTheCopyDoes(
+      String name, String cell, LocalDate asOf, LocalDate redemption) {
+    List<LocalDate> schedule = dates(cell);
+    for (LocalDate asOfDate :
+        List.of(asOf, schedule.getFirst().minusDays(1), schedule.getLast().plusDays(30))) {
+      InterestSchedule built = InterestSchedule.of(schedule, asOfDate);
+
+      assertThat(built).isEqualTo(loaded(schedule, asOfDate));
+      assertThat(built.frequency(redemption, asOfDate))
+          .isEqualTo(loaded(schedule, asOfDate).frequency(redemption, asOfDate));
+    }
+  }
+
+  @Test
+  void ofReadsNoDatesOneDateAndOnlyFutureDates() {
+    LocalDate asOf = LocalDate.parse("2026-06-01");
+
+    assertThat(InterestSchedule.of(List.of(), asOf)).isEqualTo(InterestSchedule.NONE);
+    assertThat(InterestSchedule.of(dates("2026-12-01"), asOf))
+        .isEqualTo(new InterestSchedule(1, dates("2026-12-01"), dates("2026-12-01")));
+    assertThat(InterestSchedule.of(dates("2026-07-01 2026-08-01"), asOf).datesFromAsOf())
+        .isEqualTo(dates("2026-07-01 2026-08-01"));
+  }
+
+  @Test
+  void ofRefusesUnorderedAndDuplicateDates() {
+    LocalDate asOf = LocalDate.parse("2026-06-01");
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> InterestSchedule.of(dates("2026-03-01 2026-02-01"), asOf));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> InterestSchedule.of(dates("2026-03-01 2026-03-01"), asOf));
+  }
+
   /**
    * Returns what statement 3 of LLD section 20.9 loads from a whole ascending schedule for an as-of
    * date: the count capped at 2, up to 5 dates from the latest one on or before the as-of date

@@ -148,6 +148,7 @@ class ScreenerBondDetailResponseTest {
                 new StoredCashFlow(
                     "Interest",
                     AS_OF.plusMonths(6),
+                    null,
                     new BigDecimal("80"),
                     null,
                     Instant.parse("2026-01-01T00:00:00Z"))),

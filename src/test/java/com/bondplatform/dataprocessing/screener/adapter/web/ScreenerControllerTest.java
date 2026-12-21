@@ -186,6 +186,7 @@ class ScreenerControllerTest {
                 new StoredCashFlow(
                     "Full Redemption",
                     LocalDate.parse("2029-06-08"),
+                    null,
                     new BigDecimal("1089400.0"),
                     null,
                     Instant.parse("2026-01-01T00:00:00Z"))),

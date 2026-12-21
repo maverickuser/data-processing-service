@@ -86,8 +86,15 @@ public final class CashFlowScheduler {
     return new CashFlowTable(quantity, payments, perBond, perBond.times(factor), atAsOf);
   }
 
-  /** The entries with a due date, the last recorded per event type and date, in payment order. */
-  private static List<StoredCashFlow> latestPerEvent(List<StoredCashFlow> flows) {
+  /**
+   * Returns the entries with a due date, the last recorded per event type (trimmed, case ignored)
+   * and due date, in payment order (by date, then {@link PaymentKind}). This is the rule of the
+   * cash-flow table, shared with the bond yield (LLD section 24.3).
+   *
+   * @param flows a bond's scheduled cash flows, in any order
+   * @return the entries, each with its kind, amount, record date and recording time; never null
+   */
+  public static List<StoredCashFlow> latestPerEvent(List<StoredCashFlow> flows) {
     Map<String, StoredCashFlow> latest = new LinkedHashMap<>();
     for (StoredCashFlow flow : flows) {
       if (flow.dueDate() == null) {

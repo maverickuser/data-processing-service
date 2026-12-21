@@ -205,6 +205,7 @@ class OutstandingFaceValueTest {
     return new StoredCashFlow(
         eventType,
         date(dueDate),
+        null,
         new BigDecimal(amount),
         newFaceValue == null ? null : new BigDecimal(newFaceValue),
         RECORDED);

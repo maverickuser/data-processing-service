@@ -51,6 +51,7 @@ class GetScreenerBondDetailTest {
               new StoredCashFlow(
                   "Full Redemption",
                   AS_OF.plusYears(1),
+                  null,
                   new BigDecimal("1090"),
                   null,
                   Instant.parse("2026-01-01T00:00:00Z"))));
@@ -202,6 +203,7 @@ class GetScreenerBondDetailTest {
     return new StoredCashFlow(
         eventType,
         dueDate,
+        null,
         new BigDecimal(amount),
         newFaceValue == null ? null : new BigDecimal(newFaceValue),
         Instant.parse("2026-01-01T00:00:00Z"));

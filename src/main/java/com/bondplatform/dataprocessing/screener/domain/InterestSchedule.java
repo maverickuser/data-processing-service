@@ -50,6 +50,33 @@ public record InterestSchedule(
   }
 
   /**
+   * Builds the three lists of the copy's third load statement from a bond's full interest dates, so
+   * that {@link #frequency} classifies them exactly as it does a row read from the copy (LLD
+   * section 24.5).
+   *
+   * @param distinctInterestDates every distinct interest date of the bond, strictly ascending
+   * @param asOfDate the date the dates from the as-of date are read for
+   * @return the schedule: the count capped at 2, up to 5 dates from the latest one on or before
+   *     {@code asOfDate} (from the first when none is), and the last 5; {@link #NONE} without dates
+   * @throws IllegalArgumentException if the dates are not distinct and ascending
+   */
+  public static InterestSchedule of(List<LocalDate> distinctInterestDates, LocalDate asOfDate) {
+    List<LocalDate> dates = checkedAscending(distinctInterestDates);
+    if (dates.isEmpty()) {
+      return NONE;
+    }
+    int start = 0;
+    for (int index = 0; index < dates.size(); index++) {
+      if (!dates.get(index).isAfter(asOfDate)) {
+        start = index;
+      }
+    }
+    List<LocalDate> fromAsOf = dates.subList(start, Math.min(dates.size(), start + MAX_DATES));
+    List<LocalDate> last = dates.subList(Math.max(0, dates.size() - MAX_DATES), dates.size());
+    return new InterestSchedule(Math.min(dates.size(), MAX_COUNTED_DATES), fromAsOf, last);
+  }
+
+  /**
    * Returns the interest frequency by the rule of LLD section 20.6.
    *
    * <p>It is {@link InterestFrequency#AT_MATURITY} when the schedule has exactly one date and it is
@@ -117,6 +144,16 @@ public record InterestSchedule(
         .map(Map.Entry::getKey)
         .findFirst()
         .orElse(InterestFrequency.OTHER);
+  }
+
+  private static List<LocalDate> checkedAscending(List<LocalDate> dates) {
+    List<LocalDate> copy = List.copyOf(dates);
+    for (int index = 1; index < copy.size(); index++) {
+      if (!copy.get(index - 1).isBefore(copy.get(index))) {
+        throw new IllegalArgumentException("Interest dates must be distinct and ascending");
+      }
+    }
+    return copy;
   }
 
   private static List<LocalDate> checkedDates(List<LocalDate> dates) {

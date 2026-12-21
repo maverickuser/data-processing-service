@@ -46,7 +46,7 @@ public class JdbcBondDetailSource implements BondDetailSource {
 
   private static final String SCHEDULED_CASH_FLOWS =
       """
-      SELECT event_type, due_date, amount_payable, new_face_value, first_recorded_at
+      SELECT event_type, due_date, record_date, amount_payable, new_face_value, first_recorded_at
       FROM securities_data.security_cash_flows
       WHERE isin = :isin AND source_category = 'SCHEDULE'
       ORDER BY due_date, first_recorded_at, id
@@ -117,6 +117,7 @@ public class JdbcBondDetailSource implements BondDetailSource {
               return new StoredCashFlow(
                   row.getString("event_type"),
                   row.getObject("due_date", LocalDate.class),
+                  row.getObject("record_date", LocalDate.class),
                   row.getBigDecimal("amount_payable"),
                   row.getBigDecimal("new_face_value"),
                   recordedAt.toInstant());
