@@ -24,11 +24,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The body of {@code GET /v1/screener/bonds} (LLD section 20.7): every property present, a value
- * without a source {@code null}. It never holds a yield, an NSE symbol, a BSE name, an outstanding
- * principal, a field source, a storage location or a source URL (AC-7, AC-8). Enum values are their
- * constant names, except a volume period and a notch, which are written as their wire names ({@code
- * 1M}, {@code AA+}). {@code latestTradeAgeDays} and {@code stale} are the data age of {@code
- * latestTradeDate} (decision 0016), {@code null} with it.
+ * without a source {@code null}. Its only yield is {@code ytm} (decision 0020); it never holds an
+ * NSE symbol, a BSE name, an outstanding principal, a field source, a storage location or a source
+ * URL (AC-7, AC-8). Enum values are their constant names, except a volume period and a notch, which
+ * are written as their wire names ({@code 1M}, {@code AA+}). {@code latestTradeAgeDays} and {@code
+ * stale} are the data age of {@code latestTradeDate} (decision 0016), {@code null} with it.
  */
 record ScreenerBondPageResponse(
     @Nullable LocalDate latestTradeDate,
@@ -78,7 +78,8 @@ record ScreenerBondPageResponse(
       RepaymentPriority repaymentPriority,
       IssuerType issuerType,
       boolean defaultOnRecord,
-      boolean creditEnhanced) {
+      boolean creditEnhanced,
+      YieldFigureResponse ytm) {
 
     static Bond of(ScreenerBond bond, VolumePeriod period, LocalDate asOfDate) {
       ScreenerRating lead = bond.rating();
@@ -103,7 +104,8 @@ record ScreenerBondPageResponse(
           bond.repaymentPriority(),
           bond.issuerType(),
           bond.defaultOnRecord(),
-          bond.creditEnhanced());
+          bond.creditEnhanced(),
+          YieldFigureResponse.of(bond.yieldToMaturity()));
     }
   }
 

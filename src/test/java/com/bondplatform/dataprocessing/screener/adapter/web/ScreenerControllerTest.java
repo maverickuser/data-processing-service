@@ -129,7 +129,8 @@ class ScreenerControllerTest {
           "repaymentPriority",
           "issuerType",
           "defaultOnRecord",
-          "creditEnhanced");
+          "creditEnhanced",
+          "ytm");
   private static final List<String> RATING_PROPERTIES =
       List.of("grade", "notch", "text", "agency", "agencyName", "ratingDate", "outlook");
   private static final List<String> GROUP_PROPERTIES =
@@ -234,7 +235,8 @@ class ScreenerControllerTest {
             "securityCover",
             "collateralAssets",
             "trading",
-            "cashFlows");
+            "cashFlows",
+            "yieldToMaturity");
     assertThat(body.get("bond").propertyNames()).containsExactlyElementsOf(BOND_PROPERTIES);
     assertThat(body.get("volumePeriod").asString()).isEqualTo("1M");
     assertThat(body.at("/securityCover/value/value").decimalValue()).isEqualByComparingTo("100");
@@ -273,11 +275,40 @@ class ScreenerControllerTest {
     assertThat(body.at("/cashFlows/youGetBack/comparedWithYouPay").asString()).isEqualTo("MORE");
     String text = response.getContentAsString().toLowerCase(Locale.ROOT);
     FORBIDDEN_WORDS.stream()
-        .filter(word -> !word.equals("principal") && !word.equals("outstanding"))
+        .filter(
+            word ->
+                !word.equals("principal") && !word.equals("outstanding") && !word.equals("yield"))
         .forEach(word -> assertThat(text).doesNotContain("\"" + word));
     // The only text starting "outstanding is the property naming the face value on the as-of date
     assertThat(text.split("\"outstanding", -1)).hasSize(2);
     assertThat(text).contains("\"outstandingfacevalue\"");
+    // Decision 0020: the only text starting "yield is the property yieldToMaturity; the yields
+    // themselves are asserted by path
+    assertThat(text.split("\"yield", -1)).hasSize(2);
+    assertThat(text).contains("\"yieldtomaturity\"");
+    assertThat(body.get("yieldToMaturity").propertyNames())
+        .containsExactly(
+            "status",
+            "reason",
+            "priceDate",
+            "priceAgeDays",
+            "settlementDate",
+            "cleanPrice",
+            "accruedInterest",
+            "dirtyPrice",
+            "vwapPrice",
+            "streetYieldCompounding",
+            "xirr",
+            "streetYield",
+            "vwapYield",
+            "calculationVersion",
+            "computedAt");
+    assertThat(body.at("/yieldToMaturity/status").asString()).isEqualTo("UNAVAILABLE");
+    assertThat(body.at("/yieldToMaturity/xirr/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
+    assertThat(body.at("/yieldToMaturity/priceDate").asString()).isEqualTo("2026-11-27");
+    assertThat(body.at("/yieldToMaturity/priceAgeDays").asInt()).isEqualTo(1);
+    assertThat(body.at("/bond/ytm/value").decimalValue()).isEqualByComparingTo("0.076949999999");
+    assertThat(body.at("/bond/ytm/percent").toString()).isEqualTo("7.69");
   }
 
   /** U-SCR-07, decision 0014: a bond outside the universe is a no-store 404 problem. */
@@ -546,8 +577,12 @@ class ScreenerControllerTest {
     assertThat(unnamed.at("/bond").propertyNames()).containsExactlyElementsOf(BOND_PROPERTIES);
     assertThat(unnamed.at("/bond/isin").asString()).isEqualTo("INE000000Z01");
     assertNoForbiddenField(body);
-    // Test case U-SCR-07, task D-4a: a row that carries a yield sends none of it
-    assertThat(response.getContentAsString()).doesNotContain("ytm", "0.0769", "xirr");
+    // Test case U-SCR-07, task D-4b: the yield is only in the row's ytm, asserted by path
+    assertThat(unnamed.at("/bond/ytm").propertyNames())
+        .containsExactly("value", "percent", "reason");
+    assertThat(unnamed.at("/bond/ytm/value").isNull()).isTrue();
+    assertThat(unnamed.at("/bond/ytm/percent").isNull()).isTrue();
+    assertThat(unnamed.at("/bond/ytm/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
   }
 
   @Test

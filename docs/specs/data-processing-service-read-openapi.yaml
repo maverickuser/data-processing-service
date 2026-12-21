@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.7.0
+  version: 1.8.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -149,12 +149,12 @@ paths:
         - $ref: '#/components/parameters/ScreenerCreditEnhanced'
         - name: sort
           in: query
-          schema: { type: string, enum: [rating, coupon, maturity, price, issuer, volume], default: rating }
+          schema: { type: string, enum: [rating, coupon, maturity, price, issuer, volume, ytm], default: rating }
         - name: order
           in: query
           description: >-
             Default per sort: rating asc (best first), coupon desc, maturity asc (soonest), price asc,
-            issuer asc, volume desc.
+            issuer asc, volume desc, ytm desc (highest first; a bond without an available yield is last in both orders, since 1.8.0).
           schema: { type: string, enum: [asc, desc] }
         - name: volumePeriod
           in: query
@@ -755,6 +755,42 @@ components:
     ScreenerIssuerType:
       type: string
       enum: [GOVERNMENT_PSU, NON_PSU, NOT_KNOWN]
+    ScreenerYieldReason:
+      type: string
+      description: Why a yield figure has no value (since 1.8.0).
+      enum: [NO_PRICE, MATURED, NO_CASH_FLOWS, MISSING_FUTURE_AMOUNTS, INCONSISTENT_SCHEDULE, IRREGULAR_SCHEDULE, NOT_CONVERGED, OUT_OF_RANGE, CALCULATION_ERROR, NOT_YET_COMPUTED]
+    ScreenerYieldCompounding:
+      type: string
+      description: How often the street yield compounds; not the payout frequency (since 1.8.0).
+      enum: [MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY]
+    ScreenerYieldFigure:
+      type: object
+      description: One yield figure; value and percent are both null exactly when reason is set (since 1.8.0).
+      required: [value, percent, reason]
+      properties:
+        value: { type: [number, 'null'], description: "Decimal yield (0.05 is 5%), 12 decimal places, as stored." }
+        percent: { type: [number, 'null'], description: "value times 100 rounded half up to 2 decimal places (a tie rounds away from zero), for display." }
+        reason: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' }] }
+    ScreenerBondYield:
+      type: object
+      description: The stored yield record of the bond's last trade date, or NOT_YET_COMPUTED everywhere without one (since 1.8.0, decision 0020).
+      required: [status, reason, priceDate, priceAgeDays, settlementDate, cleanPrice, accruedInterest, dirtyPrice, vwapPrice, streetYieldCompounding, xirr, streetYield, vwapYield, calculationVersion, computedAt]
+      properties:
+        status: { type: string, enum: [AVAILABLE, UNAVAILABLE], description: AVAILABLE exactly when the headline yield (xirr) has no reason. }
+        reason: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' }], description: The reason of xirr. }
+        priceDate: { type: [string, 'null'], format: date, description: The last trade date the record belongs to. }
+        priceAgeDays: { type: [integer, 'null'], minimum: 0, description: "The details' lastTradeAgeDays, repeated." }
+        settlementDate: { type: [string, 'null'], format: date }
+        cleanPrice: { type: [number, 'null'], minimum: 0, description: "The close price used, rupees for one bond." }
+        accruedInterest: { type: [number, 'null'], description: "Rupees, paise precision; negative when ex-interest." }
+        dirtyPrice: { type: [number, 'null'], description: cleanPrice plus accruedInterest. }
+        vwapPrice: { type: [number, 'null'], minimum: 0, description: "The volume-weighted price, paise precision." }
+        streetYieldCompounding: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldCompounding' }, { type: 'null' }], description: Null when no street yield was attempted. }
+        xirr: { $ref: '#/components/schemas/ScreenerYieldFigure' }
+        streetYield: { $ref: '#/components/schemas/ScreenerYieldFigure' }
+        vwapYield: { $ref: '#/components/schemas/ScreenerYieldFigure' }
+        calculationVersion: { type: [integer, 'null'], minimum: 1 }
+        computedAt: { type: [string, 'null'], format: date-time }
     ScreenerBacking:
       type: string
       enum: [SECURED, UNSECURED, NOT_KNOWN]
@@ -802,7 +838,7 @@ components:
         unit: { type: string, enum: [DAYS, MONTHS, YEARS] }
     ScreenerBond:
       type: object
-      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced]
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm]
       properties:
         isin: { type: string }
         issuerName: { type: [string, 'null'] }
@@ -832,6 +868,9 @@ components:
         issuerType: { $ref: '#/components/schemas/ScreenerIssuerType' }
         defaultOnRecord: { type: boolean, description: "True when any agency's current rating has notch D, whatever the lead rating is." }
         creditEnhanced: { type: boolean, description: "True when any agency's current rating is marked (CE) or (SO): the rating rests on a guarantee or other credit enhancement (since 1.2.0)." }
+        ytm:
+          description: "The stored XIRR of the latest BSE summary, 12 decimal places, with its percentage for display; never null as a whole, and a bond without an available yield has a reason, never 0 (since 1.8.0)."
+          $ref: '#/components/schemas/ScreenerYieldFigure'
     ScreenerGradeNotch:
       type: object
       required: [grade, notch]
@@ -910,7 +949,7 @@ components:
     ScreenerBondDetail:
       type: object
       description: One bond's details (since 1.3.0, decision 0014).
-      required: [latestTradeDate, asOfDate, volumePeriod, bond, lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue, issueDate, securityCover, collateralAssets, trading, cashFlows]
+      required: [latestTradeDate, asOfDate, volumePeriod, bond, lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue, issueDate, securityCover, collateralAssets, trading, cashFlows, yieldToMaturity]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held. }
         asOfDate: { type: string, format: date, description: "The serving copy's as-of date; payments due after it are listed." }
@@ -930,6 +969,9 @@ components:
                 changedOn: { type: [string, 'null'], format: date, description: The redemption's due date; null for the other bases. }
             - type: 'null'
         issueDate: { type: [string, 'null'], format: date, description: The allotment date. }
+        yieldToMaturity:
+          description: "The bond's yield record for its last trade date; never null (since 1.8.0)."
+          $ref: '#/components/schemas/ScreenerBondYield'
         securityCover:
           description: The asset cover and what it is measured on; null when not recorded.
           oneOf:

@@ -1126,7 +1126,7 @@ The first two screener endpoints were added by decision 0011 (2026-11-28) for th
 
 Decision 0016 (2026-12-18, read OpenAPI 1.5.0) adds values derived at read time to the four screener responses: the data's age on the list and facets, and on one bond's details and volume series the values of [screener-derived-values-hld.md](screener-derived-values-hld.md). Task D-2 of the [completed plan](../plans/completed/screener-derived-values.md) built them and read OpenAPI 1.5.0 (#127, 155ea8a, deployed 2026-12-19), and [implementation-status.md](../plans/implementation-status.md) records what is built and deployed.
 
-Decision 0020 (approved at G2 2026-12-21, read OpenAPI 1.8.0) adds the stored yield of section 24 to the list rows (`ytm`, and `sort=ytm`) and to one bond's details (`yieldToMaturity`); the [bond-yield HLD](bond-yield-hld.md) is the cross-repository design. 1.8.0 is written whole by the PR that serves it, task D-4b of the [plan](../plans/active/bond-yield.md); task D-4a before it adds the read plumbing without changing a response, so until D-4b merges the routes answer 1.7.0.
+Decision 0020 (approved at G2 2026-12-21, read OpenAPI 1.8.0) adds the stored yield of section 24 to the list rows (`ytm`, and `sort=ytm`) and to one bond's details (`yieldToMaturity`); the [bond-yield HLD](bond-yield-hld.md) is the cross-repository design. 1.8.0 is written whole by the PR that serves it, task D-4b of the [plan](../plans/active/bond-yield.md), after task D-4a had added the read plumbing without changing a response; the routes answer 1.8.0 from that merge.
 
 Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
 
@@ -1646,7 +1646,7 @@ Item fields:
 - `tradedVolume` is for the response's `volumePeriod`.
 - `defaultOnRecord` is `true` when any entry of `ratings` has notch `D` (section 20.6), whatever `rating` is.
 - `creditEnhanced` is `true` when any entry of `ratings` has text marked `(CE)` or `(SO)` (section 20.6, decision 0013).
-- `ytm` (`ScreenerYieldFigure`, decision 0020) is never `null`: `value` is the stored XIRR of the row's latest BSE summary (section 20.6), a decimal yield with 12 decimal places; `percent` is `value` × 100 rounded half up to 2 decimal places, for display (the one rounded value of this response, as `heightPercent` is in section 20.13); `reason` is `null` when both are set, and otherwise one of `NO_PRICE`, `MATURED`, `NO_CASH_FLOWS`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE`, `NOT_CONVERGED`, `OUT_OF_RANGE`, `CALCULATION_ERROR` or `NOT_YET_COMPUTED`, with `value` and `percent` `null`. A stored out-of-range value is never sent (section 24.6). The page token's position writes `ytm.value` as a plain decimal, or unknown.
+- `ytm` (`ScreenerYieldFigure`, decision 0020) is never `null`: `value` is the stored XIRR of the row's latest BSE summary (section 20.6), a decimal yield with 12 decimal places; `percent` is `value` × 100 rounded half up to 2 decimal places (a tie rounds away from zero, so −0.005 gives −0.01), for display (the one rounded value of this response, as `heightPercent` is in section 20.13); `reason` is `null` when both are set, and otherwise one of `NO_PRICE`, `MATURED`, `NO_CASH_FLOWS`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE`, `NOT_CONVERGED`, `OUT_OF_RANGE`, `CALCULATION_ERROR` or `NOT_YET_COMPUTED`, with `value` and `percent` `null`. A stored out-of-range value is never sent (section 24.6). The page token's position writes `ytm.value` as a plain decimal, or unknown.
 
 Group mode:
 
@@ -2176,7 +2176,7 @@ Agreed (2026-12-18, decision 0014). `GET /v1/screener/bonds/{isin}` answers one 
 
 With `CALCULATION_ERROR` (section 24.7): `status` `UNAVAILABLE`, every figure `null` with that reason, the stored dates and prices as stored, the rest `null`. Without a record (`NOT_YET_COMPUTED`): `status` `UNAVAILABLE`, `reason` and each figure's reason `NOT_YET_COMPUTED`, `priceDate` and `priceAgeDays` as above, every other property `null`. "You pay" (decision 0016) stays at the close price without accrued interest. `GetScreenerBondDetail` builds `BondYield` (`screener.domain`) from the row; `ScreenerBondDetailResponse` writes it, with `percent` worked out when written.
 
-Read OpenAPI 1.8.0 (written whole, YAML and JSON twin, by task D-4b, which serves it; task D-4a adds the read plumbing without changing a response, so until D-4b the routes answer 1.7.0) adds, besides the `sort` value `ytm`:
+Read OpenAPI 1.8.0 (written whole, YAML and JSON twin, by task D-4b, which serves it after task D-4a's read plumbing) adds, besides the `sort` value `ytm`:
 
 ```yaml
 ScreenerYieldReason:
@@ -2191,7 +2191,7 @@ ScreenerYieldFigure:
   required: [value, percent, reason]
   properties:
     value: { type: [number, 'null'], description: Decimal yield, 12 decimal places, as stored }
-    percent: { type: [number, 'null'], description: value × 100 rounded half up to 2 decimals }
+    percent: { type: [number, 'null'], description: "value × 100 rounded half up to 2 decimals (a tie rounds away from zero)" }
     reason: { oneOf: [ { $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' } ] }
 ScreenerBondYield:
   type: object

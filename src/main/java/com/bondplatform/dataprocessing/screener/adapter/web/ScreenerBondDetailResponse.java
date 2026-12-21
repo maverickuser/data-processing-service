@@ -20,8 +20,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The body of {@code GET /v1/screener/bonds/{isin}} (LLD section 20.12, decision 0014): every
  * property present, a value without a source {@code null}. Every amount, sum and product is worked
- * out here, so the site only renders. It never holds a yield, an outstanding principal, a field
- * source, a storage location or a source URL. The values of decision 0016 follow {@code bond}; the
+ * out here, so the site only renders. Its only yields are {@code bond.ytm} and {@code
+ * yieldToMaturity} (decision 0020); it never holds an outstanding principal, a field source, a
+ * storage location or a source URL. The values of decision 0016 follow {@code bond}; the
  * outstanding face value is written as the domain holds it, its rule named {@code basis}.
  */
 record ScreenerBondDetailResponse(
@@ -37,7 +38,8 @@ record ScreenerBondDetailResponse(
     @Nullable SecurityCover securityCover,
     List<CollateralAsset> collateralAssets,
     Trading trading,
-    CashFlows cashFlows) {
+    CashFlows cashFlows,
+    BondYieldResponse yieldToMaturity) {
 
   /** The volume period of {@code bond.tradedVolume}: one month, as the list's default. */
   static final VolumePeriod BOND_VOLUME_PERIOD = VolumePeriod.ONE_MONTH;
@@ -89,7 +91,11 @@ record ScreenerBondDetailResponse(
             purchase.youPay(),
             purchase.youReceive(),
             purchase.youEarn(),
-            purchase.youGetBack()));
+            purchase.youGetBack()),
+        BondYieldResponse.of(
+            detail.yieldToMaturity(),
+            detail.bond().lastTrade().tradeDate(),
+            age == null ? null : age.days()));
   }
 
   /** The asset cover: a percentage and what it is measured on. */
