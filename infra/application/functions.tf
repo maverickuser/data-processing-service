@@ -1,4 +1,4 @@
-# Six functions from one package (LLD section 23.1). Each has its own IAM role holding only the
+# Seven functions from one package (LLD section 23.1). Each has its own IAM role holding only the
 # AWS actions its code calls, and logs in to PostgreSQL only as its own database role.
 
 locals {
@@ -48,6 +48,15 @@ locals {
       timeout     = 300
       reserved    = 1
       db_role     = "processing_retention"
+      environment = {}
+    }
+    # No trigger, route, schedule or Lambda permission: only the owner's "Recompute yields"
+    # workflow invokes it, by its live alias (LLD sections 23.1 and 24.8).
+    yield-recompute = {
+      handler     = "YieldRecomputeHandler"
+      timeout     = 900
+      reserved    = 1
+      db_role     = "processing_yield_recompute"
       environment = {}
     }
     # Logs in as the master user from the RDS-managed secret, never with an IAM token.
@@ -139,7 +148,8 @@ locals {
       Action   = ["sqs:SendMessage"]
       Resource = [aws_sqs_queue.processing.arn, local.security_details_queue_arn]
     }]
-    retention = []
+    retention       = []
+    yield-recompute = []
     migration = [{
       Sid      = "ReadTheMasterSecret"
       Effect   = "Allow"

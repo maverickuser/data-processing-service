@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -77,6 +78,10 @@ class BondYieldLoadIT {
   private static final int SUMMARIES = 250;
   private static final String TRADE_DAY = "2026-12-18";
   private static final Instant NOW = Instant.parse("2026-12-21T10:00:00Z");
+
+  /** Warm passes per workload; the gate takes the median scaled CPU of these. */
+  private static final int WARM_PASSES = 3;
+
   private static final BigDecimal LAMBDA_SCALE =
       new BigDecimal(1769).divide(new BigDecimal(1024), 6, java.math.RoundingMode.HALF_EVEN);
   private static final Duration BHAVCOPY_LIMIT = Duration.ofSeconds(2);
@@ -225,7 +230,8 @@ class BondYieldLoadIT {
           return YieldCounts.none();
         });
     // The first pass of each workload is cold (JIT compilation) and is reported only; the budget
-    // is gated on the second pass, as a warm worker runs (LLD 24.6).
+    // is gated on the median of three warm passes, as a warm worker runs (LLD 24.6). One slow pass
+    // on a shared runner then cannot fail the gate, and all passes are printed.
     measure(
         "bhavcopy, cold first run (not gated)",
         () -> transaction.execute(status -> record.recordFor(file, NOW)));
@@ -233,11 +239,11 @@ class BondYieldLoadIT {
         "recompute, cold first run (not gated)",
         () -> transaction.execute(status -> recompute.recomputeFor(Isin.of(HEAVY_ISIN), NOW)));
     final Measurement bhavcopy =
-        measure(
+        medianOfWarmPasses(
             "bhavcopy, warm: %d bonds x up to %d cash flows".formatted(BONDS, CASH_FLOWS),
             () -> transaction.execute(status -> record.recordFor(file, NOW)));
     final Measurement nsdl =
-        measure(
+        medianOfWarmPasses(
             "recompute, warm: %d summaries of one bond".formatted(SUMMARIES),
             () -> transaction.execute(status -> recompute.recomputeFor(Isin.of(HEAVY_ISIN), NOW)));
     report.add(runnerSize());
@@ -247,6 +253,12 @@ class BondYieldLoadIT {
     assertThat(bhavcopy.counts().count(YieldCounts.AVAILABLE))
         .as("most of the mix computes, the rest has a reason")
         .isBetween(BONDS * 6 / 10, BONDS - 1);
+    assertThat(bhavcopy.counts().count("OUT_OF_RANGE"))
+        .as("the mix includes bonds whose yield is out of range")
+        .isPositive();
+    assertThat(bhavcopy.counts().count("CALCULATION_ERROR"))
+        .as("no bond of the mix fails its calculation")
+        .isZero();
     assertThat(nsdl.counts().count(YieldCounts.AVAILABLE)).isEqualTo(SUMMARIES);
     assertThat(bhavcopy.scaledCpu())
         .as("worker-scaled thread CPU of a bhavcopy of %d bonds", BONDS)
@@ -256,6 +268,24 @@ class BondYieldLoadIT {
         .isLessThan(RECOMPUTE_LIMIT);
     warnAbove(bhavcopy, BHAVCOPY_WARNING);
     warnAbove(nsdl, RECOMPUTE_WARNING);
+  }
+
+  /** Runs the work {@link #WARM_PASSES} times and returns the pass with the median scaled CPU. */
+  private Measurement medianOfWarmPasses(String label, Supplier<YieldCounts> work) {
+    List<Measurement> passes = new ArrayList<>();
+    for (int pass = 1; pass <= WARM_PASSES; pass++) {
+      passes.add(measure("%s, pass %d of %d".formatted(label, pass, WARM_PASSES), work));
+    }
+    Measurement median =
+        passes.stream()
+            .sorted(Comparator.comparing(Measurement::scaledCpu))
+            .toList()
+            .get(WARM_PASSES / 2);
+    report.add(
+        "%s: median of %d warm passes is %d ms scaled"
+            .formatted(label, WARM_PASSES, median.scaledCpu().toMillis()));
+    return new Measurement(
+        label + " (median)", median.wall(), median.cpu(), median.scaledCpu(), median.counts());
   }
 
   private void warnAbove(Measurement measurement, Duration design) {

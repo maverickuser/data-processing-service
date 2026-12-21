@@ -153,12 +153,12 @@ run "migration_stage_has_no_live_triggers" {
   }
 }
 
-run "six_snapstart_functions_in_the_shared_private_subnets" {
+run "seven_snapstart_functions_in_the_shared_private_subnets" {
   command = plan
 
   assert {
-    condition     = keys(aws_lambda_function.function) == ["migration", "outbox-sweeper", "read-api", "retention", "submission-api", "worker"]
-    error_message = "There are exactly six functions."
+    condition     = keys(aws_lambda_function.function) == ["migration", "outbox-sweeper", "read-api", "retention", "submission-api", "worker", "yield-recompute"]
+    error_message = "There are exactly seven functions."
   }
 
   assert {
@@ -180,6 +180,7 @@ run "six_snapstart_functions_in_the_shared_private_subnets" {
       aws_lambda_function.function["worker"].handler == "com.bondplatform.dataprocessing.lambda.ProcessingQueueHandler" &&
       aws_lambda_function.function["outbox-sweeper"].handler == "com.bondplatform.dataprocessing.lambda.OutboxSweeperHandler" &&
       aws_lambda_function.function["retention"].handler == "com.bondplatform.dataprocessing.lambda.RetentionHandler" &&
+      aws_lambda_function.function["yield-recompute"].handler == "com.bondplatform.dataprocessing.lambda.YieldRecomputeHandler" &&
       aws_lambda_function.function["migration"].handler == "com.bondplatform.dataprocessing.lambda.MigrationHandler"
     )
     error_message = "Each function has its own handler."
@@ -192,6 +193,7 @@ run "six_snapstart_functions_in_the_shared_private_subnets" {
       aws_lambda_function.function["worker"].timeout == 900 &&
       aws_lambda_function.function["outbox-sweeper"].timeout == 60 && aws_lambda_function.function["outbox-sweeper"].reserved_concurrent_executions == 1 &&
       aws_lambda_function.function["retention"].timeout == 300 && aws_lambda_function.function["retention"].reserved_concurrent_executions == 1 &&
+      aws_lambda_function.function["yield-recompute"].timeout == 900 && aws_lambda_function.function["yield-recompute"].reserved_concurrent_executions == 1 &&
       aws_lambda_function.function["migration"].timeout == 300 && aws_lambda_function.function["migration"].reserved_concurrent_executions == 1
     )
     error_message = "Timeouts and concurrency follow LLD section 23.1."
@@ -221,6 +223,7 @@ run "each_function_serves_only_its_routes_and_logs_in_as_its_own_role" {
       one(aws_lambda_function.function["worker"].environment).variables["DATABASE_USERNAME"] == "processing_worker" &&
       one(aws_lambda_function.function["outbox-sweeper"].environment).variables["DATABASE_USERNAME"] == "processing_sweeper" &&
       one(aws_lambda_function.function["retention"].environment).variables["DATABASE_USERNAME"] == "processing_retention" &&
+      one(aws_lambda_function.function["yield-recompute"].environment).variables["DATABASE_USERNAME"] == "processing_yield_recompute" &&
       !contains(keys(one(aws_lambda_function.function["migration"].environment).variables), "DATABASE_USERNAME")
     )
     error_message = "Each function logs in as its own database role; the migration function as the master user from the secret."
@@ -297,12 +300,13 @@ run "each_role_holds_only_the_actions_its_function_uses" {
     condition = {
       for name, policy in aws_iam_role_policy.function : name => sort(flatten([for s in jsondecode(policy.policy).Statement : s.Action]))
       } == {
-      "read-api"       = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect"])
-      "retention"      = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect"])
-      "submission-api" = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect", "sqs:SendMessage"])
-      "outbox-sweeper" = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect", "sqs:SendMessage"])
-      "worker"         = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ChangeMessageVisibility", "sqs:SendMessage", "s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"])
-      "migration"      = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "secretsmanager:GetSecretValue"])
+      "read-api"        = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect"])
+      "retention"       = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect"])
+      "submission-api"  = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect", "sqs:SendMessage"])
+      "outbox-sweeper"  = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect", "sqs:SendMessage"])
+      "worker"          = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ChangeMessageVisibility", "sqs:SendMessage", "s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"])
+      "yield-recompute" = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "rds-db:connect"])
+      "migration"       = sort(["logs:CreateLogStream", "logs:PutLogEvents", "ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "secretsmanager:GetSecretValue"])
     }
     error_message = "A function role holds an action its code does not use, or lacks one it does."
   }
@@ -319,11 +323,12 @@ run "each_role_holds_only_the_actions_its_function_uses" {
       for name, policy in aws_iam_role_policy.function : name => one([for s in jsondecode(policy.policy).Statement : s.Resource if s.Sid == "ConnectAsOwnDatabaseRole"])
       if name != "migration"
       } == {
-      "read-api"       = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_reader"]
-      "submission-api" = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_submission"]
-      "worker"         = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_worker"]
-      "outbox-sweeper" = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_sweeper"]
-      "retention"      = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_retention"]
+      "read-api"        = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_reader"]
+      "submission-api"  = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_submission"]
+      "worker"          = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_worker"]
+      "outbox-sweeper"  = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_sweeper"]
+      "retention"       = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_retention"]
+      "yield-recompute" = ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_yield_recompute"]
     }
     error_message = "Each function may connect only as its own database role."
   }
@@ -457,7 +462,7 @@ run "schedules_and_alarms" {
 
   assert {
     condition = (
-      length(aws_cloudwatch_metric_alarm.function_errors) == 6 &&
+      length(aws_cloudwatch_metric_alarm.function_errors) == 7 &&
       aws_cloudwatch_metric_alarm.outbox_backlog.threshold == 600 && aws_cloudwatch_metric_alarm.outbox_backlog.period == 86400 && aws_cloudwatch_metric_alarm.outbox_backlog.treat_missing_data == "breaching" &&
       aws_cloudwatch_metric_alarm.failed_jobs.dimensions["Outcome"] == "FAILED" && length(aws_cloudwatch_metric_alarm.failed_jobs.dimensions) == 1 &&
       aws_cloudwatch_metric_alarm.stuck_jobs.metric_name == "StuckJobsFailed" &&
@@ -505,6 +510,52 @@ run "schedules_and_alarms" {
 
 # I-ADM-07c (decision 0011, LLD sections 20.10, 23.2 and 23.6): the screener routes, their
 # throttles, the warm-up and the alarms (two per route and the credit alarm), with enable_screener_triggers at its default.
+# I-ADM-07d, function part (decision 0020, LLD sections 23.1, 23.5 and 24.8): the yield recompute
+# function is invoked by hand only. Nothing can start it: no schedule, rule, target, queue mapping,
+# API route or integration, and no Lambda permission for any caller.
+run "yield_recompute_function_has_no_trigger_route_or_permission" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_lambda_function.function["yield-recompute"].handler == "com.bondplatform.dataprocessing.lambda.YieldRecomputeHandler" &&
+      aws_lambda_function.function["yield-recompute"].timeout == 900 &&
+      aws_lambda_function.function["yield-recompute"].memory_size == 1024 &&
+      aws_lambda_function.function["yield-recompute"].reserved_concurrent_executions == 1 &&
+      aws_lambda_alias.live["yield-recompute"].name == "live"
+    )
+    error_message = "The yield recompute function runs YieldRecomputeHandler for 900 seconds at 1,024 MB with reserved concurrency 1, behind a live alias."
+  }
+
+  assert {
+    condition = (
+      !contains(keys(aws_cloudwatch_event_rule.schedule), "yield-recompute") &&
+      !contains(keys(aws_cloudwatch_event_target.schedule), "yield-recompute") &&
+      !contains(keys(aws_lambda_permission.schedule), "yield-recompute") &&
+      !contains(keys(aws_lambda_function_event_invoke_config.schedule), "yield-recompute") &&
+      !contains(keys(aws_apigatewayv2_integration.function), "yield-recompute") &&
+      !contains(keys(aws_lambda_permission.api), "yield-recompute") &&
+      aws_lambda_permission.screener_warm_up[0].function_name != aws_lambda_function.function["yield-recompute"].function_name &&
+      aws_lambda_function_event_invoke_config.screener_warm_up.function_name != aws_lambda_function.function["yield-recompute"].function_name
+    )
+    error_message = "No schedule, API integration, queue consumer or Lambda permission may point at the yield recompute function."
+  }
+
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_iam_role_policy.function["yield-recompute"].policy).Statement : s.Resource if s.Sid == "ConnectAsOwnDatabaseRole"]) == ["arn:aws:rds-db:ap-south-1:123456789012:dbuser:db-ABCDEFGHIJKLMNOP/processing_yield_recompute"] &&
+      !contains(flatten([for s in jsondecode(aws_iam_role_policy.function["yield-recompute"].policy).Statement : s.Action]), "sqs:SendMessage") &&
+      !contains(flatten([for s in jsondecode(aws_iam_role_policy.function["yield-recompute"].policy).Statement : s.Action]), "s3:GetObject")
+    )
+    error_message = "The yield recompute function may connect only as processing_yield_recompute and holds no queue or bucket permission."
+  }
+
+  assert {
+    condition     = output.function_names["yield-recompute"] == "data-processing-service-yield-recompute" && output.alias_name == "live"
+    error_message = "The recompute workflow finds the function by this output and invokes its live alias."
+  }
+}
+
 run "screener_routes_are_public_read_routes_with_their_own_throttle_and_no_cors" {
   command = plan
 
