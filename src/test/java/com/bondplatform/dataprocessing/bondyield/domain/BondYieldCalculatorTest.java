@@ -118,6 +118,14 @@ class BondYieldCalculatorTest {
   }
 
   @Test
+  void zeroTurnoverStoresVwapPriceOfZeroWithoutYield() {
+    BondYieldRecord stored = calculator.calculate(prices("100.00", "1000", "0.00"), bond());
+
+    assertThat(stored.vwapPrice()).isNotNull().isEqualByComparingTo("0.00");
+    assertThat(stored.vwapYield()).isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
+  }
+
+  @Test
   void noClosePriceIsNoPriceForTheXirrAndStreetYieldButTheVwapYieldComputes() {
     for (@Nullable String close : new @Nullable String[] {null, "0.00", "-1.00"}) {
       BondYieldRecord stored = calculate(close, bond());
@@ -181,29 +189,39 @@ class BondYieldCalculatorTest {
 
   @Test
   void theFaceValueOfAnAmortisedBondIsTheBuyersOutstandingPrincipal() {
-    // BSE's face value stepped down to 40 after a partial redemption; 40 is still to be repaid
+    // Issued at 100; 60 was repaid on 15 Apr 2026, so BSE's face value stepped down to 40, which
+    // is what the kept redemptions (20 and 20) repay
     YieldInputs amortised =
         inputs(
-            "2026-07-15",
+            "2025-07-15",
             "2028-01-15",
+            interest("2026-01-15", "3.00"),
+            YieldFixtures.partial("2026-04-15", "60.00"),
+            interest("2026-07-15", "3.00"),
             interest("2027-01-15", "2.00"),
             interest("2027-07-15", "2.00"),
-            interest("2028-01-15", "2.00"),
-            full("2028-01-15", "40.00"));
-    YieldPrices reduced =
-        new YieldPrices(
-            Isin.of("INE000000001"),
-            date("2026-10-01"),
-            "BSE",
-            new BigDecimal("40.00"),
-            new BigDecimal("40.00"),
-            null,
-            null);
+            YieldFixtures.partial("2027-07-15", "20.00"),
+            interest("2028-01-15", "1.00"),
+            full("2028-01-15", "20.00"));
 
-    BondYieldRecord stored = calculator.calculate(reduced, amortised);
+    BondYieldRecord stored = calculator.calculate(pricesWithFace("40.00", "40.00"), amortised);
 
     assertThat(stored.xirr().reason()).isNull();
-    assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.08"), new BigDecimal("0.12"));
+    assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.08"), new BigDecimal("0.15"));
+    // against the issue amount the same redemptions are 0.4 of the face value: refused
+    assertThat(calculator.calculate(pricesWithFace("40.00", "100.00"), amortised).xirr())
+        .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
+  }
+
+  private static YieldPrices pricesWithFace(String close, String face) {
+    return new YieldPrices(
+        Isin.of("INE000000001"),
+        date("2026-10-01"),
+        "BSE",
+        new BigDecimal(close),
+        new BigDecimal(face),
+        null,
+        null);
   }
 
   @Test
@@ -278,13 +296,24 @@ class BondYieldCalculatorTest {
     assertThat(stored.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.NOT_CONVERGED));
   }
 
-  /** Throws from its first logarithm only, which is the first evaluation of the XIRR figure. */
-  private static final class FailingOnceMath extends DecimalMath {
-    private final AtomicInteger calls = new AtomicInteger();
+  /**
+   * Throws from the first logarithm of one figure's solve. Each solve starts by pricing the upper
+   * end of the bracket, +1,000%, which takes the logarithm of 11 (XIRR) or 6 (half-yearly street
+   * yield), and nothing else takes those: the figures run XIRR, street yield, VWAP yield.
+   */
+  private static final class FailingFigureMath extends DecimalMath {
+    private final int failing;
+    private final AtomicInteger solves = new AtomicInteger();
+
+    FailingFigureMath(int failing) {
+      this.failing = failing;
+    }
 
     @Override
     public BigDecimal ln(BigDecimal x) {
-      if (calls.getAndIncrement() == 0) {
+      boolean startsSolve =
+          x.compareTo(BigDecimal.valueOf(11)) == 0 || x.compareTo(BigDecimal.valueOf(6)) == 0;
+      if (startsSolve && solves.getAndIncrement() == failing) {
         throw new ArithmeticException("injected");
       }
       return super.ln(x);
@@ -293,14 +322,25 @@ class BondYieldCalculatorTest {
 
   @Test
   void anArithmeticExceptionInOneFigureLeavesTheOthersComputed() {
-    BondYieldCalculator failing = new BondYieldCalculator(new FailingOnceMath(), new YieldSolver());
     BondYieldRecord healthy = calculate("100.00", bond());
+    YieldFigure[] healthyFigures = {healthy.xirr(), healthy.streetYield(), healthy.vwapYield()};
 
-    BondYieldRecord stored = failing.calculate(prices("100.00", "1000", "100000.00"), bond());
+    for (int failing = 0; failing < 3; failing++) {
+      BondYieldCalculator injected =
+          new BondYieldCalculator(new FailingFigureMath(failing), new YieldSolver());
 
-    assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NOT_CONVERGED));
-    assertThat(stored.streetYield()).isEqualTo(healthy.streetYield());
-    assertThat(stored.vwapYield()).isEqualTo(healthy.vwapYield());
+      BondYieldRecord stored = injected.calculate(prices("100.00", "1000", "100000.00"), bond());
+
+      YieldFigure[] figures = {stored.xirr(), stored.streetYield(), stored.vwapYield()};
+      for (int figure = 0; figure < 3; figure++) {
+        assertThat(figures[figure])
+            .as("figure %d with figure %d failing", figure, failing)
+            .isEqualTo(
+                figure == failing
+                    ? YieldFigure.absent(YieldReason.NOT_CONVERGED)
+                    : healthyFigures[figure]);
+      }
+    }
   }
 
   @Test

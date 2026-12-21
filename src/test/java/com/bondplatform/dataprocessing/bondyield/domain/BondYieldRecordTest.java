@@ -83,6 +83,13 @@ class BondYieldRecordTest {
   }
 
   @Test
+  void acceptsCleanPriceBeyondPaiseBecauseV15HasNoScaleCheckOnIt() {
+    BondYieldRecord stored = record(1, "100.125", "1.50", "101.625", null, SHOWN, SHOWN, SHOWN);
+
+    assertThat(stored.cleanPrice()).isEqualByComparingTo("100.125");
+  }
+
+  @Test
   void rejectsVersionBelowOne() {
     assertRejected(() -> record(0, "100.00", "1.50", "101.50", null, SHOWN, SHOWN, SHOWN));
   }
@@ -135,7 +142,7 @@ class BondYieldRecordTest {
     assertThat(failed.tradeDate()).isEqualTo(prices.tradeDate());
     assertThat(failed.exchangeName()).isEqualTo("BSE");
     assertThat(failed.settlementDate()).isEqualTo(LocalDate.parse("2026-10-02"));
-    assertThat(failed.calculationVersion()).isEqualTo(BondYieldCalculator.VERSION);
+    assertThat(failed.calculationVersion()).isEqualTo(1).isEqualTo(BondYieldCalculator.VERSION);
     assertThat(failed.cleanPrice()).isNull();
     assertThat(failed.streetYieldCompounding()).isNull();
     for (YieldFigure figure :
