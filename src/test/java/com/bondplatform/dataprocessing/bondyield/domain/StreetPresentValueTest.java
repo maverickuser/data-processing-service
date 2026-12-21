@@ -115,4 +115,32 @@ class StreetPresentValueTest {
     assertThat(steep.guess(BigDecimal.ONE).subtract(expected).abs())
         .isLessThan(new BigDecimal("1E-20"));
   }
+
+  @Test
+  void earlyValueIsFullOrPartialAboveTheCap() {
+    StreetPresentValue pv =
+        new StreetPresentValue(
+            new DecimalMath(),
+            StreetCompounding.HALF_YEARLY,
+            list("5", "5", "105"),
+            list("1", "2", "3"));
+    BigDecimal rate = new BigDecimal("-0.5");
+    BigDecimal full = pv.evaluate(rate).value();
+
+    assertThat(pv.valueUntilAbove(rate, full)).isEqualByComparingTo(full);
+    assertThat(pv.valueUntilAbove(rate, BigDecimal.ONE))
+        .isGreaterThan(BigDecimal.ONE)
+        .isLessThan(full);
+  }
+
+  @Test
+  void negativeAmountDisablesTheEarlyStop() {
+    StreetPresentValue pv =
+        new StreetPresentValue(
+            new DecimalMath(), StreetCompounding.YEARLY, list("10", "-5"), list("1", "2"));
+    BigDecimal rate = new BigDecimal("0.1");
+
+    assertThat(pv.valueUntilAbove(rate, BigDecimal.ONE))
+        .isEqualByComparingTo(pv.evaluate(rate).value());
+  }
 }

@@ -61,4 +61,28 @@ class XirrPresentValueTest {
     assertThatThrownBy(() -> new XirrPresentValue(math, two, List.of(9, 5)))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  // The solver's bracket checks may stop early; they must decide as the full value does
+  @Test
+  void earlyValueIsFullOrPartialAboveTheCap() {
+    List<BigDecimal> amounts = List.of(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.valueOf(110));
+    XirrPresentValue pv = new XirrPresentValue(math, amounts, List.of(100, 200, 300));
+    BigDecimal rate = new BigDecimal("-0.5");
+    BigDecimal full = pv.evaluate(rate).value();
+
+    assertThat(pv.valueUntilAbove(rate, full)).isEqualByComparingTo(full);
+    assertThat(pv.valueUntilAbove(rate, full.add(BigDecimal.ONE))).isEqualByComparingTo(full);
+    BigDecimal partial = pv.valueUntilAbove(rate, BigDecimal.ONE);
+    assertThat(partial).isGreaterThan(BigDecimal.ONE).isLessThan(full);
+  }
+
+  @Test
+  void negativeAmountDisablesTheEarlyStop() {
+    List<BigDecimal> amounts = List.of(BigDecimal.TEN, BigDecimal.valueOf(-5));
+    XirrPresentValue pv = new XirrPresentValue(math, amounts, List.of(100, 200));
+    BigDecimal rate = new BigDecimal("0.1");
+
+    assertThat(pv.valueUntilAbove(rate, BigDecimal.ONE))
+        .isEqualByComparingTo(pv.evaluate(rate).value());
+  }
 }

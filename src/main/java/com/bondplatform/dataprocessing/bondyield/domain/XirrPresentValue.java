@@ -1,9 +1,11 @@
 package com.bondplatform.dataprocessing.bondyield.domain;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The present value of dated cash flows under annual compounding on Actual/365 Fixed, as Excel's
@@ -17,6 +19,11 @@ public final class XirrPresentValue implements PresentValue {
   private final DecimalMath math;
   private final List<BigDecimal> amounts;
   private final List<Integer> days;
+  private final BigDecimal[] amountArray;
+  private final BigDecimal[] dayArray;
+  private final int[] gapSlot;
+  private final int[] slotGap;
+  private final boolean nonNegative;
 
   /**
    * Creates the function.
@@ -42,27 +49,68 @@ public final class XirrPresentValue implements PresentValue {
     this.math = math;
     this.amounts = List.copyOf(amounts);
     this.days = List.copyOf(days);
+    this.amountArray = this.amounts.toArray(new BigDecimal[0]);
+    this.dayArray = new BigDecimal[days.size()];
+    this.gapSlot = new int[days.size()];
+    Map<Integer, Integer> slots = new HashMap<>();
+    List<Integer> distinct = new ArrayList<>();
+    boolean noNegative = true;
+    int before = 0;
+    for (int i = 0; i < days.size(); i++) {
+      int day = this.days.get(i);
+      dayArray[i] = BigDecimal.valueOf(day);
+      Integer slot = slots.get(day - before);
+      if (slot == null) {
+        slot = distinct.size();
+        slots.put(day - before, slot);
+        distinct.add(day - before);
+      }
+      gapSlot[i] = slot;
+      noNegative &= amountArray[i].signum() >= 0;
+      before = day;
+    }
+    this.slotGap = distinct.stream().mapToInt(Integer::intValue).toArray();
+    this.nonNegative = noNegative;
   }
 
   @Override
   public Evaluation evaluate(BigDecimal rate) {
+    return run(rate, true, null);
+  }
+
+  @Override
+  public BigDecimal valueUntilAbove(BigDecimal rate, BigDecimal cap) {
+    return run(rate, false, nonNegative ? cap : null).value();
+  }
+
+  /**
+   * One pass over the cash flows. Without the slope the weighted sum is skipped; with a cap the
+   * pass stops once the partial sum exceeds it, which is a proof only while no amount is negative.
+   * Neither shortcut changes a value the pass does compute.
+   */
+  private Evaluation run(BigDecimal rate, boolean withSlope, @Nullable BigDecimal cap) {
     BigDecimal onePlusRate = BigDecimal.ONE.add(rate);
     BigDecimal daily =
         math.exp(math.ln(onePlusRate).negate().divide(DAYS_PER_YEAR, DecimalMath.FUNCTION_CONTEXT));
-    Map<Integer, BigDecimal> powers = new HashMap<>();
+    BigDecimal[] powers = new BigDecimal[slotGap.length];
     BigDecimal factor = BigDecimal.ONE;
     BigDecimal sum = BigDecimal.ZERO;
     BigDecimal weighted = BigDecimal.ZERO;
-    int previous = 0;
-    for (int i = 0; i < days.size(); i++) {
-      int day = days.get(i);
-      BigDecimal gapFactor = powers.computeIfAbsent(day - previous, gap -> math.pow(daily, gap));
+    for (int i = 0; i < amountArray.length; i++) {
+      BigDecimal gapFactor = powers[gapSlot[i]];
+      if (gapFactor == null) {
+        gapFactor = math.pow(daily, slotGap[gapSlot[i]]);
+        powers[gapSlot[i]] = gapFactor;
+      }
       factor = factor.multiply(gapFactor, DecimalMath.SUM_CONTEXT);
-      BigDecimal discounted = amounts.get(i).multiply(factor, DecimalMath.SUM_CONTEXT);
+      BigDecimal discounted = amountArray[i].multiply(factor, DecimalMath.SUM_CONTEXT);
       sum = sum.add(discounted, DecimalMath.SUM_CONTEXT);
-      weighted =
-          weighted.add(discounted.multiply(BigDecimal.valueOf(day)), DecimalMath.SUM_CONTEXT);
-      previous = day;
+      if (cap != null && sum.compareTo(cap) > 0) {
+        return new Evaluation(sum, BigDecimal.ZERO);
+      }
+      if (withSlope) {
+        weighted = weighted.add(discounted.multiply(dayArray[i]), DecimalMath.SUM_CONTEXT);
+      }
     }
     BigDecimal slope =
         weighted.divide(DAYS_PER_YEAR.multiply(onePlusRate), DecimalMath.SUM_CONTEXT).negate();

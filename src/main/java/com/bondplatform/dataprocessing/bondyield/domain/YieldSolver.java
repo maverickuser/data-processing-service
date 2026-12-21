@@ -45,10 +45,10 @@ public final class YieldSolver {
     if (dirtyPrice.signum() <= 0) {
       return new NotConverged();
     }
-    if (f.evaluate(UPPER_BOUND).value().compareTo(dirtyPrice) > 0) {
+    if (f.valueUntilAbove(UPPER_BOUND, dirtyPrice).compareTo(dirtyPrice) > 0) {
       return new OutOfRange(Side.ABOVE);
     }
-    if (f.evaluate(LOWER_BOUND).value().compareTo(dirtyPrice) < 0) {
+    if (f.valueUntilAbove(LOWER_BOUND, dirtyPrice).compareTo(dirtyPrice) < 0) {
       return new OutOfRange(Side.BELOW);
     }
     BigDecimal tolerance = dirtyPrice.multiply(RELATIVE_TOLERANCE);

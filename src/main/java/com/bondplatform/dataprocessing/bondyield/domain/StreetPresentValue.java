@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The present value of cash flows under the street yield (LLD section 24.5): the sum of {@code
@@ -22,6 +23,11 @@ public final class StreetPresentValue implements PresentValue {
   private final List<BigDecimal> amounts;
   private final List<BigDecimal> periods;
   private final List<BigDecimal> gaps;
+  private final BigDecimal[] amountArray;
+  private final BigDecimal[] periodArray;
+  private final int[] gapSlot;
+  private final BigDecimal[] slotGap;
+  private final boolean nonNegative;
 
   /**
    * Creates the function.
@@ -56,24 +62,60 @@ public final class StreetPresentValue implements PresentValue {
     this.amounts = List.copyOf(amounts);
     this.periods = List.copyOf(periods);
     this.gaps = List.copyOf(steps);
+    this.amountArray = this.amounts.toArray(new BigDecimal[0]);
+    this.periodArray = this.periods.toArray(new BigDecimal[0]);
+    this.gapSlot = new int[gaps.size()];
+    Map<BigDecimal, Integer> slots = new HashMap<>();
+    List<BigDecimal> distinct = new ArrayList<>();
+    boolean noNegative = true;
+    for (int i = 0; i < gaps.size(); i++) {
+      Integer slot = slots.get(gaps.get(i));
+      if (slot == null) {
+        slot = distinct.size();
+        slots.put(gaps.get(i), slot);
+        distinct.add(gaps.get(i));
+      }
+      gapSlot[i] = slot;
+      noNegative &= amountArray[i].signum() >= 0;
+    }
+    this.slotGap = distinct.toArray(new BigDecimal[0]);
+    this.nonNegative = noNegative;
   }
 
   @Override
   public Evaluation evaluate(BigDecimal rate) {
+    return run(rate, true, null);
+  }
+
+  @Override
+  public BigDecimal valueUntilAbove(BigDecimal rate, BigDecimal cap) {
+    return run(rate, false, nonNegative ? cap : null).value();
+  }
+
+  /** One pass over the cash flows; see {@link XirrPresentValue} for the two shortcuts. */
+  private Evaluation run(BigDecimal rate, boolean withSlope, @Nullable BigDecimal cap) {
     BigDecimal base = BigDecimal.ONE.add(rate.divide(perYear, DecimalMath.FUNCTION_CONTEXT));
     BigDecimal logBase = math.ln(base);
     BigDecimal inverse = BigDecimal.ONE.divide(base, DecimalMath.FUNCTION_CONTEXT);
-    Map<BigDecimal, BigDecimal> factors = new HashMap<>();
+    BigDecimal[] factors = new BigDecimal[slotGap.length];
     BigDecimal factor = BigDecimal.ONE;
     BigDecimal sum = BigDecimal.ZERO;
     BigDecimal weighted = BigDecimal.ZERO;
-    for (int i = 0; i < gaps.size(); i++) {
-      BigDecimal gap = gaps.get(i);
-      BigDecimal step = factors.computeIfAbsent(gap, g -> discount(g, inverse, logBase));
+    for (int i = 0; i < amountArray.length; i++) {
+      BigDecimal step = factors[gapSlot[i]];
+      if (step == null) {
+        step = discount(slotGap[gapSlot[i]], inverse, logBase);
+        factors[gapSlot[i]] = step;
+      }
       factor = factor.multiply(step, DecimalMath.SUM_CONTEXT);
-      BigDecimal discounted = amounts.get(i).multiply(factor, DecimalMath.SUM_CONTEXT);
+      BigDecimal discounted = amountArray[i].multiply(factor, DecimalMath.SUM_CONTEXT);
       sum = sum.add(discounted, DecimalMath.SUM_CONTEXT);
-      weighted = weighted.add(discounted.multiply(periods.get(i)), DecimalMath.SUM_CONTEXT);
+      if (cap != null && sum.compareTo(cap) > 0) {
+        return new Evaluation(sum, BigDecimal.ZERO);
+      }
+      if (withSlope) {
+        weighted = weighted.add(discounted.multiply(periodArray[i]), DecimalMath.SUM_CONTEXT);
+      }
     }
     BigDecimal slope = weighted.divide(perYear.multiply(base), DecimalMath.SUM_CONTEXT).negate();
     return new Evaluation(sum, slope);
