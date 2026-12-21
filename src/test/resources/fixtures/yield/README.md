@@ -14,4 +14,21 @@ python3 -I generate_golden.py golden.json
 |---|---|---|
 | `ln`, `exp` | 220 and 231 input and reference-result pairs as decimal strings; `Decimal.ln()` and `Decimal.exp()` are correctly rounded | U-YLD-01 (`DecimalMathTest`) |
 
-The XIRR and street-yield fixtures (QuantLib and `pyxirr` oracles, hand values) are added by the tasks that deliver those figures, with a pinned `requirements.txt`, and this README then records the tool versions.
+| `street` | 15 street-yield cases (D-1c): cash flows, resolved coupon dates, allotment and redemption dates, dirty price, expected compounding, the periods `tᵢ` of LLD 24.5 and the yield as a hand value (Python `decimal`, bisection at 40 digits, written independently of the Java) and as QuantLib's `CashFlows.yieldRate` with `ActualActual(ISMA, schedule)`, `Compounded` (LLD 24.11) | U-YLD-05 (`StreetYieldGoldenTest`) |
+
+The XIRR fixtures (QuantLib and `pyxirr` oracles) are added by the task that delivers that figure.
+
+### Regenerating the street fixtures
+
+`requirements.txt` pins the oracles (QuantLib 1.44.1 and pyxirr 0.10.8, as installed on Python 3.9.6 when the file was generated on 2026-12-21; `pyxirr` is read only by the later XIRR fixtures). The generator imports QuantLib only for the `street` section.
+
+```
+python3 -m venv venv && venv/bin/pip install -r requirements.txt
+venv/bin/python -I generate_golden.py golden.json
+```
+
+The Java tests read the checked-in `golden.json` and never need Python.
+
+### Street cases
+
+Of the 14 cases with a street yield, 13 agree with QuantLib to better than 1e-14; one does not. The case where LLD 24.11 says the two methods differ is the zero-coupon bond with a partial redemption off the anniversaries of its final date (`differs: true`): hand 0.1181187062, QuantLib 0.1181214597 (2.75e-6 apart); the test asserts the hand value within 1e-9 and that the difference exceeds 1e-6. No fixture was found in which NSDL-style drift inside a long first or stub period made the two differ; the "first coupon two days off the cycle" case agrees. The irregular-schedule case has no street yield (`compounding: null`).
