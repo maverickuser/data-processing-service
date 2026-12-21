@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -282,6 +283,7 @@ class ScreenerRowBuilderTest {
             emptyTrade,
             volumes(),
             InterestSchedule.NONE,
+            null,
             false);
 
     ScreenerBond bond = builder.build(security, List.of(), AS_OF);
@@ -299,6 +301,71 @@ class ScreenerRowBuilderTest {
     assertThat(bond.backing()).isEqualTo(Backing.NOT_KNOWN);
     assertThat(bond.repaymentPriority()).isEqualTo(RepaymentPriority.NOT_KNOWN);
     assertThat(bond.issuerType()).isEqualTo(IssuerType.NOT_KNOWN);
+  }
+
+  /** Test case U-SCR-29: a stored XIRR is the row's yield as stored, with scale 12 kept. */
+  @Test
+  void carriesTheStoredXirrOfTheLatestSummary() {
+    ScreenerBond bond =
+        builder.build(
+            withYield(YieldFigure.shown(new BigDecimal("0.076949999999"))), List.of(), AS_OF);
+
+    assertThat(bond.yieldToMaturity().value()).isEqualTo(new BigDecimal("0.076949999999"));
+    assertThat(bond.shownYield()).hasScaleOf(12);
+    assertThat(bond.yieldToMaturity().reason()).isNull();
+    assertThat(bond.shownYield()).isEqualTo(new BigDecimal("0.076949999999"));
+  }
+
+  /** Test case U-SCR-29: every stored reason, {@code CALCULATION_ERROR} included, is kept. */
+  @ParameterizedTest
+  @EnumSource(
+      value = YieldReason.class,
+      names = {"NOT_YET_COMPUTED"},
+      mode = EnumSource.Mode.EXCLUDE)
+  void carriesStoredReasonWithNoValueAndNeverZeroYield(YieldReason reason) {
+    ScreenerBond bond = builder.build(withYield(YieldFigure.absent(reason)), List.of(), AS_OF);
+
+    assertThat(bond.yieldToMaturity()).isEqualTo(YieldFigure.absent(reason));
+    assertThat(bond.shownYield()).isNull();
+  }
+
+  /** Test case U-SCR-29: an out-of-range value stays in the row but is never a shown yield. */
+  @Test
+  void keepsAnOutOfRangeValueButDoesNotShowIt() {
+    ScreenerBond bond =
+        builder.build(
+            withYield(YieldFigure.outOfRange(new BigDecimal("0.600000000000"))), List.of(), AS_OF);
+
+    assertThat(bond.yieldToMaturity().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+    assertThat(bond.yieldToMaturity().value()).isEqualTo(new BigDecimal("0.600000000000"));
+    assertThat(bond.shownYield()).isNull();
+  }
+
+  /** Test case U-SCR-29: a summary with no record yet gives {@code NOT_YET_COMPUTED}. */
+  @Test
+  void givesNotYetComputedWhenTheLatestSummaryHasNoRecord() {
+    ScreenerBond bond = builder.build(withYield(null), List.of(), AS_OF);
+
+    assertThat(bond.yieldToMaturity()).isEqualTo(YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+    assertThat(bond.shownYield()).isNull();
+  }
+
+  private static ScreenerSecurityRow withYield(@Nullable YieldFigure figure) {
+    ScreenerSecurityRow base = security();
+    return new ScreenerSecurityRow(
+        base.isin(),
+        base.issuerName(),
+        base.bseScripCode(),
+        base.couponRate(),
+        base.redemptionDate(),
+        base.issuerOwnershipType(),
+        base.collateralStatus(),
+        base.seniorityRepayment(),
+        base.lastTrade(),
+        base.tradedVolumes(),
+        base.interestSchedule(),
+        figure,
+        base.hasPartialRedemption());
   }
 
   private static Arguments row(
@@ -346,6 +413,7 @@ class ScreenerRowBuilderTest {
             2,
             dates("2026-06-08", "2027-06-08", "2028-06-08", "2029-06-08"),
             dates("2025-06-09", "2026-06-08", "2027-06-08", "2028-06-08", "2029-06-08")),
+        null,
         false);
   }
 

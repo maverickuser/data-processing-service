@@ -30,7 +30,13 @@ public enum ScreenerSort {
   /** {@code issuer}: the issuer name in code-point order, ascending by default. */
   ISSUER("issuer", SortOrder.ASC),
   /** {@code volume}: the traded volume of the volume period, largest first by default. */
-  VOLUME("volume", SortOrder.DESC);
+  VOLUME("volume", SortOrder.DESC),
+  /**
+   * {@code ytm}: the shown yield to maturity, highest first by default; every row without a shown
+   * yield (any reason, {@code OUT_OF_RANGE} included) goes last in both orders. Not yet accepted by
+   * the query parser (decision 0020, task D-4b).
+   */
+  YTM("ytm", SortOrder.DESC);
 
   private static final Comparator<BondSortKey> BY_ISIN =
       Comparator.comparing(row -> row.isin().value());
@@ -118,6 +124,9 @@ public enum ScreenerSort {
               Comparator.comparing(
                   (BondSortKey row) -> row.tradedVolume(period),
                   order.apply(Comparator.<BigInteger>naturalOrder()));
+          case YTM ->
+              unknownLast(
+                  BondSortKey::shownYield, order.apply(Comparator.<BigDecimal>naturalOrder()));
         };
     return bySortValue.thenComparing(BY_ISIN);
   }
@@ -143,6 +152,9 @@ public enum ScreenerSort {
           case VOLUME ->
               Comparator.comparing(
                   GroupSortKey::tradedVolume, order.apply(Comparator.<BigInteger>naturalOrder()));
+          case YTM ->
+              unknownLast(
+                  GroupSortKey::highestYield, order.apply(Comparator.<BigDecimal>naturalOrder()));
         };
     return bySortValue.thenComparing(BY_ISSUER_NAME);
   }

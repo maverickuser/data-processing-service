@@ -6,11 +6,13 @@ import static com.bondplatform.dataprocessing.screener.application.ScreenerRows.
 import static com.bondplatform.dataprocessing.screener.application.ScreenerRows.isin;
 import static com.bondplatform.dataprocessing.screener.application.ScreenerRows.row;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.screener.application.ScreenerRows.SettableHolder;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.FaceValueBasis;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
@@ -20,6 +22,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -32,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.QueryTimeoutException;
 
 /**
  * Test case U-SCR-19, decisions 0014 and 0016: the bond details use case joins the copy's row with
@@ -54,7 +60,8 @@ class GetScreenerBondDetailTest {
                   null,
                   new BigDecimal("1090"),
                   null,
-                  Instant.parse("2026-01-01T00:00:00Z"))));
+                  Instant.parse("2026-01-01T00:00:00Z"))),
+          null);
 
   private final List<Isin> reads = new ArrayList<>();
 
@@ -94,9 +101,10 @@ class GetScreenerBondDetailTest {
   void unsecuredBondShowsNoCollateralAssetsAndMissingCoverIsNull() {
     ScreenerBond unsecured = withBacking(row(isin(3), "Acme", null, null, null, null, 0));
     BondDetailFacts withoutCover =
-        new BondDetailFacts(null, null, "basis", null, FACTS.collateralAssets(), List.of());
+        new BondDetailFacts(null, null, "basis", null, FACTS.collateralAssets(), List.of(), null);
     SettableHolder holder = new SettableHolder(copy(List.of(unsecured)));
-    GetScreenerBondDetail useCase = new GetScreenerBondDetail(holder, isin -> withoutCover);
+    GetScreenerBondDetail useCase =
+        new GetScreenerBondDetail(holder, (isin, tradeDate) -> withoutCover);
 
     Optional<BondDetail> detail = useCase.find(unsecured.isin(), 1);
 
@@ -147,9 +155,10 @@ class GetScreenerBondDetailTest {
   @Test
   void lastTradeFaceValueIsUsedWhenNoOtherRuleGivesOne() {
     ScreenerBond bond = withLastTrade(row(isin(1), null, null, null, null, null, 0), "1000.00");
-    BondDetailFacts bare = new BondDetailFacts(null, null, null, null, List.of(), List.of());
+    BondDetailFacts bare = new BondDetailFacts(null, null, null, null, List.of(), List.of(), null);
     GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(new SettableHolder(copy(List.of(bond))), isin -> bare);
+        new GetScreenerBondDetail(
+            new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> bare);
 
     assertThat(useCase.find(bond.isin(), 1).orElseThrow().outstandingFaceValue())
         .isEqualTo(
@@ -173,12 +182,13 @@ class GetScreenerBondDetailTest {
             List.of(),
             List.of(
                 flow("Partial Redemption", partialOn, "400", "600"),
-                flow("Full Redemption", fullOn, "600", null)));
+                flow("Full Redemption", fullOn, "600", null)),
+            null);
     ScreenerBond live = row(isin(1), null, null, null, null, AS_OF.plusYears(1), 0);
     ScreenerBond matured = row(isin(2), null, null, null, null, AS_OF.minusDays(1), 0);
     GetScreenerBondDetail useCase =
         new GetScreenerBondDetail(
-            new SettableHolder(copy(List.of(live, matured))), isin -> redeemed);
+            new SettableHolder(copy(List.of(live, matured))), (isin, tradeDate) -> redeemed);
 
     assertThat(useCase.find(live.isin(), 1).orElseThrow().outstandingFaceValue())
         .isEqualTo(
@@ -189,10 +199,142 @@ class GetScreenerBondDetailTest {
             new OutstandingFaceValue(BigDecimal.ZERO, FaceValueBasis.FULL_REDEMPTION, fullOn));
   }
 
+  /** Test case U-SCR-31: the yield read is for the row's own last trade date. */
+  @Test
+  void readsTheYieldRecordOfTheRowsLastTradeDate() {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, "101.25", AS_OF.plusYears(1), 4);
+    List<LocalDate> tradeDates = new ArrayList<>();
+    GetScreenerBondDetail useCase =
+        new GetScreenerBondDetail(
+            new SettableHolder(copy(List.of(bond))),
+            (isin, tradeDate) -> {
+              tradeDates.add(tradeDate);
+              return FACTS;
+            });
+
+    useCase.find(bond.isin(), 1);
+
+    assertThat(tradeDates).containsExactly(bond.lastTrade().tradeDate());
+  }
+
+  /** Test case U-SCR-31: a stored record is carried as stored, and is available without reason. */
+  @Test
+  void carriesTheStoredYieldRecordAsStored() {
+    BondYield record =
+        new BondYield(
+            1,
+            LocalDate.parse("2026-11-30"),
+            new BigDecimal("101.2500"),
+            new BigDecimal("-1.50"),
+            new BigDecimal("99.7500"),
+            new BigDecimal("100.00"),
+            YieldCompounding.YEARLY,
+            YieldFigure.shown(new BigDecimal("0.081234567890")),
+            YieldFigure.absent(YieldReason.IRREGULAR_SCHEDULE),
+            YieldFigure.shown(new BigDecimal("0.080000000000")),
+            Instant.parse("2026-11-27T12:00:00Z"));
+
+    BondYield carried = yieldOf(withRecord(record));
+
+    assertThat(carried).isEqualTo(record);
+    assertThat(carried.available()).isTrue();
+    assertThat(carried.accruedInterest()).isEqualTo(new BigDecimal("-1.50"));
+    assertThat(carried.streetYield().reason()).isEqualTo(YieldReason.IRREGULAR_SCHEDULE);
+  }
+
+  /** Test case U-SCR-31: without a record every figure is not yet computed, never missing. */
+  @Test
+  void givesNotYetComputedEverywhereWithoutRecord() {
+    BondYield carried = yieldOf(FACTS);
+
+    assertThat(carried).isEqualTo(BondYield.notYetComputed());
+    assertThat(carried.available()).isFalse();
+    assertThat(carried.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+    assertThat(carried.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+    assertThat(carried.vwapYield()).isEqualTo(YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+    assertThat(carried.cleanPrice()).isNull();
+    assertThat(carried.settlementDate()).isNull();
+    assertThat(carried.computedAt()).isNull();
+    assertThat(carried.calculationVersion()).isNull();
+  }
+
+  /** Test case U-SCR-31: a failed calculation and an out-of-range value are unavailable. */
+  @Test
+  void calculationErrorOrOutOfRangeHeadlineIsUnavailable() {
+    YieldFigure error = YieldFigure.absent(YieldReason.CALCULATION_ERROR);
+    BondYield failed =
+        new BondYield(
+            1,
+            LocalDate.parse("2026-11-30"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            error,
+            error,
+            error,
+            Instant.parse("2026-11-27T12:00:00Z"));
+    BondYield outOfRange =
+        new BondYield(
+            1,
+            LocalDate.parse("2026-11-30"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            YieldFigure.outOfRange(new BigDecimal("0.600000000000")),
+            error,
+            error,
+            Instant.parse("2026-11-27T12:00:00Z"));
+
+    assertThat(yieldOf(withRecord(failed)).available()).isFalse();
+    assertThat(yieldOf(withRecord(failed)).xirr().reason())
+        .isEqualTo(YieldReason.CALCULATION_ERROR);
+    assertThat(yieldOf(withRecord(outOfRange)).available()).isFalse();
+    assertThat(yieldOf(withRecord(outOfRange)).xirr().value())
+        .isEqualTo(new BigDecimal("0.600000000000"));
+  }
+
+  /** Test case U-SCR-31: a failing yield read is not hidden as a missing record. */
+  @Test
+  void failingReadReachesTheCaller() {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, null, null, 0);
+    GetScreenerBondDetail useCase =
+        new GetScreenerBondDetail(
+            new SettableHolder(copy(List.of(bond))),
+            (isin, tradeDate) -> {
+              throw new QueryTimeoutException("timed out");
+            });
+
+    assertThatThrownBy(() -> useCase.find(bond.isin(), 1))
+        .isInstanceOf(QueryTimeoutException.class);
+  }
+
+  private static BondDetailFacts withRecord(BondYield record) {
+    return new BondDetailFacts(
+        FACTS.allotmentDate(),
+        FACTS.originalFaceValue(),
+        FACTS.assetCoverageBasis(),
+        FACTS.assetCoverage(),
+        FACTS.collateralAssets(),
+        FACTS.scheduledCashFlows(),
+        record);
+  }
+
+  private BondYield yieldOf(BondDetailFacts facts) {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, "101.25", AS_OF.plusYears(1), 4);
+    GetScreenerBondDetail useCase =
+        new GetScreenerBondDetail(
+            new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts);
+    return useCase.find(bond.isin(), 1).orElseThrow().yieldToMaturity();
+  }
+
   private GetScreenerBondDetail useCase(List<ScreenerBond> rows) {
     return new GetScreenerBondDetail(
         new SettableHolder(copy(rows)),
-        isin -> {
+        (isin, tradeDate) -> {
           reads.add(isin);
           return FACTS;
         });
@@ -252,6 +394,7 @@ class GetScreenerBondDetailTest {
         bond.repaymentPriority(),
         bond.issuerType(),
         bond.defaultOnRecord(),
-        bond.creditEnhanced());
+        bond.creditEnhanced(),
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 }

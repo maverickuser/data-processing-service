@@ -421,7 +421,7 @@ class ScreenerCopyRefreshLoadIT {
   record PlanInspection(List<String> scans, List<String> violations, long tempBlocksWritten) {
 
     private static final List<String> NEVER_SCANNED_SEQUENTIALLY =
-        List.of("security_daily_market_summaries", "security_cash_flows");
+        List.of("security_daily_market_summaries", "security_cash_flows", "security_yields");
 
     /** Inspects the plan tree under {@code node}. */
     static PlanInspection of(JsonNode node) {

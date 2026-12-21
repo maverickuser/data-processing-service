@@ -172,6 +172,7 @@ class IssuerGroupTest {
         null,
         null,
         null,
+        null,
         BigInteger.ZERO,
         IssuerType.NOT_KNOWN,
         defaults,

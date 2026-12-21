@@ -84,6 +84,7 @@ class ScreenerLoadTest {
         new LastTrade(ANCHOR, null, null, null),
         new TradedVolumes(volumes),
         InterestSchedule.NONE,
+        null,
         false);
   }
 }

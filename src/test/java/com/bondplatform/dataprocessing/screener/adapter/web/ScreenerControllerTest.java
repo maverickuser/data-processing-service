@@ -25,6 +25,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerCopyUnavaila
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.DailyVolumes;
@@ -58,6 +59,8 @@ import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.screener.domain.VolumeSeries;
 import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
 import com.bondplatform.dataprocessing.shared.adapter.web.SecurityHeadersFilter;
@@ -207,7 +210,8 @@ class ScreenerControllerTest {
             false,
             OutstandingFaceValue.resolve(
                 table.faceValueAtAsOf(), false, new BigDecimal("1000000"), null),
-            PurchaseSums.of(bond.closePrice(), table));
+            PurchaseSums.of(bond.closePrice(), table),
+            BondYield.notYetComputed());
     when(getBondDetail.find(Isin.of("INE831R08076"), 3)).thenReturn(Optional.of(detail));
 
     MockHttpServletResponse response = send(get("/v1/screener/bonds/ine831r08076?quantity=3"));
@@ -542,6 +546,8 @@ class ScreenerControllerTest {
     assertThat(unnamed.at("/bond").propertyNames()).containsExactlyElementsOf(BOND_PROPERTIES);
     assertThat(unnamed.at("/bond/isin").asString()).isEqualTo("INE000000Z01");
     assertNoForbiddenField(body);
+    // Test case U-SCR-07, task D-4a: a row that carries a yield sends none of it
+    assertThat(response.getContentAsString()).doesNotContain("ytm", "0.0769", "xirr");
   }
 
   @Test
@@ -848,7 +854,8 @@ class ScreenerControllerTest {
         RepaymentPriority.SUBORDINATED,
         IssuerType.NON_PSU,
         false,
-        false);
+        false,
+        YieldFigure.shown(new BigDecimal("0.076949999999")));
   }
 
   private static ScreenerBond bond(String isin, @Nullable String scripCode) {
@@ -874,7 +881,8 @@ class ScreenerControllerTest {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.GOVERNMENT_PSU,
         false,
-        false);
+        false,
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 
   /** A row with no value that can be missing: every such property is {@code null}. */
@@ -898,7 +906,8 @@ class ScreenerControllerTest {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.NOT_KNOWN,
         false,
-        false);
+        false,
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 
   private static Map<VolumePeriod, BigInteger> volumes() {

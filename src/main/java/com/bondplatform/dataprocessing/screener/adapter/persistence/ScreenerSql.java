@@ -54,14 +54,16 @@ final class ScreenerSql {
    * universe window gives the sums, and a second one the latest summary; a security without a
    * summary in the window is not in the universe. The per-security form keeps both reads on the
    * index: grouping the whole window at once lets the planner scan the table sequentially (LLD
-   * section 20.9, I-SCR-15a). A null volume adds nothing.
+   * section 20.9, I-SCR-15a). A null volume adds nothing. Since decision 0020 a {@code LEFT JOIN}
+   * on {@code security_yields}' primary key with the latest summary's key reads its XIRR and that
+   * figure's reason, one probe per security; no row leaves both {@code null}.
    */
   static final String UNIVERSE =
       """
       SELECT s.isin, s.issuer_name, s.coupon_rate_value, s.redemption_date,
              s.issuer_ownership_type, s.collateral_status, s.seniority_repayment,
              latest.trade_date, latest.close_price, latest.face_value, latest.traded_volume,
-             latest.security_code,
+             latest.security_code, y.xirr, y.xirr_reason,
              %s
       FROM securities_data.securities s
       CROSS JOIN LATERAL (
@@ -78,6 +80,9 @@ final class ScreenerSql {
         ORDER BY l.trade_date DESC
         LIMIT 1
       ) latest
+      LEFT JOIN securities_data.security_yields y
+        ON y.isin = s.isin AND y.trade_date = latest.trade_date
+       AND y.exchange_name = 'BSE'
       WHERE volumes.summaries > 0
       ORDER BY s.isin
       """

@@ -8,6 +8,8 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -143,7 +145,25 @@ public class JdbcScreenerSource implements ScreenerSource {
             wholeNumber(row, "traded_volume")),
         tradedVolumes(row),
         cashFlows.schedule(),
+        yieldFigure(row),
         cashFlows.hasPartialRedemption());
+  }
+
+  /**
+   * Reads the stored XIRR and its reason; both {@code null} is no record, which the row builder
+   * turns into {@code NOT_YET_COMPUTED}. The columns' checks refuse a record with neither.
+   */
+  private static @Nullable YieldFigure yieldFigure(ResultSet row) throws SQLException {
+    BigDecimal xirr = row.getBigDecimal("xirr");
+    String reason = row.getString("xirr_reason");
+    if (xirr == null && reason == null) {
+      return null;
+    }
+    try {
+      return new YieldFigure(xirr, reason == null ? null : YieldReason.valueOf(reason));
+    } catch (IllegalArgumentException e) {
+      throw new DataRetrievalFailureException("Column xirr_reason has an unknown value", e);
+    }
   }
 
   private static TradedVolumes tradedVolumes(ResultSet row) throws SQLException {

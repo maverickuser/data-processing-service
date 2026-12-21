@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  * @param assetCoverage the {@code asset_coverage_value} in percentage points
  * @param collateralAssets the recorded collateral assets, by recording time
  * @param scheduledCashFlows the cash flows of NSDL's scheduled list, in any order
+ * @param yieldRecord the stored yield record of the bond's last trade date, or {@code null} when
+ *     none is stored (decision 0020)
  */
 public record BondDetailFacts(
     @Nullable LocalDate allotmentDate,
@@ -22,7 +24,8 @@ public record BondDetailFacts(
     @Nullable String assetCoverageBasis,
     @Nullable BigDecimal assetCoverage,
     List<CollateralAsset> collateralAssets,
-    List<StoredCashFlow> scheduledCashFlows) {
+    List<StoredCashFlow> scheduledCashFlows,
+    @Nullable BondYield yieldRecord) {
 
   /** Keeps unmodifiable copies of the lists. */
   public BondDetailFacts {

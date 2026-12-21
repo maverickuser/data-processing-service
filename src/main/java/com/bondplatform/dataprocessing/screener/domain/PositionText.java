@@ -33,7 +33,12 @@ final class PositionText {
       if (field == null) {
         out.append('-');
       } else {
-        String value = field instanceof Notch notch ? notch.label() : field.toString();
+        String value =
+            switch (field) {
+              case Notch notch -> notch.label();
+              case BigDecimal decimal -> decimal.toPlainString();
+              default -> field.toString();
+            };
         out.append(value.length()).append(':').append(value);
       }
     }

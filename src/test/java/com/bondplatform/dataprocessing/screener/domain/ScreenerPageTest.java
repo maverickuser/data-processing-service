@@ -88,6 +88,44 @@ class ScreenerPageTest {
     assertThat(third.next()).isNull();
   }
 
+  /**
+   * Test case U-SCR-30: paging 120 rows by yield, with ties on the value, rows with a stored but
+   * out-of-range value and rows with none, in both orders: every row once, available yields in
+   * value order, every unavailable row last, positions carried as text across pages.
+   */
+  @ParameterizedTest
+  @EnumSource(SortOrder.class)
+  void pagingOver120RowsByYieldRepeatsAndSkipsNone(SortOrder order) {
+    List<ScreenerBond> rows = new ArrayList<>();
+    for (int i = 0; i < 120; i++) {
+      ScreenerBondFixture row = bond(String.format("INE%09d", i));
+      if (i % 4 == 3) {
+        row.noYield(YieldReason.NO_CASH_FLOWS);
+      } else if (i % 11 == 0) {
+        row.outOfRangeYield("0.600000000000");
+      } else {
+        row.ytm("0.0" + (i % 7) + "500000000");
+      }
+      rows.add(row.build());
+    }
+    Collections.shuffle(rows, new Random(5L));
+    List<ScreenerBond> expected = new ArrayList<>(rows);
+    expected.sort(ScreenerSort.YTM.comparator(order, PERIOD));
+
+    List<ScreenerBond> walked = walkRows(rows, row -> true, ScreenerSort.YTM, order);
+
+    assertThat(walked).containsExactlyElementsOf(expected);
+    assertThat(walked).hasSize(120).doesNotHaveDuplicates();
+    List<ScreenerBond> available = walked.stream().filter(r -> r.shownYield() != null).toList();
+    assertThat(walked.subList(available.size(), 120)).allMatch(r -> r.shownYield() == null);
+    assertThat(available)
+        .extracting(ScreenerBond::shownYield)
+        .isSortedAccordingTo(
+            order == SortOrder.DESC
+                ? java.util.Comparator.<java.math.BigDecimal>reverseOrder()
+                : java.util.Comparator.<java.math.BigDecimal>naturalOrder());
+  }
+
   @Test
   void endsWithoutNextPositionWhenRowsFillTheLastPageExactly() {
     List<ScreenerBond> rows = mixedRows(100);
@@ -257,6 +295,12 @@ class ScreenerPageTest {
               .volume(PERIOD, random.nextInt(3));
       if (random.nextInt(4) != 0) {
         row.rated("CRISIL", ratings[random.nextInt(ratings.length)]);
+      }
+      int yieldKind = random.nextInt(5);
+      if (yieldKind < 3) {
+        row.ytm("0.0" + random.nextInt(40) + "000000000");
+      } else if (yieldKind == 3) {
+        row.outOfRangeYield("0.600000000000");
       }
       rows.add(row.build());
     }

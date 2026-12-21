@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.screener.domain.ScreenerPosition.AfterBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerPosition.AfterGroup;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,6 +29,7 @@ class ScreenerPositionTest {
           .coupon("8.940")
           .redeems(AS_OF.plusYears(2), AS_OF)
           .price("101.5000")
+          .ytm("0.081234567890")
           .volume(VolumePeriod.ONE_MONTH, 12_345)
           .build();
 
@@ -55,6 +57,13 @@ class ScreenerPositionTest {
     assertThat(rating.closePrice()).isNull();
     assertThat(rating.issuerName()).isNull();
     assertThat(rating.encode()).isEqualTo("3:AA+5:8.94012:INE831R08076");
+
+    AfterBond yield = AfterBond.after(KNOWN, ScreenerSort.YTM, VolumePeriod.ONE_MONTH);
+    assertThat(yield.shownYield()).isEqualTo(new BigDecimal("0.081234567890"));
+    assertThat(yield.couponRate()).isNull();
+    assertThat(yield.encode()).isEqualTo("14:0.08123456789012:INE831R08076");
+    assertThat(AfterBond.after(UNKNOWN, ScreenerSort.YTM, VolumePeriod.ONE_MONTH).encode())
+        .isEqualTo("-12:INE000000009");
 
     AfterBond volume = AfterBond.after(KNOWN, ScreenerSort.VOLUME, VolumePeriod.ONE_MONTH);
     assertThat(volume.tradedVolume(VolumePeriod.ONE_DAY)).isEqualTo(BigInteger.valueOf(12_345));
@@ -96,14 +105,40 @@ class ScreenerPositionTest {
         .isEqualTo(AS_OF.plusYears(2));
     assertThat(AfterGroup.after(group, ScreenerSort.PRICE).lowestPrice())
         .isEqualByComparingTo("101.5");
+    assertThat(AfterGroup.after(group, ScreenerSort.YTM).highestYield())
+        .isEqualByComparingTo("0.08123456789");
+    assertThat(AfterGroup.after(group, ScreenerSort.YTM).encode())
+        .isEqualTo("14:0.08123456789019:Société: A\nB 😀 3:4");
     assertThat(AfterGroup.after(group, ScreenerSort.COUPON).couponMax())
         .isEqualByComparingTo("8.94");
+  }
+
+  /** A tiny or negative yield is written as a plain decimal, never with an exponent. */
+  @Test
+  void writesYieldAsPlainDecimal() {
+    ScreenerBond tiny = bond("INE000000001").ytm("0.000000000001").build();
+    ScreenerBond negative = bond("INE000000002").ytm("-0.012300000000").build();
+
+    AfterBond tinyPosition = AfterBond.after(tiny, ScreenerSort.YTM, VolumePeriod.ONE_MONTH);
+    AfterBond negativePosition =
+        AfterBond.after(negative, ScreenerSort.YTM, VolumePeriod.ONE_MONTH);
+
+    assertThat(tinyPosition.encode()).isEqualTo("14:0.00000000000112:INE000000001");
+    assertThat(ScreenerPosition.decodeAfterBond(tinyPosition.encode(), ScreenerSort.YTM))
+        .contains(tinyPosition);
+    assertThat(ScreenerPosition.decodeAfterBond(negativePosition.encode(), ScreenerSort.YTM))
+        .contains(negativePosition);
+    assertThat(ScreenerPosition.decodeAfterBond("1:E12:INE000000001", ScreenerSort.YTM)).isEmpty();
   }
 
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
       value = {
+        "YTM|''",
+        "YTM|14:0.08123456789012:INE831R08076-",
+        "YTM|3:abc12:INE831R08076",
+        "YTM|12:INE831R08076",
         "RATING|''",
         "RATING|garbage",
         "RATING|3:AA+5:8.940",
