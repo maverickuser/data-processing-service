@@ -42,7 +42,7 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
   // I-DB-01
   @Test
-  void schemaHoldsExactlyTheSixBusinessTables() {
+  void schemaHoldsExactlyTheSevenBusinessTables() {
     assertThat(schema.tables(SCHEMA))
         .containsExactly(
             "securities",
@@ -50,7 +50,8 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "security_collateral_assets",
             "security_daily_market_summaries",
             "security_listings",
-            "security_ratings");
+            "security_ratings",
+            "security_yields");
   }
 
   // I-DB-01
@@ -211,7 +212,8 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "security_collateral_assets.isin -> securities.isin ON DELETE RESTRICT",
             "security_daily_market_summaries.isin -> securities.isin ON DELETE RESTRICT",
             "security_listings.isin -> securities.isin ON DELETE RESTRICT",
-            "security_ratings.isin -> securities.isin ON DELETE RESTRICT");
+            "security_ratings.isin -> securities.isin ON DELETE RESTRICT",
+            "security_yields.isin -> security_daily_market_summaries.isin ON DELETE RESTRICT");
   }
 
   // I-DB-02

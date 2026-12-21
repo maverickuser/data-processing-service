@@ -40,7 +40,8 @@ class FunctionStartupIT extends PostgresIntegrationTest {
           "processing_submission",
           "processing_worker",
           "processing_sweeper",
-          "processing_retention");
+          "processing_retention",
+          "processing_yield_recompute");
 
   /**
    * The login the migration function is configured with; it is never used, because the migration

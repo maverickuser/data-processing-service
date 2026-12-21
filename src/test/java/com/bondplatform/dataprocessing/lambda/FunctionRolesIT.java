@@ -87,6 +87,7 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_reader securities_data.security_daily_market_summaries SELECT
       processing_reader securities_data.security_listings SELECT
       processing_reader securities_data.security_ratings SELECT
+      processing_reader securities_data.security_yields SELECT
       processing_retention data_processing.outbox_events DELETE
       processing_retention data_processing.outbox_events SELECT
       processing_retention data_processing.rejected_records DELETE
@@ -130,6 +131,15 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_worker securities_data.security_listings SELECT
       processing_worker securities_data.security_ratings INSERT
       processing_worker securities_data.security_ratings SELECT
+      processing_worker securities_data.security_yields INSERT
+      processing_worker securities_data.security_yields SELECT
+      processing_worker securities_data.security_yields UPDATE
+      processing_yield_recompute securities_data.securities SELECT
+      processing_yield_recompute securities_data.security_cash_flows SELECT
+      processing_yield_recompute securities_data.security_daily_market_summaries SELECT
+      processing_yield_recompute securities_data.security_yields INSERT
+      processing_yield_recompute securities_data.security_yields SELECT
+      processing_yield_recompute securities_data.security_yields UPDATE
       """;
 
   @Value("${spring.datasource.url}")
