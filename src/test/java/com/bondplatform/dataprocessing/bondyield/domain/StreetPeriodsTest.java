@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import com.bondplatform.dataprocessing.bondyield.domain.YieldCashFlows.CashFlow;
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
  */
 class StreetPeriodsTest {
   private static final LocalDate SETTLEMENT = LocalDate.of(2026, 10, 2);
+  private static final BigDecimal TOLERANCE = new BigDecimal("1E-20");
   private static final MathContext TEN = new MathContext(10);
 
   private static LocalDate date(String iso) {
@@ -297,5 +299,53 @@ class StreetPeriodsTest {
     assertThat(StreetCompounding.QUARTERLY.months()).isEqualTo(3);
     assertThat(StreetCompounding.HALF_YEARLY.months()).isEqualTo(6);
     assertThat(StreetCompounding.YEARLY.months()).isEqualTo(12);
+  }
+
+  /** Half-yearly, with a 92-day stub (92/183 period) between 5 Jul and 5 Oct 2027, the last gap. */
+  private static final List<String> STUB_COUPONS =
+      List.of("2026-07-05", "2027-01-05", "2027-07-05", "2027-10-05");
+
+  private static StreetPeriods stubbed(String... dues) {
+    return StreetPeriods.of(
+            flows(false, STUB_COUPONS, dues),
+            date("2026-10-19"),
+            date("2026-04-19"),
+            date("2027-10-05"))
+        .orElseThrow();
+  }
+
+  @Test
+  void lateOffCycleCashFlowInShortStubStaysInsideTheStub() {
+    // 20 Sep 2027 is 77 of the stub's 92 days; the stub is about 0.5 period, so the share of the
+    // gap
+    // (0.837) alone would put it past 5 Oct 2027 and the periods would stop ascending
+    StreetPeriods periods = stubbed("2027-07-05", "2027-09-20", "2027-10-05");
+
+    BigDecimal july = periods.periods().get(0);
+    BigDecimal september = periods.periods().get(1);
+    BigDecimal october = periods.periods().get(2);
+    assertThat(periods.compounding()).isEqualTo(StreetCompounding.HALF_YEARLY);
+    assertThat(october.subtract(july)).isEqualByComparingTo(ratio(92, 183));
+    assertThat(september)
+        .isCloseTo(july.add(ratio(77, 92).multiply(october.subtract(july))), within(TOLERANCE));
+  }
+
+  @Test
+  void everyCashFlowOfAnOvershootingStubIsScaledNotOnlyTheLateOne() {
+    // Both off-cycle flows of the stub keep their order: 12 and 77 days into 92
+    StreetPeriods periods = stubbed("2027-07-05", "2027-07-17", "2027-09-20", "2027-10-05");
+
+    assertThat(periods.periods()).isSorted();
+    assertThat(periods.periods().get(1).subtract(periods.periods().get(0)))
+        .isCloseTo(ratio(12, 92).multiply(ratio(92, 183)), within(TOLERANCE));
+  }
+
+  @Test
+  void earlyOffCycleCashFlowInShortStubKeepsTheShareOfTheGap() {
+    // 15 Jul 2027 is 10 of the 92 days: 0.109 stays under the stub's 0.503, so nothing changes
+    StreetPeriods periods = stubbed("2027-07-05", "2027-07-15", "2027-10-05");
+
+    assertThat(periods.periods().get(1))
+        .isEqualByComparingTo(periods.periods().get(0).add(ratio(10, 92)));
   }
 }

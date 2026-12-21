@@ -114,7 +114,39 @@ public record StreetPeriods(StreetCompounding compounding, List<BigDecimal> peri
     for (LocalDate date : dates) {
       periods.add(periodAt(date, after, at, start, months));
     }
-    return periods;
+    return stubbed(periods, dates, after, at);
+  }
+
+  /**
+   * Re-places the cash flows inside a coupon gap that the share of the gap would carry to or past
+   * the gap's end. The share of a gap lies in 0 to 1, but the gap's own step {@code at(next) -
+   * at(previous)} is shorter than 1 for a short stub, so an off-cycle cash flow late in a stub got
+   * a period at or after the next coupon date's and the periods stopped ascending. In such a gap
+   * every cash flow gets {@code at(previous) + share · step} instead, so each stays strictly inside
+   * the gap; a gap where no cash flow overshoots keeps the periods it had.
+   */
+  private static List<BigDecimal> stubbed(
+      List<BigDecimal> periods, List<LocalDate> dates, List<LocalDate> after, List<BigDecimal> at) {
+    List<BigDecimal> placed = new ArrayList<>(periods);
+    for (int next = 1; next < after.size(); next++) {
+      LocalDate from = after.get(next - 1);
+      LocalDate to = after.get(next);
+      List<Integer> inside = new ArrayList<>();
+      boolean overshoots = false;
+      for (int i = 0; i < dates.size(); i++) {
+        if (dates.get(i).isAfter(from) && dates.get(i).isBefore(to)) {
+          inside.add(i);
+          overshoots |= periods.get(i).compareTo(at.get(next)) >= 0;
+        }
+      }
+      if (overshoots) {
+        BigDecimal step = at.get(next).subtract(at.get(next - 1));
+        for (int i : inside) {
+          placed.set(i, at.get(next - 1).add(share(from, dates.get(i), from, to).multiply(step)));
+        }
+      }
+    }
+    return placed;
   }
 
   /** The period of one cash flow date given the periods of the coupon dates after settlement. */
