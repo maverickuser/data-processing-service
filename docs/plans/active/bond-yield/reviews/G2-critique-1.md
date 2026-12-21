@@ -1,0 +1,3 @@
+# G2 design critique, round 1 (design-critic agent, 2026-12-20): changes needed
+
+Summary of the report. Blocking: C1 zero-coupon/premium/cumulative bonds accrued interest wrongly (principal split used NSDL issuePrice); C2 coupon-only schedules got a yield, ex-interest final redemption gave NOT_CONVERGED; C3 zero-coupon got no street yield (AC-5). Required: C4 street-yield oracle not reproducible; C5 cost budget not credible; C6 34-decimal amounts sent; C7 payout-frequency label used as compounding; C8 recompute role over-granted; C9 HLD/LLD schedule contradiction; C10 missing failure tests and lock-timeout behaviour. Suggestions C11-C13. Owner questions: Excel oracle; failure isolation (answered: library oracles; isolate per bond and alarm).

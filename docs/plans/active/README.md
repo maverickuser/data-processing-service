@@ -7,7 +7,7 @@ A change that takes more than one PR, or more than one session, gets a plan here
 - Keep a short progress log at the end: what merged, what was found, and what changed in the plan. Update it in every PR of the change, so a new session can resume from the file alone.
 - When the last PR merges, move the file to [`../completed/`](../completed) in that PR and record the outcome in [`implementation-status.md`](../implementation-status.md).
 
-Active plans: none.
+Active plans: [bond-yield](bond-yield.md), the bond yield (YTM), decisions 0020 and 0021, with its approved requirement in [bond-yield/](bond-yield/requirement.md).
 
 The screener derived values plan (decision 0016) is [completed](../completed/screener-derived-values.md) as of 2026-12-19, with its approved requirement in [screener-derived-values/](../completed/screener-derived-values/requirement.md).
 
