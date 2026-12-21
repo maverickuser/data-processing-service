@@ -26,6 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class RecomputeBondYields implements SecurityYieldRecomputer {
 
+  /** How long {@link #recomputeAll} waits for the security row's lock (LLD section 24.8). */
+  static final Duration LOCK_TIMEOUT = Duration.ofSeconds(30);
+
   private static final Logger LOG = LoggerFactory.getLogger(RecomputeBondYields.class);
 
   private final BondYieldInputs inputs;
@@ -66,5 +69,30 @@ public class RecomputeBondYields implements SecurityYieldRecomputer {
         counts.logFields(),
         Duration.between(started, clock.instant()).toMillis());
     return counts;
+  }
+
+  /**
+   * Recomputes every BSE summary of one bond, all dates, in one transaction of its own: sets the
+   * lock timeout, locks the security row, reads, calculates and upserts. Its caller holds no
+   * transaction, so the one pooled connection serves it.
+   *
+   * @param isin the bond
+   * @param now the time stored as {@code computed_at}
+   * @return the records written per headline outcome; none for a bond with no BSE summary
+   * @throws RuntimeException the persistence layer's, such as a lock wait that reached the timeout
+   *     (SQL state {@code 55P03}); the transaction is then rolled back
+   */
+  @Transactional
+  public YieldCounts recomputeAll(Isin isin, Instant now) {
+    store.limitLockWait(LOCK_TIMEOUT);
+    store.lockSecurity(isin);
+    List<YieldPrices> summaries = inputs.bseSummaries(isin, null);
+    if (summaries.isEmpty()) {
+      return YieldCounts.none();
+    }
+    List<BondYieldRecord> records =
+        calculation.calculate(summaries, inputs.inputsFor(List.of(isin)));
+    store.upsert(records, now);
+    return ContainedCalculation.countsOf(records);
   }
 }

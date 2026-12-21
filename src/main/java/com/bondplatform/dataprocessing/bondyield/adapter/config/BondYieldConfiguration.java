@@ -4,10 +4,12 @@ import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
+import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecordBondYields;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,5 +46,12 @@ public class BondYieldConfiguration {
   public RecomputeBondYields recomputeBondYields(
       BondYieldInputs inputs, BondYieldStore store, ContainedCalculation calculation, Clock clock) {
     return new RecomputeBondYields(inputs, store, calculation, clock);
+  }
+
+  /** Recomputes every stored yield in batches, for the {@code yield-recompute} function. */
+  @Bean
+  public RecomputeStoredYields recomputeStoredYields(
+      BondYieldInputs inputs, RecomputeBondYields recomputer, YieldMetrics metrics, Clock clock) {
+    return new RecomputeStoredYields(inputs, recomputer, metrics, clock);
   }
 }

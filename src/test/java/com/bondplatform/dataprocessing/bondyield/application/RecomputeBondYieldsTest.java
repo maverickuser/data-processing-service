@@ -131,4 +131,40 @@ class RecomputeBondYieldsTest {
     assertThat(method.getAnnotation(Transactional.class).propagation())
         .isEqualTo(Propagation.MANDATORY);
   }
+
+  @Test
+  void recomputeAllWritesEveryDateOfOneBondAfterLockingItsRowUnderThirtySecondWait() {
+    inputs.summaries.add(prices(ISIN, "2024-01-01", "100.00"));
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    inputs.summaries.add(prices("INE000000002", "2026-10-01", "100.00"));
+
+    YieldCounts counts = recomputer.recomputeAll(Isin.of(ISIN), NOW);
+
+    assertThat(counts.total()).isEqualTo(2);
+    assertThat(store.written).extracting(r -> r.isin().value()).containsOnly(ISIN);
+    assertThat(store.written).hasSize(2);
+    assertThat(store.times).containsExactly(NOW);
+    assertThat(inputs.lastFrom).isNull();
+    assertThat(store.lockWait).isEqualTo(java.time.Duration.ofSeconds(30));
+    assertThat(store.calls).containsExactly("limit", "lock " + ISIN, "upsert");
+  }
+
+  @Test
+  void recomputeAllOfBondWithoutBseSummariesWritesNothing() {
+    assertThat(recomputer.recomputeAll(Isin.of(ISIN), NOW).total()).isZero();
+    assertThat(store.times).isEmpty();
+    assertThat(inputs.inputReads).isEmpty();
+  }
+
+  @Test
+  void recomputeAllPropagatesFailureAndRunsInItsOwnRequiredTransaction()
+      throws NoSuchMethodException {
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    inputs.failure = new IllegalStateException("read");
+
+    assertThatThrownBy(() -> recomputer.recomputeAll(Isin.of(ISIN), NOW)).hasMessage("read");
+    Method method = RecomputeBondYields.class.getMethod("recomputeAll", Isin.class, Instant.class);
+    assertThat(method.getAnnotation(Transactional.class).propagation())
+        .isEqualTo(Propagation.REQUIRED);
+  }
 }

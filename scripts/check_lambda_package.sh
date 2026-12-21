@@ -14,6 +14,7 @@ java -cp "$work/task:$work/task/lib/*" "$(dirname "$0")/LoadHandlers.java" \
   com.bondplatform.dataprocessing.lambda.ProcessingQueueHandler \
   com.bondplatform.dataprocessing.lambda.OutboxSweeperHandler \
   com.bondplatform.dataprocessing.lambda.RetentionHandler \
+  com.bondplatform.dataprocessing.lambda.YieldRecomputeHandler \
   com.bondplatform.dataprocessing.lambda.MigrationHandler
 
 # The database URL in AWS verifies the server against this bundle, at /var/task/rds/ (LLD 23.5).

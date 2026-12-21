@@ -25,6 +25,13 @@ class BondYieldConfigurationTest {
 
     assertThat(configuration.recordBondYields(inputs, store, contained, clock)).isNotNull();
     assertThat(configuration.recomputeBondYields(inputs, store, contained, clock)).isNotNull();
+    assertThat(
+            configuration.recomputeStoredYields(
+                inputs,
+                configuration.recomputeBondYields(inputs, store, contained, clock),
+                mock(com.bondplatform.dataprocessing.publication.application.YieldMetrics.class),
+                clock))
+        .isNotNull();
     verifyNoInteractions(inputs, store, clock);
   }
 }

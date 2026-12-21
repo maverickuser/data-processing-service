@@ -12,6 +12,9 @@ final class BondYieldSql {
   static final String LOCK_SECURITY =
       "SELECT isin FROM securities_data.securities WHERE isin = :isin FOR UPDATE";
 
+  /** Limits the lock wait of the current transaction only ({@code is_local} true). */
+  static final String LIMIT_LOCK_WAIT = "SELECT set_config('lock_timeout', :timeout, true)";
+
   /** Scheduled cash flows of the listed bonds, on the unique index that leads with {@code isin}. */
   static final String SCHEDULED_CASH_FLOWS =
       """
