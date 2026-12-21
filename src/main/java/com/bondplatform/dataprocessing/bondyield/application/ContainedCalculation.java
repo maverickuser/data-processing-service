@@ -1,0 +1,108 @@
+package com.bondplatform.dataprocessing.bondyield.application;
+
+import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
+import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.SettlementDate;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Runs the pure yield calculation of each summary so that a defect in one bond never fails a
+ * publication (LLD sections 24.7 and 24.9). Any {@link RuntimeException} from the calculator, or
+ * from building its record (an invariant violation), gives that summary the {@code
+ * CALCULATION_ERROR} record and the rest compute. An {@link Error} is not caught. Only the
+ * calculation is inside: it calls no port, so a database failure is never caught here. Stateless;
+ * the failures of one call are local to it.
+ */
+public class ContainedCalculation {
+
+  private static final Logger LOG = LoggerFactory.getLogger(ContainedCalculation.class);
+  private static final YieldInputs NO_INPUTS = new YieldInputs(List.of(), null, null);
+
+  private final BondYieldCalculator calculator;
+
+  /** Creates the wrapper around the calculator. */
+  public ContainedCalculation(BondYieldCalculator calculator) {
+    this.calculator = calculator;
+  }
+
+  /**
+   * Calculates the record of every summary and logs one {@code Yield calculation failed} line per
+   * bond that had a failure.
+   *
+   * @param prices the summaries
+   * @param inputs the stored inputs per bond; a bond without an entry has none
+   * @return one record per summary, in the order of {@code prices}
+   */
+  public List<BondYieldRecord> calculate(List<YieldPrices> prices, Map<Isin, YieldInputs> inputs) {
+    List<BondYieldRecord> records = new ArrayList<>(prices.size());
+    Map<Isin, Failure> failures = new LinkedHashMap<>();
+    for (YieldPrices summary : prices) {
+      try {
+        records.add(calculator.calculate(summary, inputs.getOrDefault(summary.isin(), NO_INPUTS)));
+      } catch (RuntimeException failure) {
+        failures.compute(summary.isin(), (isin, seen) -> Failure.add(seen, summary, failure));
+        records.add(BondYieldRecord.failed(summary, SettlementDate.of(summary.tradeDate())));
+      }
+    }
+    failures.forEach(ContainedCalculation::log);
+    return records;
+  }
+
+  /**
+   * Counts the records by headline outcome: {@code AVAILABLE} when the XIRR has no reason, else its
+   * reason.
+   *
+   * @param records the records written
+   * @return the counts
+   */
+  public static YieldCounts countsOf(List<BondYieldRecord> records) {
+    return YieldCounts.of(
+        records.stream()
+            .map(
+                record -> {
+                  YieldReason reason = record.xirr().reason();
+                  return reason == null ? YieldCounts.AVAILABLE : reason.name();
+                })
+            .toList());
+  }
+
+  /** Logs one bond's failures; never the message, a price, an amount or a yield. */
+  private static void log(Isin isin, Failure failure) {
+    LOG.warn(
+        "Yield calculation failed, isin={}, summaries={}, firstTradeDate={}, exceptionClass={},"
+            + " topFrame={}",
+        isin.value(),
+        failure.count(),
+        failure.firstTradeDate(),
+        failure.exceptionClass(),
+        failure.topFrame());
+  }
+
+  /** The failures of one bond in one call: how many, and the first one's date and origin. */
+  private record Failure(
+      int count, LocalDate firstTradeDate, String exceptionClass, String topFrame) {
+
+    static Failure add(@Nullable Failure seen, YieldPrices summary, RuntimeException failure) {
+      if (seen != null) {
+        return new Failure(
+            seen.count() + 1, seen.firstTradeDate(), seen.exceptionClass(), seen.topFrame());
+      }
+      StackTraceElement[] stack = failure.getStackTrace();
+      String frame =
+          stack.length == 0 ? "unknown" : stack[0].getClassName() + "." + stack[0].getMethodName();
+      return new Failure(1, summary.tradeDate(), failure.getClass().getName(), frame);
+    }
+  }
+}

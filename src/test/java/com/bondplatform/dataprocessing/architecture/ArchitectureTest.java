@@ -40,6 +40,9 @@ class ArchitectureTest {
             ArchitectureRules.featuresKeepTheirInternalsPrivate(BASE_PACKAGE)),
         rule(
             "features are free of cycles", ArchitectureRules.packagesAreFreeOfCycles(BASE_PACKAGE)),
+        rule(
+            "the screener does not depend on the bond yield",
+            ArchitectureRules.screenerDoesNotDependOnBondYield(BASE_PACKAGE)),
         rule("lambda types stay at the edge", ArchitectureRules.LAMBDA_TYPES_STAY_AT_THE_EDGE),
         rule("no framework status exceptions", ArchitectureRules.NO_FRAMEWORK_STATUS_EXCEPTIONS),
         rule("no floating-point fields", ArchitectureRules.NO_FLOATING_POINT_FIELDS),
@@ -82,6 +85,11 @@ class ArchitectureTest {
             "AlphaUseCaseUsingBetaInternal",
             "AlphaUseCaseUsingSharedInternal",
             "EntryPointUsingBetaInternal"),
+        violation(
+            "screener depending on the bond yield",
+            ArchitectureRules.screenerDoesNotDependOnBondYield(FIXTURES + "featureban"),
+            "featureban",
+            "ScreenerUsingYields"),
         violation(
             "package cycle",
             ArchitectureRules.packagesAreFreeOfCycles(FIXTURES + "cycle"),

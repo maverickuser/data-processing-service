@@ -163,6 +163,20 @@ final class ArchitectureRules {
     return classes().should(notReachIntoAnotherFeature(basePackage)).allowEmptyShould(true);
   }
 
+  /**
+   * U-ARCH-02: the screener reads {@code security_yields} with its own SQL, so it never depends on
+   * {@code bondyield} (LLD section 24.1); {@code bondyield} may depend on the screener's domain.
+   */
+  static ArchRule screenerDoesNotDependOnBondYield(String basePackage) {
+    return noClasses()
+        .that()
+        .resideInAPackage(basePackage + ".screener..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage(basePackage + ".bondyield..")
+        .allowEmptyShould(true);
+  }
+
   private static ArchCondition<JavaClass> notReachIntoAnotherFeature(String basePackage) {
     return new ArchCondition<>("not depend on another feature's adapters or internals") {
       @Override

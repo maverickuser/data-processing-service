@@ -1,0 +1,132 @@
+package com.bondplatform.dataprocessing.bondyield.application;
+
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.NOW;
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.bond;
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.prices;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeInputs;
+import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeStore;
+import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
+import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.lang.reflect.Method;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** The recompute used on an NSDL publish (U-YLD-10, recomputer side). */
+class RecomputeBondYieldsTest {
+
+  private static final String ISIN = "INE000000001";
+
+  private final FakeInputs inputs = new FakeInputs();
+  private final FakeStore store = new FakeStore();
+  private final RecomputeBondYields recomputer =
+      new RecomputeBondYields(
+          inputs,
+          store,
+          new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver())),
+          Clock.fixed(NOW, ZoneOffset.UTC));
+  private final ListAppender<ILoggingEvent> log = new ListAppender<>();
+  private final Logger logger = (Logger) LoggerFactory.getLogger(RecomputeBondYields.class);
+
+  @BeforeEach
+  void setUp() {
+    inputs.inputs.put(Isin.of(ISIN), bond());
+    inputs.anchor = LocalDate.parse("2026-10-01");
+    log.start();
+    logger.addAppender(log);
+  }
+
+  @AfterEach
+  void releaseLog() {
+    logger.detachAppender(log);
+  }
+
+  @Test
+  void recomputesOnlyTheTwelveMonthWindowAfterTheAnchorMinusTwelveMonths() {
+    inputs.summaries.add(prices(ISIN, "2025-10-01", "100.00"));
+    inputs.summaries.add(prices(ISIN, "2025-10-02", "100.00"));
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    inputs.summaries.add(prices("INE000000002", "2026-10-01", "100.00"));
+
+    YieldCounts counts = recomputer.recomputeFor(Isin.of(ISIN), NOW);
+
+    assertThat(inputs.lastFrom).isEqualTo(LocalDate.parse("2025-10-01"));
+    assertThat(store.written)
+        .extracting(r -> r.tradeDate().toString())
+        .containsExactly("2025-10-02", "2026-10-01");
+    assertThat(store.times).containsExactly(NOW);
+    assertThat(counts.total()).isEqualTo(2);
+    assertThat(log.list.get(0).getFormattedMessage())
+        .startsWith("Yields recomputed, isin=" + ISIN + ", summaries=2, available=2");
+  }
+
+  @Test
+  void calculatorDefectStoresCalculationErrorAndTheRecomputeCompletes() {
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    RecomputeBondYields failing =
+        new RecomputeBondYields(
+            inputs,
+            store,
+            new ContainedCalculation(
+                org.mockito.Mockito.mock(
+                    BondYieldCalculator.class,
+                    invocation -> {
+                      throw new IllegalStateException("defect");
+                    })),
+            Clock.fixed(NOW, ZoneOffset.UTC));
+
+    YieldCounts counts = failing.recomputeFor(Isin.of(ISIN), NOW);
+
+    assertThat(counts.count("CALCULATION_ERROR")).isEqualTo(1);
+    assertThat(store.written).hasSize(1);
+  }
+
+  @Test
+  void withNoBseSummaryAnywhereNothingIsWritten() {
+    inputs.anchor = null;
+
+    assertThat(recomputer.recomputeFor(Isin.of(ISIN), NOW).total()).isZero();
+    assertThat(store.times).isEmpty();
+  }
+
+  @Test
+  void bondWithNothingInTheWindowWritesNothing() {
+    inputs.summaries.add(prices(ISIN, "2024-01-01", "100.00"));
+
+    assertThat(recomputer.recomputeFor(Isin.of(ISIN), NOW).total()).isZero();
+    assertThat(store.times).isEmpty();
+    assertThat(inputs.inputReads).isEmpty();
+  }
+
+  @Test
+  void storeFailurePropagates() {
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    store.failure = new IllegalStateException("upsert");
+
+    assertThatThrownBy(() -> recomputer.recomputeFor(Isin.of(ISIN), NOW)).hasMessage("upsert");
+  }
+
+  @Test
+  void runsOnlyInsideTheCallersTransaction() throws NoSuchMethodException {
+    Method method = RecomputeBondYields.class.getMethod("recomputeFor", Isin.class, Instant.class);
+
+    assertThat(method.getAnnotation(Transactional.class).propagation())
+        .isEqualTo(Propagation.MANDATORY);
+  }
+}
