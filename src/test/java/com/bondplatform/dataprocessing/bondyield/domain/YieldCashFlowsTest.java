@@ -323,7 +323,10 @@ class YieldCashFlowsTest {
     "1000, 1000, 1000, INCONSISTENT_SCHEDULE",
     "1000, 10, 1000, INCONSISTENT_SCHEDULE",
     "700, 560, 1000, INCONSISTENT_SCHEDULE",
-    "500, 500, 0, INCONSISTENT_SCHEDULE"
+    "500, 500, 0, INCONSISTENT_SCHEDULE",
+    "625, 625, 1000, COMPUTES",
+    "626, 625, 1000, INCONSISTENT_SCHEDULE",
+    "625.01, 625, 1000, INCONSISTENT_SCHEDULE"
   })
   void severalFullRedemptionsAreInstalmentsOnlyBelowFaceValueAndWithinOneAndQuarterTimesIt(
       String first, String second, String face, String expected) {
@@ -367,6 +370,49 @@ class YieldCashFlowsTest {
             full("2027-01-15", "1000"));
 
     assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  /** Only a tie at the latest recording time is a conflict (LLD 24.3 step 2). */
+  @ParameterizedTest(name = "recorded {0}, {1}, {2}")
+  @CsvSource({
+    "1, 1, 2, COMPUTES",
+    "1, 2, 2, INCONSISTENT_SCHEDULE",
+    "2, 1, 1, COMPUTES",
+    "3, 2, 1, COMPUTES"
+  })
+  void onlyAnEntryTiedAtTheLatestRecordingTimeIsInconsistent(
+      int first, int second, int third, String expected) {
+    Instant[] times = {
+      RECORDED, RECORDED.plusSeconds(60), RECORDED.plusSeconds(120), RECORDED.plusSeconds(180)
+    };
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            flow("Interest", "2026-10-13", null, "25", times[first]),
+            flow("Interest", "2026-10-15", null, "25", times[second]),
+            flow("Interest", "2026-10-17", null, "25", times[third]),
+            interest("2027-01-15", "25"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void twoEarlierTiedEntriesLoseToLaterOneWhichStaysTheNextCoupon() {
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            flow("Interest", "2026-10-13", null, "25", RECORDED),
+            flow("Interest", "2026-10-15", null, "25", RECORDED),
+            flow("Interest", "2026-10-17", null, "26", LATER),
+            interest("2027-01-15", "25"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows().getFirst()).isEqualTo(cash("2026-10-17", "26"));
   }
 
   /** Case (a): a coupon moved from 5 Oct to 1 Oct, settlement on 2 Oct. */

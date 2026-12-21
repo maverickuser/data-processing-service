@@ -4,6 +4,7 @@ import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -48,11 +49,16 @@ record ResolvedPayments(List<StoredCashFlow> payments, boolean tied) {
           clusters(entry.getKey(), entry.getValue(), lastFullRedemption);
       for (List<StoredCashFlow> cluster : clusters) {
         StoredCashFlow newest = cluster.getFirst();
-        for (StoredCashFlow flow : cluster.subList(1, cluster.size())) {
-          int order = flow.firstRecordedAt().compareTo(newest.firstRecordedAt());
-          tied = tied || order == 0;
-          newest = order > 0 ? flow : newest;
+        for (StoredCashFlow flow : cluster) {
+          if (flow.firstRecordedAt().isAfter(newest.firstRecordedAt())) {
+            newest = flow;
+          }
         }
+        Instant newestRecorded = newest.firstRecordedAt();
+        tied =
+            tied
+                || cluster.stream().filter(f -> f.firstRecordedAt().equals(newestRecorded)).count()
+                    > 1;
         resolved.add(newest);
       }
     }
