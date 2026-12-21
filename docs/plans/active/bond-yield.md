@@ -1,12 +1,12 @@
 # Bond yield (YTM)
 
-Status: approved at G2 2026-12-21; G3 pending.
+Status: approved at G2 and G3 2026-12-21.
 
 Goal: data-processing-service stores a yield to maturity (XIRR headline, ISMA street yield, VWAP yield, or a reason) for every BSE daily summary when it is published, recomputes it when NSDL's inputs change, and sends it on the screener's list (sortable) and bond details; bond-screener-web renders it. Decision records: [0020](../../decisions/0020-store-bond-yields-at-publication.md) and [0021](../../decisions/0021-bond-yield-method.md).
 
 - Requirement (authoritative for scope): [requirement.md](bond-yield/requirement.md)
 - High-level design (authoritative across repositories): [bond-yield-hld.md](../../specs/bond-yield-hld.md), on GitHub at <https://github.com/maverickuser/data-processing-service/blob/main/docs/specs/bond-yield-hld.md>
-- This service's design: [LLD section 24](../../specs/structured-file-processing-lld.md#24-bond-yield) and sections 20.6, 20.7, 20.9, 20.12, 22.1, 23.1, 23.5, 23.8; test cases U-YLD-01 to U-YLD-15, I-YLD-01 to I-YLD-08, I-ADM-07d, U-SCR-29 to U-SCR-31 and I-SCR-19 in [testing-strategy.md](../../engineering/testing-strategy.md)
+- This service's design: [LLD section 24](../../specs/structured-file-processing-lld.md#24-bond-yield) and sections 8.1, 13.7, the section 20 route table, 20.6, 20.7, 20.9 to 20.12, 22.1, 23.1, 23.5, 23.8; test cases U-YLD-01 to U-YLD-15, I-YLD-01 to I-YLD-08, I-ADM-07d, U-SCR-29 to U-SCR-31 and I-SCR-19 in [testing-strategy.md](../../engineering/testing-strategy.md)
 - Webapp plan: <https://github.com/maverickuser/bond-screener-web/blob/main/docs/plans/active/bond-yield.md>
 
 ## Gates
@@ -15,7 +15,7 @@ Goal: data-processing-service stores a yield to maturity (XIRR headline, ISMA st
 |---|---|---|
 | G1 | Requirement | approved 2026-12-20 |
 | G2 | HLD, LLD sections, decision records, test IDs, wording, plan (the HLD's open questions were answered by the owner on 2026-12-20, and the settlement calibration is in decision 0021) | approved 2026-12-21 |
-| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | pending |
+| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | approved 2026-12-21 |
 
 ## Scope in this repository
 
@@ -34,10 +34,12 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 
 | Task | Branch | PR | State |
 |---|---|---|---|
+| D-0 | `docs/bond-yield` | [data-processing-service #132](https://github.com/maverickuser/data-processing-service/pull/132) | pr_open |
+| W-0 | `docs/bond-yield` (bond-screener-web) | [bond-screener-web #52](https://github.com/maverickuser/bond-screener-web/pull/52) | pr_open |
 
 ## Task DAG
 
-Generated from [bond-yield/tasks.json](bond-yield/tasks.json) (G3 pending).
+Generated from [bond-yield/tasks.json](bond-yield/tasks.json) (G3 approved 2026-12-21).
 
 ```mermaid
 flowchart TD
@@ -126,6 +128,8 @@ wave 15: W-2b (bond-screener-web)
 wave 16: D-5 (data-processing-service)
 ```
 
+D-4a is wave 7 on paper (dag.py cannot express the pre-merge hold on D-2a); it starts after D-2a has merged and deployed, in practice about waves 9-10.
+
 ### Stacks (data-processing-service)
 
 - **S-DPS** (write path): D-0, D-1a, D-1b, D-1c, D-1d, D-2a, D-2b, D-2c, D-3a, D-3b. D-1c holds the street yield (StreetPeriods, StreetPresentValue); D-1d the calculator and record. D-2a's merge is held until D-2c's integration tests and D-3a's I-YLD-06 are green on their stacked branches (V15 is frozen once merged).
@@ -166,7 +170,7 @@ Numbered steps for S-DPS and S-READ:
 
 1. Merge D-0, D-1a, D-1b, D-1c, D-1d in order, one at a time as above.
 2. **D-2a hold.** Before merging D-2a, confirm that D-2c's integration tests and D-3a's I-YLD-06 are green on their stacked heads (V15 is frozen once merged). Then merge D-2a. bond-page-data's V16 may merge only after D-2a is deployed.
-3. S-READ's D-4a starts only after D-2a has merged and deployed. Because of step 2, that is about waves 9 to 10, still earlier than D-3b and R-RUN. D-4a then D-4b merge in order, interleaved with D-2b onwards.
+3. S-READ's D-4a starts only after D-2a has merged and deployed. Because of step 2, that is wave 7 on paper (dag.py cannot express the pre-merge hold); it starts after D-2a has merged and deployed, in practice about waves 9-10, still earlier than D-3b and R-RUN. D-4a then D-4b merge in order, interleaved with D-2b onwards.
 4. Merge D-2b, D-2c, D-3a, D-3b in order. R-RUN follows D-3b; R-GATE follows D-4b and R-RUN; W-1 follows R-GATE.
 5. D-5 and the close-out proceed regardless of R-ALERT. R-ALERT is closed on the owner's confirmation or reported open in the final report; its tech-debt row (the pending production `alert_email`) stays until it is set.
 
@@ -183,7 +187,7 @@ Numbered steps for S-DPS and S-READ:
 
 ## Progress log
 
-- 2026-12-21: G2 approved; task DAG written (G3 pending).
+- 2026-12-21: G2 approved; task DAG written (G3 approved 2026-12-21).
 - 2026-12-20: G1 approved; design written in `docs/bond-yield` (D-0), not yet committed.
 
 

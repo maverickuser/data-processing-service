@@ -98,8 +98,8 @@
       "acceptance": [],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/132",
       "reviewed_sha": null
     },
     {
@@ -581,9 +581,10 @@
       "acceptance": [],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/52",
+      "reviewed_sha": null,
+      "actual_branch": "docs/bond-yield (bond-screener-web; dag.py needs branch names unique across repositories)"
     },
     {
       "id": "W-1",
@@ -643,7 +644,9 @@
         "U-WEB-38",
         "U-WEB-15",
         "U-WEB-16",
-        "I-WEB-22"
+        "I-WEB-22",
+        "U-WEB-22",
+        "I-WEB-15"
       ],
       "nfr": [
         "compatibility"
