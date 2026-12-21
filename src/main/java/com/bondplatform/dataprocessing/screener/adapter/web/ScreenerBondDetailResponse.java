@@ -93,7 +93,9 @@ record ScreenerBondDetailResponse(
             purchase.youEarn(),
             purchase.youGetBack()),
         BondYieldResponse.of(
-            detail.yieldToMaturity(), detail.latestTradeDate(), age == null ? null : age.days()));
+            detail.yieldToMaturity(),
+            detail.bond().lastTrade().tradeDate(),
+            age == null ? null : age.days()));
   }
 
   /** The asset cover: a percentage and what it is measured on. */

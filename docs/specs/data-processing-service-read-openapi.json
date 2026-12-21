@@ -1982,7 +1982,7 @@
               "number",
               "null"
             ],
-            "description": "value times 100 rounded half up to 2 decimal places, for display."
+            "description": "value times 100 rounded half up to 2 decimal places (a tie rounds away from zero), for display."
           },
           "reason": {
             "oneOf": [

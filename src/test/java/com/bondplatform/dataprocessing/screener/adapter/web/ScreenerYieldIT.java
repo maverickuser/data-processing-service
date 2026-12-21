@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.bondplatform.dataprocessing.review.adapter.web.ReadOpenApi;
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -21,25 +22,33 @@ import tools.jackson.databind.JsonNode;
  */
 class ScreenerYieldIT extends ScreenerHttpTest {
 
-  private static final String HIGH = isin('Y', 1);
-  private static final String LOW = isin('Y', 2);
-  private static final String OUT_OF_RANGE = isin('Y', 3);
-  private static final String NONE = isin('Y', 4);
+  // The unavailable ones have the lowest ISINs, so only the sort puts them last
+  private static final String OUT_OF_RANGE = isin('Y', 0);
+  private static final String NONE = isin('Y', 1);
+  private static final String HIGH = isin('Y', 2);
+  private static final String TIE_FIRST = isin('Y', 3);
+  private static final String TIE_SECOND = isin('Y', 4);
+  private static final String LOW = isin('Y', 5);
+  // Last traded two days before the anchor date, so its price date is not the anchor's
+  private static final String EARLIER = isin('Y', 6);
 
   @Test
   void yieldsAreServedOnTheListAndTheDetailsAndSortedWithUnavailableLast() throws Exception {
     seed();
 
     JsonNode page = bonds("sort=ytm");
-    assertThat(isins(page)).containsExactly(HIGH, LOW, OUT_OF_RANGE, NONE);
+    assertThat(isins(page))
+        .containsExactly(HIGH, TIE_FIRST, TIE_SECOND, LOW, EARLIER, OUT_OF_RANGE, NONE);
     assertThat(page.at("/items/0/ytm/value").toString()).isEqualTo("0.091234567890");
     assertThat(page.at("/items/0/ytm/percent").toString()).isEqualTo("9.12");
     assertThat(page.at("/items/0/ytm/reason").isNull()).isTrue();
-    assertThat(page.at("/items/2/ytm/value").isNull()).isTrue();
-    assertThat(page.at("/items/2/ytm/percent").isNull()).isTrue();
-    assertThat(page.at("/items/2/ytm/reason").asString()).isEqualTo("OUT_OF_RANGE");
-    assertThat(page.at("/items/3/ytm/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
-    assertThat(isins(bonds("sort=ytm&order=asc"))).containsExactly(LOW, HIGH, OUT_OF_RANGE, NONE);
+    assertThat(page.at("/items/5/ytm/value").isNull()).isTrue();
+    assertThat(page.at("/items/5/ytm/percent").isNull()).isTrue();
+    assertThat(page.at("/items/5/ytm/reason").asString()).isEqualTo("OUT_OF_RANGE");
+    assertThat(page.at("/items/6/ytm/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
+    // Equal yields keep ISIN order in both orders; the unavailable stay last in both
+    assertThat(isins(bonds("sort=ytm&order=asc")))
+        .containsExactly(EARLIER, LOW, TIE_FIRST, TIE_SECOND, HIGH, OUT_OF_RANGE, NONE);
 
     JsonNode available = details(HIGH);
     assertThat(available.at("/yieldToMaturity/status").asString()).isEqualTo("AVAILABLE");
@@ -51,6 +60,12 @@ class ScreenerYieldIT extends ScreenerHttpTest {
     assertThat(available.at("/yieldToMaturity/priceDate").asString())
         .isEqualTo(asOf().minusDays(1).toString());
     assertThat(available.at("/yieldToMaturity/priceAgeDays").asInt()).isEqualTo(1);
+    JsonNode earlier = details(EARLIER);
+    assertThat(earlier.get("latestTradeDate").asString()).isEqualTo(asOf().minusDays(1).toString());
+    assertThat(earlier.at("/yieldToMaturity/priceDate").asString())
+        .isEqualTo(asOf().minusDays(3).toString());
+    assertThat(earlier.at("/yieldToMaturity/priceAgeDays").asInt()).isEqualTo(3);
+    assertThat(earlier.get("lastTradeAgeDays").asInt()).isEqualTo(3);
     JsonNode outOfRange = details(OUT_OF_RANGE);
     assertThat(outOfRange.at("/yieldToMaturity/status").asString()).isEqualTo("UNAVAILABLE");
     assertThat(outOfRange.at("/yieldToMaturity/xirr/value").isNull()).isTrue();
@@ -69,6 +84,7 @@ class ScreenerYieldIT extends ScreenerHttpTest {
             "/v1/screener/bonds?sort=ytm",
             "/v1/screener/bonds?sort=ytm&order=asc&groupBy=issuer",
             "/v1/screener/bonds/" + HIGH,
+            "/v1/screener/bonds/" + EARLIER,
             "/v1/screener/bonds/" + OUT_OF_RANGE,
             "/v1/screener/bonds/" + NONE);
 
@@ -93,16 +109,21 @@ class ScreenerYieldIT extends ScreenerHttpTest {
 
   /** Four bonds on the day before the as-of date: two shown yields, one out of range, none. */
   private void seed() {
-    for (String isin : List.of(HIGH, LOW, OUT_OF_RANGE, NONE)) {
+    for (String isin : List.of(HIGH, TIE_FIRST, TIE_SECOND, LOW, OUT_OF_RANGE, NONE)) {
       security(isin, "YIELD ISSUER " + isin, "8", asOf().plusYears(3), null, null, null);
       traded(isin);
     }
-    record(HIGH, "0.091234567890", null);
-    record(LOW, "0.070000000000", null);
-    record(OUT_OF_RANGE, "0.600000000000", "OUT_OF_RANGE");
+    security(EARLIER, "YIELD ISSUER " + EARLIER, "8", asOf().plusYears(3), null, null, null);
+    summary(EARLIER, asOf().minusDays(3), "BSE", null);
+    record(HIGH, asOf().minusDays(1), "0.091234567890", null);
+    record(TIE_FIRST, asOf().minusDays(1), "0.080000000000", null);
+    record(TIE_SECOND, asOf().minusDays(1), "0.080000000000", null);
+    record(LOW, asOf().minusDays(1), "0.070000000000", null);
+    record(EARLIER, asOf().minusDays(3), "0.050000000000", null);
+    record(OUT_OF_RANGE, asOf().minusDays(1), "0.600000000000", "OUT_OF_RANGE");
   }
 
-  private void record(String isin, String xirr, @Nullable String reason) {
+  private void record(String isin, LocalDate tradeDate, String xirr, @Nullable String reason) {
     jdbc.sql(
             """
             INSERT INTO securities_data.security_yields
@@ -115,7 +136,7 @@ class ScreenerYieldIT extends ScreenerHttpTest {
                     0.085000000000, NULL, TIMESTAMPTZ '2026-06-15 12:00:00+00')
             """)
         .param("isin", isin)
-        .param("tradeDate", asOf().minusDays(1))
+        .param("tradeDate", tradeDate)
         .param("settlement", asOf())
         .param("xirr", xirr)
         .param("reason", reason)

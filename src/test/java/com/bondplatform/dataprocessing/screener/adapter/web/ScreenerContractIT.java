@@ -83,6 +83,9 @@ class ScreenerContractIT extends ScreenerHttpTest {
     assertThat(valued.at("/yieldToMaturity/status").asString()).isEqualTo("AVAILABLE");
     JsonNode outOfRange =
         JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 2)))))));
+    assertThat(outOfRange.at("/yieldToMaturity/priceDate").asString())
+        .isEqualTo(asOf().minusDays(3).toString());
+    assertThat(outOfRange.at("/yieldToMaturity/priceAgeDays").asInt()).isEqualTo(3);
     assertThat(outOfRange.at("/yieldToMaturity/xirr/value").isNull()).isTrue();
     assertThat(outOfRange.at("/yieldToMaturity/xirr/reason").asString()).isEqualTo("OUT_OF_RANGE");
     JsonNode unvalued = JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 5)))))));

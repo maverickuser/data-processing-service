@@ -169,8 +169,8 @@ class ScreenerBondDetailResponseTest {
             "computedAt");
     assertThat(yield.get("status").asString()).isEqualTo("AVAILABLE");
     assertThat(yield.get("reason").isNull()).isTrue();
-    assertThat(yield.get("priceDate").asString()).isEqualTo(AS_OF.minusDays(1).toString());
-    assertThat(yield.get("priceAgeDays").asInt()).isEqualTo(1);
+    assertThat(yield.get("priceDate").asString()).isEqualTo(AS_OF.minusDays(8).toString());
+    assertThat(yield.get("priceAgeDays").asInt()).isEqualTo(8);
     assertThat(yield.get("settlementDate").asString()).isEqualTo("2026-11-30");
     assertThat(yield.get("cleanPrice").toString()).isEqualTo("1000.00");
     assertThat(yield.get("accruedInterest").toString()).isEqualTo("-12.50");
@@ -235,8 +235,8 @@ class ScreenerBondDetailResponseTest {
       assertThat(yield.at("/" + figure + "/value").isNull()).isTrue();
       assertThat(yield.at("/" + figure + "/percent").isNull()).isTrue();
     }
-    assertThat(yield.get("priceDate").asString()).isEqualTo(AS_OF.minusDays(1).toString());
-    assertThat(yield.get("priceAgeDays").asInt()).isEqualTo(1);
+    assertThat(yield.get("priceDate").asString()).isEqualTo(AS_OF.minusDays(8).toString());
+    assertThat(yield.get("priceAgeDays").asInt()).isEqualTo(8);
     for (String name :
         List.of(
             "settlementDate",
@@ -270,7 +270,7 @@ class ScreenerBondDetailResponseTest {
   private static JsonNode yieldOf(BondYield stored) {
     return ResponseJson.tree(
             detail(
-                new DataAge(1, false),
+                new DataAge(8, true),
                 false,
                 null,
                 new PurchaseSums(null, null, null, null),

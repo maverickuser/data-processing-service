@@ -1646,7 +1646,7 @@ Item fields:
 - `tradedVolume` is for the response's `volumePeriod`.
 - `defaultOnRecord` is `true` when any entry of `ratings` has notch `D` (section 20.6), whatever `rating` is.
 - `creditEnhanced` is `true` when any entry of `ratings` has text marked `(CE)` or `(SO)` (section 20.6, decision 0013).
-- `ytm` (`ScreenerYieldFigure`, decision 0020) is never `null`: `value` is the stored XIRR of the row's latest BSE summary (section 20.6), a decimal yield with 12 decimal places; `percent` is `value` × 100 rounded half up to 2 decimal places, for display (the one rounded value of this response, as `heightPercent` is in section 20.13); `reason` is `null` when both are set, and otherwise one of `NO_PRICE`, `MATURED`, `NO_CASH_FLOWS`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE`, `NOT_CONVERGED`, `OUT_OF_RANGE`, `CALCULATION_ERROR` or `NOT_YET_COMPUTED`, with `value` and `percent` `null`. A stored out-of-range value is never sent (section 24.6). The page token's position writes `ytm.value` as a plain decimal, or unknown.
+- `ytm` (`ScreenerYieldFigure`, decision 0020) is never `null`: `value` is the stored XIRR of the row's latest BSE summary (section 20.6), a decimal yield with 12 decimal places; `percent` is `value` × 100 rounded half up to 2 decimal places (a tie rounds away from zero, so −0.005 gives −0.01), for display (the one rounded value of this response, as `heightPercent` is in section 20.13); `reason` is `null` when both are set, and otherwise one of `NO_PRICE`, `MATURED`, `NO_CASH_FLOWS`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE`, `NOT_CONVERGED`, `OUT_OF_RANGE`, `CALCULATION_ERROR` or `NOT_YET_COMPUTED`, with `value` and `percent` `null`. A stored out-of-range value is never sent (section 24.6). The page token's position writes `ytm.value` as a plain decimal, or unknown.
 
 Group mode:
 
@@ -2191,7 +2191,7 @@ ScreenerYieldFigure:
   required: [value, percent, reason]
   properties:
     value: { type: [number, 'null'], description: Decimal yield, 12 decimal places, as stored }
-    percent: { type: [number, 'null'], description: value × 100 rounded half up to 2 decimals }
+    percent: { type: [number, 'null'], description: "value × 100 rounded half up to 2 decimals (a tie rounds away from zero)" }
     reason: { oneOf: [ { $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' } ] }
 ScreenerBondYield:
   type: object

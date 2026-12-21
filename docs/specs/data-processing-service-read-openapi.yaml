@@ -769,7 +769,7 @@ components:
       required: [value, percent, reason]
       properties:
         value: { type: [number, 'null'], description: "Decimal yield (0.05 is 5%), 12 decimal places, as stored." }
-        percent: { type: [number, 'null'], description: "value times 100 rounded half up to 2 decimal places, for display." }
+        percent: { type: [number, 'null'], description: "value times 100 rounded half up to 2 decimal places (a tie rounds away from zero), for display." }
         reason: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' }] }
     ScreenerBondYield:
       type: object
