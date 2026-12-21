@@ -1,0 +1,4 @@
+# Oracles of generate_golden.py (LLD section 24.11). Pinned; the generator runs offline, by hand.
+# QuantLib: ActualActual(ISMA) street yield (D-1c). pyxirr: XIRR oracle 2 (added with the XIRR fixtures).
+QuantLib==1.44.1
+pyxirr==0.10.8

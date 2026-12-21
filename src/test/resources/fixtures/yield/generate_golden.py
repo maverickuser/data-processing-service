@@ -5,17 +5,18 @@ Run by hand, offline, from this directory:
 
     python3 -I generate_golden.py golden.json
 
-This version writes the `ln` and `exp` references of U-YLD-01 only: Python's
-`decimal` at 40 significant digits, correctly rounded, which is more than the 25
-digits `DecimalMath` returns. Inputs are exact decimal strings, results are decimal
-strings. Later bond-yield tasks add the XIRR and street-yield fixtures (QuantLib and
-pyxirr oracles) to the same file; the script uses the standard library only until then.
-The input lists are fixed and the one random list uses a fixed seed, so a rerun on
-any Python 3 gives the same file.
+It writes the `ln` and `exp` references of U-YLD-01 (Python's `decimal` at 40
+significant digits, correctly rounded, which is more than the 25 digits `DecimalMath`
+returns) and the street-yield fixtures of U-YLD-05 (D-1c; the cases are in this file). Inputs are exact decimal strings, results are decimal strings. The street
+fixtures need QuantLib-Python (`pip install -r requirements.txt`, versions pinned); the
+`ln`/`exp` part needs the standard library only. Later bond-yield tasks add the XIRR
+fixtures (QuantLib and pyxirr) to the same file. The input lists are fixed and the one
+random list uses a fixed seed, so a rerun gives the same file.
 """
 import json
 import random
 import sys
+from datetime import date, timedelta
 from decimal import Decimal, getcontext
 
 getcontext().prec = 40
@@ -45,11 +46,253 @@ def exp_inputs():
     return fixed + randoms
 
 
+# ---------------------------------------------------------------------------------------
+# Street yield (LLD sections 24.5 and 24.11)
+# ---------------------------------------------------------------------------------------
+
+REGULAR = {12: (25, 35), 4: (85, 97), 2: (175, 190), 1: (355, 375)}
+
+
+def d(text):
+    return date.fromisoformat(text)
+
+
+def add_months(x, n):
+    """x plus n months, the day clipped to the end of the month (QuantLib's Period addition)."""
+    index = x.year * 12 + (x.month - 1) + n
+    year, month = divmod(index, 12)
+    month += 1
+    for day in (x.day, 30, 29, 28):
+        try:
+            return date(year, month, min(x.day, day))
+        except ValueError:
+            continue
+    raise ValueError(x)
+
+
+def series(first, count, step):
+    """`count` dates, `step` months apart, counted from `first` (day clipped, not drifting)."""
+    return [add_months(first, step * i) for i in range(count)]
+
+
+def isma_periods(x, end, step):
+    """B(x, d) of section 24.5, written independently of the Java: whole notional periods back
+    from `end` while they stay after `x`, plus the share of the period containing `x`."""
+    k = 0
+    while add_months(end, -step * (k + 1)) > x:
+        k += 1
+    hi, lo = add_months(end, -step * k), add_months(end, -step * (k + 1))
+    return k + Decimal((hi - x).days) / Decimal((hi - lo).days)
+
+
+def hand_periods(fx, m):
+    """The periods t_i of section 24.5 in Python `decimal`."""
+    s = d(fx["settlement"])
+    dates = [d(c[0]) for c in fx["cashFlows"]]
+    step = 12 // m
+    if fx["cumulative"] or fx["compounding"] == "YEARLY" and not fx["couponDates"]:
+        return [isma_periods(s, x, 12) for x in dates]
+    coupons = [d(c) for c in fx["couponDates"]]
+    lo_w, hi_w = REGULAR[m]
+    regular = lambda a, b: lo_w <= (b - a).days <= hi_w
+    before = [c for c in coupons if c <= s]
+    start = before[-1] if before else (d(fx["allotment"]) if fx["allotment"] else None)
+    after = [c for c in coupons if c > s]
+    if not after:
+        return [isma_periods(s, x, step) for x in dates]
+    at = {}
+    for i, c in enumerate(after):
+        if i == 0:
+            if start and regular(start, c):
+                at[c] = Decimal((c - s).days) / Decimal((c - start).days)
+            else:
+                at[c] = isma_periods(s, c, step)
+        else:
+            prev = after[i - 1]
+            at[c] = at[prev] + (1 if regular(prev, c) else isma_periods(prev, c, step))
+    out = []
+    for x in dates:
+        if x in at:
+            out.append(at[x])
+            continue
+        prior = [c for c in after if c < x]
+        later = [c for c in after if c > x]
+        if prior and later:
+            out.append(at[prior[-1]] + Decimal((x - prior[-1]).days) / Decimal((later[0] - prior[-1]).days))
+        elif prior:
+            out.append(at[prior[-1]] + isma_periods(prior[-1], x, step))
+        elif start:
+            out.append(at[after[0]] - Decimal((after[0] - x).days) / Decimal((after[0] - start).days))
+        else:
+            out.append(at[after[0]] - isma_periods(x, after[0], step))
+    return out
+
+
+def solve_decimal(amounts, periods, m, dirty):
+    """Root of sum CF (1+y/m)^-t = D by bisection in `decimal` at 40 digits (the sum falls)."""
+    lo, hi = Decimal("-0.9"), Decimal(10)
+    for _ in range(300):
+        mid = (lo + hi) / 2
+        value = sum(a * (1 + mid / m) ** (-t) for a, t in zip(amounts, periods))
+        if value > dirty:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def quantlib_street(fx, m):
+    """QuantLib CashFlows.yieldRate with ActualActual(ISMA, schedule), as section 24.11 builds it."""
+    import QuantLib as ql
+
+    def qd(x):
+        return ql.Date(x.day, x.month, x.year)
+
+    s = d(fx["settlement"])
+    ql.Settings.instance().evaluationDate = qd(s)
+    leg = [ql.SimpleCashFlow(float(c[1]), qd(d(c[0]))) for c in fx["cashFlows"]]
+    freq = {12: ql.Monthly, 4: ql.Quarterly, 2: ql.Semiannual, 1: ql.Annual}[m]
+    if fx["cumulative"] or not fx["couponDates"]:
+        final = d(fx["cashFlows"][-1][0])
+        k = 0
+        while add_months(final, -12 * (k + 1)) > s:
+            k += 1
+        start = add_months(final, -12 * (k + 1))
+        schedule = ql.Schedule(qd(start), qd(final), ql.Period(ql.Annual), ql.NullCalendar(),
+                               ql.Unadjusted, ql.Unadjusted, ql.DateGeneration.Backward, False)
+    else:
+        coupons = [d(c) for c in fx["couponDates"]]
+        before = [c for c in coupons if c <= s]
+        start = before[-1] if before else d(fx["allotment"])
+        points = [start] + [c for c in coupons if c > start]
+        lo_w, hi_w = REGULAR[m]
+        regular = [lo_w <= (b - a).days <= hi_w for a, b in zip(points, points[1:])]
+        schedule = ql.Schedule([qd(p) for p in points], ql.NullCalendar(), ql.Unadjusted,
+                               ql.Unadjusted, ql.Period(freq), ql.DateGeneration.Backward, False,
+                               regular)
+    counter = ql.ActualActual(ql.ActualActual.ISMA, schedule)
+    rate = ql.CashFlows.yieldRate(leg, float(fx["dirty"]), counter, ql.Compounded, freq, False,
+                                  qd(s), qd(s), 1e-12, 10000, 0.05)
+    return repr(rate)
+
+
+def fixture(name, kind, settlement, cash_flows, dirty, coupons=(), allotment=None,
+            redemption=None, cumulative=False, compounding=None, note=None, quantlib=True, differs=False):
+    """One street-yield case; `coupons` are all resolved coupon dates, kept or ex-interest."""
+    fx = {"name": name, "kind": kind, "settlement": settlement, "allotment": allotment,
+          "redemption": redemption or cash_flows[-1][0], "dirty": dirty,
+          "cashFlows": [[c[0], c[1]] for c in cash_flows], "couponDates": list(coupons),
+          "cumulative": cumulative, "compounding": compounding, "note": note, "differs": differs}
+    if compounding is None:
+        fx.update({"periods": None, "hand": None, "quantlib": None})
+        return fx
+    m = {"MONTHLY": 12, "QUARTERLY": 4, "HALF_YEARLY": 2, "YEARLY": 1}[compounding]
+    periods = hand_periods(fx, m)
+    amounts = [Decimal(c[1]) for c in fx["cashFlows"]]
+    fx["periods"] = [str(t) for t in periods]
+    fx["hand"] = str(solve_decimal(amounts, periods, m, Decimal(dirty)))
+    fx["quantlib"] = quantlib_street(fx, m) if quantlib else None
+    return fx
+
+
+def coupon_bond(first, count, step, coupon, redemption_extra="100.00"):
+    """Dates and amounts of a bullet bond: `count` coupons, the last with the redemption."""
+    dates = series(first, count, step)
+    flows = [[x.isoformat(), coupon] for x in dates]
+    last = Decimal(coupon) + Decimal(redemption_extra)
+    flows[-1][1] = str(last)
+    return dates, flows
+
+
+def street_fixtures():
+    """The U-YLD-05 cases. `differs` marks a case where LLD 24.11 says the two methods differ: only `hand` applies."""
+    out = []
+    dates, flows = coupon_bond(d("2026-11-15"), 12, 1, "0.75")
+    out.append(fixture("monthly regular", "regular", "2026-10-02", flows, "99.40",
+                       [x.isoformat() for x in series(d("2026-10-15"), 13, 1)], "2026-04-15",
+                       compounding="MONTHLY"))
+    dates, flows = coupon_bond(d("2026-12-31"), 8, 3, "2.25")
+    out.append(fixture("quarterly month-end", "regular", "2026-10-02", flows, "97.85",
+                       ["2026-09-30"] + [x[0] for x in flows], "2026-03-31",
+                       compounding="QUARTERLY", note="Dates clip to the end of the month"))
+    dates, flows = coupon_bond(d("2027-01-10"), 6, 6, "4.50")
+    out.append(fixture("half-yearly mid-period", "regular", "2026-10-02", flows, "98.10",
+                       [x.isoformat() for x in series(d("2026-07-10"), 7, 6)], "2026-01-10",
+                       compounding="HALF_YEARLY"))
+    dates, flows = coupon_bond(d("2027-03-20"), 4, 12, "9.00")
+    out.append(fixture("yearly", "regular", "2026-10-02", flows, "104.30",
+                       [x.isoformat() for x in series(d("2026-03-20"), 5, 12)], "2025-03-20",
+                       compounding="YEARLY"))
+    dates, flows = coupon_bond(d("2027-03-15"), 6, 6, "5.00")
+    out.append(fixture("half-yearly ex-interest", "regular", "2026-10-02", flows[1:], "101.20",
+                       [x.isoformat() for x in series(d("2026-03-15"), 8, 6)], "2025-09-15",
+                       compounding="HALF_YEARLY",
+                       note="The coupon due 15 Mar 2027 is the seller's; periods count from 15 Mar 2026"))
+    # long first coupon: allotment 5 Jan 2026, first coupon 15 Dec 2026 (344 days), then half-yearly
+    dates = [d("2026-12-15")] + series(d("2027-06-15"), 4, 6)
+    flows = [[x.isoformat(), "5.00"] for x in dates]
+    flows[0][1] = "9.50"
+    flows[-1][1] = "105.00"
+    out.append(fixture("long first coupon", "long-first", "2026-10-02", flows, "99.10",
+                       [x.isoformat() for x in dates], "2026-01-05", compounding="HALF_YEARLY",
+                       note="Allotment off the cycle, so t(Q) = B(S, Q)", quantlib=True))
+    # short final stub: half-yearly, final coupon 3 months after the previous one
+    dates = series(d("2027-01-31"), 4, 6) + [d("2028-10-31")]
+    flows = [[x.isoformat(), "5.00"] for x in dates]
+    flows[-1][1] = "102.50"
+    out.append(fixture("short final stub", "short-stub", "2026-10-02", flows, "98.75",
+                       [x.isoformat() for x in [d("2026-07-31")] + dates], "2026-01-31",
+                       compounding="HALF_YEARLY", note="Final period of 3 months",
+                       quantlib=True))
+    # zero-coupon: one payment on the anniversary of nothing special
+    out.append(fixture("zero-coupon three years", "zero-coupon", "2026-10-02",
+                       [["2029-08-20", "100.00"]], "72.40", compounding="YEARLY", cumulative=True))
+    out.append(fixture("paid at maturity", "at-maturity", "2026-10-02", [["2028-03-31", "142.50"]],
+                       "101.00", [ "2028-03-31"], "2025-03-31", compounding="YEARLY",
+                       cumulative=True))
+    out.append(fixture("zero-coupon with a partial redemption off the anniversaries", "zero-coupon",
+                       "2026-10-02", [["2027-09-10", "30.00"], ["2029-08-20", "80.00"]], "85.00",
+                       compounding="YEARLY", cumulative=True, differs=True,
+                       note="QuantLib measures the first payment inside the backward annual schedule of the final date; section 24.5 by anniversaries of the payment itself, so only the hand value applies"))
+    # amortising with a partial redemption off the cycle and one before the first coupon
+    coupons = [x.isoformat() for x in series(d("2026-07-15"), 6, 6)]
+    flows = [["2026-12-01", "20.00"], ["2027-01-15", "4.00"], ["2027-07-15", "3.50"],
+             ["2028-01-15", "3.00"], ["2028-07-15", "52.00"], ["2029-01-15", "26.60"]]
+    out.append(fixture("partial redemption off the cycle", "partial-off-cycle", "2026-10-02", flows,
+                       "100.50", coupons, "2026-01-15", compounding="HALF_YEARLY",
+                       redemption="2029-01-15",
+                       note="A partial redemption on 1 Dec 2026 falls before the first coupon after settlement",
+                       quantlib=True))
+    flows = [["2027-01-15", "4.00"], ["2027-07-15", "3.50"], ["2027-09-01", "30.00"],
+             ["2028-01-15", "3.00"], ["2028-07-15", "52.00"], ["2029-01-15", "26.60"]]
+    out.append(fixture("partial redemption inside a period", "partial-off-cycle", "2026-10-02", flows,
+                       "100.50", coupons, "2026-01-15", compounding="HALF_YEARLY",
+                       redemption="2029-01-15", quantlib=True,
+                       note="A partial redemption on 1 Sep 2027 inside the period 15 Jul 2027 to 15 Jan 2028"))
+    # NSDL drift: dates a day or two off the cycle inside a long first period
+    dates = [d("2026-12-17")] + series(d("2027-06-15"), 3, 6)
+    flows = [[x.isoformat(), "5.00"] for x in dates]
+    flows[-1][1] = "105.00"
+    out.append(fixture("first coupon two days off the cycle", "drift", "2026-10-02", flows, "99.00",
+                       [x.isoformat() for x in dates], "2026-06-17", compounding="HALF_YEARLY",
+                       quantlib=True, note="The first coupon date is two days off the 6-month cycle; the gaps after it are regular"))
+    dates, flows = coupon_bond(d("2027-01-01"), 8, 3, "1.00", "100.00")
+    out.append(fixture("deep discount quarterly", "regular", "2026-10-02", flows, "55.00",
+                       [x.isoformat() for x in series(d("2026-10-01"), 9, 3)], "2025-10-01",
+                       compounding="QUARTERLY"))
+    out.append(fixture("irregular schedule", "other", "2026-10-02",
+                       [["2026-12-01", "2.00"], ["2027-01-20", "2.00"], ["2027-09-05", "102.00"]],
+                       "99.00", ["2026-12-01", "2027-01-20", "2027-09-05"], "2026-06-01",
+                       compounding=None, note="Gaps 50 and 228 days fit no frequency"))
+    return out
+
+
 def main(path):
     golden = {
         "precision": 40,
         "ln": [{"x": x, "y": str(Decimal(x).ln())} for x in ln_inputs()],
         "exp": [{"x": x, "y": str(Decimal(x).exp())} for x in exp_inputs()],
+        "street": street_fixtures(),
     }
     with open(path, "w") as out:
         json.dump(golden, out, indent=1)
