@@ -100,6 +100,7 @@ class PurchaseSumsTest {
         new StoredCashFlow(
             "Interest",
             AS_OF.plusDays(1),
+            null,
             amount == null ? null : new BigDecimal(amount),
             null,
             RECORDED);

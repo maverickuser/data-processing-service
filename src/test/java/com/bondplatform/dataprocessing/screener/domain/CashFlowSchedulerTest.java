@@ -100,9 +100,10 @@ class CashFlowSchedulerTest {
   void anEntryStoredAgainForOneEventAndDateCountsOnlyAsRecordedLast() {
     List<StoredCashFlow> flows =
         List.of(
-            new StoredCashFlow("Interest", date("2026-09-01"), new BigDecimal("50"), null, LATER),
             new StoredCashFlow(
-                " INTEREST ", date("2026-09-01"), new BigDecimal("40"), null, EARLY));
+                "Interest", date("2026-09-01"), null, new BigDecimal("50"), null, LATER),
+            new StoredCashFlow(
+                " INTEREST ", date("2026-09-01"), null, new BigDecimal("40"), null, EARLY));
 
     CashFlowTable table = CashFlowScheduler.schedule(flows, new BigDecimal("1000"), AS_OF, 1);
 
@@ -267,12 +268,14 @@ class CashFlowSchedulerTest {
             new StoredCashFlow(
                 "Partial Redemption",
                 date("2026-04-01"),
+                null,
                 new BigDecimal("1100"),
                 new BigDecimal("9000"),
                 LATER),
             new StoredCashFlow(
                 "partial redemption ",
                 date("2026-04-01"),
+                null,
                 new BigDecimal("1200"),
                 new BigDecimal("8800"),
                 EARLY));
@@ -297,6 +300,35 @@ class CashFlowSchedulerTest {
                     PaymentAmounts.ZERO,
                     PaymentAmounts.ZERO,
                     FaceValueAtAsOf.NONE));
+  }
+
+  /** Task D-1b: the shared rule is public and carries the record date. */
+  @Test
+  void latestPerEventKeepsTheLastRecordedEntryPerEventAndDateWithItsRecordDate() {
+    StoredCashFlow stale =
+        new StoredCashFlow(
+            "Interest", date("2026-09-01"), date("2026-08-25"), new BigDecimal("40"), null, EARLY);
+    StoredCashFlow current =
+        new StoredCashFlow(
+            " INTEREST ",
+            date("2026-09-01"),
+            date("2026-08-26"),
+            new BigDecimal("50"),
+            null,
+            LATER);
+    StoredCashFlow redemption = flow("Full Redemption", "2026-09-01", "1000", null);
+
+    List<StoredCashFlow> latest =
+        CashFlowScheduler.latestPerEvent(
+            List.of(redemption, stale, current, flow("Interest", null, "1", null)));
+
+    assertThat(latest).containsExactly(current, redemption);
+    assertThat(latest.getFirst().recordDate()).isEqualTo(date("2026-08-26"));
+    assertThat(redemption.recordDate()).isNull();
+    assertThat(
+            CashFlowScheduler.schedule(List.of(redemption, stale, current), null, AS_OF, 1)
+                .payments())
+        .hasSize(2);
   }
 
   @ParameterizedTest
@@ -324,6 +356,7 @@ class CashFlowSchedulerTest {
     return new StoredCashFlow(
         eventType,
         dueDate == null ? null : date(dueDate),
+        null,
         amount == null ? null : new BigDecimal(amount),
         newFaceValue == null ? null : new BigDecimal(newFaceValue),
         EARLY);

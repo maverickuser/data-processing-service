@@ -1,0 +1,577 @@
+package com.bondplatform.dataprocessing.bondyield.domain;
+
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.RECORDED;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.SETTLEMENT;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.date;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.flow;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.full;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.inputs;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.interest;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.partial;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.prices;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.bondplatform.dataprocessing.bondyield.domain.YieldCashFlows.CashFlow;
+import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * Test case U-YLD-02, the cash-flow part (LLD section 24.3): the reasons in order, one fixture per
+ * rule, the face-value band, several full redemptions, and moved payments resolved over all
+ * payments. Settlement is 2 October 2026 throughout.
+ */
+class YieldCashFlowsTest {
+
+  private static final Instant LATER = Instant.parse("2026-02-01T00:00:00Z");
+
+  /** A quarterly bond of face value 1,000: coupons of 25, redeemed at par on 15 Jan 2027. */
+  private static StoredCashFlow[] quarterly() {
+    return new StoredCashFlow[] {
+      interest("2026-07-15", "25"),
+      interest("2026-10-15", "25"),
+      interest("2027-01-15", "25"),
+      full("2027-01-15", "1000")
+    };
+  }
+
+  private static YieldCashFlows build(YieldInputs inputs, @Nullable String face) {
+    return YieldCashFlows.build(inputs, prices("100", face), SETTLEMENT);
+  }
+
+  private static YieldCashFlows build(@Nullable String redemption, StoredCashFlow... flows) {
+    return build(inputs(null, redemption, flows), "1000");
+  }
+
+  private static CashFlow cash(String due, String amount) {
+    return new CashFlow(date(due), new BigDecimal(amount));
+  }
+
+  @Test
+  void cleanQuarterlyBondKeepsTheFutureAmountsAndAccruesFromTheLastCoupon() {
+    YieldCashFlows result = build("2027-01-15", quarterly());
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows())
+        .containsExactly(cash("2026-10-15", "25"), cash("2027-01-15", "1025"));
+    assertThat(result.couponDates())
+        .containsExactly(date("2026-07-15"), date("2026-10-15"), date("2027-01-15"));
+    assertThat(result.cumulative()).isFalse();
+    assertThat(result.accrued()).isEqualByComparingTo("21.47");
+    assertThat(result.accrued().scale()).isEqualTo(2);
+  }
+
+  @Test
+  void priceReasonComesFirstEvenWithoutCashFlows() {
+    assertThat(YieldCashFlows.build(inputs(null, null), prices(null, "1000"), SETTLEMENT).reason())
+        .isEqualTo(YieldReason.NO_PRICE);
+    assertThat(YieldCashFlows.build(inputs(null, null), prices("0", "1000"), SETTLEMENT).reason())
+        .isEqualTo(YieldReason.NO_PRICE);
+    assertThat(
+            YieldCashFlows.build(
+                    inputs(null, "2020-01-01", quarterly()), prices(null, "1"), SETTLEMENT)
+                .reason())
+        .isEqualTo(YieldReason.NO_PRICE);
+  }
+
+  @Test
+  void bondWithoutScheduleEntryWithDueDateHasNoCashFlows() {
+    assertThat(build(null).reason()).isEqualTo(YieldReason.NO_CASH_FLOWS);
+    StoredCashFlow undated =
+        new StoredCashFlow("Interest", null, null, new BigDecimal("1"), null, RECORDED);
+    assertThat(build(inputs(null, null, undated), "1000").reason())
+        .isEqualTo(YieldReason.NO_CASH_FLOWS);
+  }
+
+  @Test
+  void noReasonEverComesWithCashFlowsOrAccrual() {
+    YieldCashFlows refused = build(null);
+
+    assertThat(refused.cashFlows()).isEmpty();
+    assertThat(refused.couponDates()).isEmpty();
+    assertThat(refused.accrued()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void redemptionDateOnOrBeforeSettlementIsMaturedStalePaymentsIncluded() {
+    assertThat(build("2026-10-02", quarterly()).reason()).isEqualTo(YieldReason.MATURED);
+    assertThat(build("2026-09-30", quarterly()).reason()).isEqualTo(YieldReason.MATURED);
+  }
+
+  @Test
+  void paymentsAllExInterestAreMaturedBecauseTheSellerReceivesEverythingLeft() {
+    YieldCashFlows result =
+        build(
+            "2026-10-15",
+            interest("2026-07-15", "25"),
+            flow("Interest", "2026-10-15", "2026-10-02", "25", RECORDED),
+            flow("Full Redemption", "2026-10-15", "2026-10-01", "1000", RECORDED));
+
+    assertThat(result.reason()).isEqualTo(YieldReason.MATURED);
+  }
+
+  @Test
+  void scheduleEndingBeforeTheBondDoesIsInconsistentNeverMatured() {
+    assertThat(
+            build("2029-01-15", interest("2026-07-15", "25"), interest("2026-09-15", "25"))
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(build(null, interest("2026-07-15", "25")).reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void scheduleWithoutFullRedemptionIsInconsistent() {
+    assertThat(
+            build(
+                    "2027-01-15",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", "25"),
+                    interest("2027-01-15", "25"))
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void paymentAfterTheLastFullRedemptionIsInconsistent() {
+    assertThat(
+            build(
+                    "2027-01-15",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", "25"),
+                    full("2027-01-15", "1000"),
+                    interest("2027-04-15", "25"))
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @ParameterizedTest(name = "redemption date {0} is {1}")
+  @CsvSource({
+    "2027-01-15, COMPUTES",
+    "2027-01-16, COMPUTES",
+    "2027-01-14, COMPUTES",
+    "2027-01-29, COMPUTES",
+    "2027-01-01, COMPUTES",
+    "2027-01-30, INCONSISTENT_SCHEDULE",
+    "2026-12-31, INCONSISTENT_SCHEDULE",
+    "9999-12-31, INCONSISTENT_SCHEDULE"
+  })
+  void theLastFullRedemptionMustBeWithinFourteenDaysOfTheRedemptionDate(
+      String redemption, String expected) {
+    YieldCashFlows result = build(redemption, quarterly());
+
+    assertThat(result.reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.valueOf(expected));
+  }
+
+  @Test
+  void perpetualBondRedeemedAtCallDateIsInconsistent() {
+    assertThat(
+            build(
+                    "9999-12-31",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", "25"),
+                    full("2026-10-15", "1000"))
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void interestBearingBondWithoutStartForTheFirstPeriodIsInconsistent() {
+    StoredCashFlow[] firstPeriod = {interest("2026-10-15", "25"), full("2027-01-15", "1000")};
+
+    assertThat(build(inputs(null, "2027-01-15", firstPeriod), "1000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    YieldCashFlows allotted = build(inputs("2026-07-15", "2027-01-15", firstPeriod), "1000");
+    assertThat(allotted.reason()).isNull();
+    assertThat(allotted.accrued()).isEqualByComparingTo("21.47");
+    assertThat(build(inputs("2026-10-15", "2027-01-15", firstPeriod), "1000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void missingKeptAmountIsReportedBeforeAnyAmountCheck() {
+    assertThat(
+            build(
+                    "2027-01-15",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", null),
+                    full("2027-01-15", "1000"))
+                .reason())
+        .isEqualTo(YieldReason.MISSING_FUTURE_AMOUNTS);
+    // the redemption total is outside the band and an amount is negative, yet the missing one wins
+    assertThat(
+            build(
+                    inputs(
+                        "2026-07-15",
+                        "2027-01-15",
+                        interest("2026-10-15", "-5"),
+                        interest("2027-01-15", null),
+                        full("2027-01-15", "90000")),
+                    "1000")
+                .reason())
+        .isEqualTo(YieldReason.MISSING_FUTURE_AMOUNTS);
+    assertThat(
+            build(
+                    "2027-01-15",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", "25"),
+                    full("2027-01-15", null))
+                .reason())
+        .isEqualTo(YieldReason.MISSING_FUTURE_AMOUNTS);
+  }
+
+  @Test
+  void missingAmountOnlyCountsWhenThePaymentIsKept() {
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", null),
+            interest("2026-10-15", "25"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+  }
+
+  @Test
+  void negativeKeptAmountIsInconsistent() {
+    assertThat(
+            build(
+                    "2027-01-15",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", "-1"),
+                    full("2027-01-15", "1000"))
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @ParameterizedTest(name = "redemption {0} on face value 1000 is {1}")
+  @CsvSource({
+    "499, INCONSISTENT_SCHEDULE",
+    "500, COMPUTES",
+    "1000, COMPUTES",
+    "1600, COMPUTES",
+    "5000, COMPUTES",
+    "5001, INCONSISTENT_SCHEDULE",
+    "10000, INCONSISTENT_SCHEDULE"
+  })
+  void theKeptRedemptionsMustBeFromHalfToFiveTimesTheFaceValue(String redemption, String expected) {
+    YieldCashFlows result =
+        build(
+            inputs(
+                "2026-07-15",
+                "2027-01-15",
+                interest("2026-10-15", "25"),
+                full("2027-01-15", redemption)),
+            "1000");
+
+    assertThat(result.reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void theBandCountsPartialRedemptionsAndFollowsTheReducedFaceValue() {
+    StoredCashFlow[] amortised = {
+      interest("2026-10-15", "10"),
+      partial("2026-10-15", "300"),
+      interest("2027-01-15", "7"),
+      full("2027-01-15", "400")
+    };
+
+    assertThat(build(inputs("2026-07-15", "2027-01-15", amortised), "700").reason()).isNull();
+    assertThat(build(inputs("2026-07-15", "2027-01-15", amortised), "100000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(build(inputs("2026-07-15", "2027-01-15", amortised), "0").reason()).isNull();
+    assertThat(
+            YieldCashFlows.build(
+                    inputs("2026-07-15", "2027-01-15", amortised), prices("100", null), SETTLEMENT)
+                .reason())
+        .isNull();
+  }
+
+  @Test
+  void partialRedemptionOffTheCouponDatesIsPlainCashFlow() {
+    YieldCashFlows result =
+        build(
+            inputs(
+                "2026-07-15",
+                "2027-01-15",
+                interest("2026-10-15", "25"),
+                partial("2026-12-01", "400"),
+                interest("2027-01-15", "15"),
+                full("2027-01-15", "600")),
+            "1000");
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows())
+        .containsExactly(
+            cash("2026-10-15", "25"), cash("2026-12-01", "400"), cash("2027-01-15", "615"));
+    assertThat(result.accrued()).isEqualByComparingTo("21.47");
+  }
+
+  @ParameterizedTest(name = "instalments {0} and {1} on face value {2} is {3}")
+  @CsvSource({
+    "500, 500, 1000, COMPUTES",
+    "525.73, 508.63, 1000, COMPUTES",
+    "1000, 1000, 1000, INCONSISTENT_SCHEDULE",
+    "1000, 10, 1000, INCONSISTENT_SCHEDULE",
+    "700, 560, 1000, INCONSISTENT_SCHEDULE",
+    "500, 500, 0, INCONSISTENT_SCHEDULE",
+    "625, 625, 1000, COMPUTES",
+    "626, 625, 1000, INCONSISTENT_SCHEDULE",
+    "625.01, 625, 1000, INCONSISTENT_SCHEDULE"
+  })
+  void severalFullRedemptionsAreInstalmentsOnlyBelowFaceValueAndWithinOneAndQuarterTimesIt(
+      String first, String second, String face, String expected) {
+    YieldInputs inputs =
+        inputs(
+            "2026-07-15",
+            "2027-01-15",
+            interest("2026-10-15", "25"),
+            full("2026-10-15", first),
+            full("2027-01-15", second));
+
+    YieldCashFlows result = build(inputs, face);
+
+    assertThat(result.reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void severalFullRedemptionsWithoutFaceValueAreInconsistent() {
+    YieldInputs inputs =
+        inputs(
+            "2026-07-15",
+            "2027-01-15",
+            interest("2026-10-15", "25"),
+            full("2026-10-15", "500"),
+            full("2027-01-15", "500"));
+
+    assertThat(YieldCashFlows.build(inputs, prices("100", null), SETTLEMENT).reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void twoEntriesRecordedTogetherForOneMovedPaymentAreInconsistent() {
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            interest("2026-10-15", "25"),
+            interest("2026-10-17", "25"),
+            interest("2027-01-15", "25"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  /** Only a tie at the latest recording time is a conflict (LLD 24.3 step 2). */
+  @ParameterizedTest(name = "recorded {0}, {1}, {2}")
+  @CsvSource({
+    "1, 1, 2, COMPUTES",
+    "1, 2, 2, INCONSISTENT_SCHEDULE",
+    "2, 1, 1, COMPUTES",
+    "3, 2, 1, COMPUTES"
+  })
+  void onlyAnEntryTiedAtTheLatestRecordingTimeIsInconsistent(
+      int first, int second, int third, String expected) {
+    Instant[] times = {
+      RECORDED, RECORDED.plusSeconds(60), RECORDED.plusSeconds(120), RECORDED.plusSeconds(180)
+    };
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            flow("Interest", "2026-10-13", null, "25", times[first]),
+            flow("Interest", "2026-10-15", null, "25", times[second]),
+            flow("Interest", "2026-10-17", null, "25", times[third]),
+            interest("2027-01-15", "25"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void twoEarlierTiedEntriesLoseToLaterOneWhichStaysTheNextCoupon() {
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            flow("Interest", "2026-10-13", null, "25", RECORDED),
+            flow("Interest", "2026-10-15", null, "25", RECORDED),
+            flow("Interest", "2026-10-17", null, "26", LATER),
+            interest("2027-01-15", "25"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows().getFirst()).isEqualTo(cash("2026-10-17", "26"));
+  }
+
+  /** Case (a): a coupon moved from 5 Oct to 1 Oct, settlement on 2 Oct. */
+  @Test
+  void couponMovedBackAcrossSettlementKeepsOnlyTheLaterRecordedEntry() {
+    YieldCashFlows result =
+        build(
+            "2027-01-05",
+            interest("2026-07-05", "25"),
+            flow("Interest", "2026-10-05", null, "25", RECORDED),
+            flow("Interest", "2026-10-01", null, "25", LATER),
+            interest("2027-01-05", "25"),
+            full("2027-01-05", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows()).containsExactly(cash("2027-01-05", "1025"));
+    assertThat(result.couponDates())
+        .containsExactly(date("2026-07-05"), date("2026-10-01"), date("2027-01-05"));
+    // the moved coupon is past, so the period runs 1 Oct to 5 Jan: 1 day of 96, never a stale 5 Oct
+    assertThat(result.accrued()).isEqualByComparingTo("0.26");
+  }
+
+  /** Case (b): a coupon moved from 3 Oct to 5 Oct, settlement on 1 Oct. */
+  @Test
+  void couponMovedForwardIsTheNextCouponAndTheEarlierCouponTheAccrualStart() {
+    YieldCashFlows result =
+        YieldCashFlows.build(
+            inputs(
+                null,
+                "2027-01-05",
+                interest("2026-07-05", "25"),
+                flow("Interest", "2026-10-03", null, "25", RECORDED),
+                flow("Interest", "2026-10-05", null, "25", LATER),
+                interest("2027-01-05", "25"),
+                full("2027-01-05", "1000")),
+            prices("100", "1000"),
+            date("2026-10-01"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows().getFirst()).isEqualTo(cash("2026-10-05", "25"));
+    assertThat(result.couponDates()).doesNotContain(date("2026-10-03"));
+    // 88 of the 92 days from 5 Jul to 5 Oct, never minus a whole coupon off the dirty price
+    assertThat(result.accrued()).isEqualByComparingTo("23.91");
+  }
+
+  /** Case (c): a coupon moved across its record date is compared with its old entry. */
+  @Test
+  void couponMovedAcrossItsRecordDateKeepsTheLaterRecordedEntry() {
+    YieldCashFlows result =
+        build(
+            "2027-01-05",
+            interest("2026-07-05", "25"),
+            flow("Interest", "2026-10-01", "2026-09-24", "25", RECORDED),
+            flow("Interest", "2026-10-10", "2026-10-03", "25", LATER),
+            interest("2027-01-05", "25"),
+            full("2027-01-05", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows().getFirst()).isEqualTo(cash("2026-10-10", "25"));
+  }
+
+  @ParameterizedTest(name = "coupons {0} days apart")
+  @CsvSource({"14, 1", "15, 2"})
+  void paymentsFifteenDaysApartAreNotOneMovedPayment(int gap, int kept) {
+    List<StoredCashFlow> flows = new ArrayList<>(List.of(quarterly()));
+    flows.add(partial("2026-12-01", "100"));
+    flows.add(
+        flow(
+            "Partial Redemption", date("2026-12-01").plusDays(gap).toString(), null, "100", LATER));
+
+    YieldCashFlows result =
+        build(inputs(null, "2027-01-15", flows.toArray(StoredCashFlow[]::new)), "1000");
+
+    assertThat(
+            result.cashFlows().stream()
+                .filter(cash -> cash.amount().compareTo(new BigDecimal("100")) == 0))
+        .hasSize(kept);
+  }
+
+  @Test
+  void shortFinalPeriodIsNotJoinedToTheCouponBeforeIt() {
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            interest("2026-10-15", "25"),
+            interest("2027-01-05", "8"),
+            interest("2027-01-15", "2"),
+            full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows())
+        .containsExactly(
+            cash("2026-10-15", "25"), cash("2027-01-05", "8"), cash("2027-01-15", "1002"));
+  }
+
+  @Test
+  void movedFullRedemptionKeepsTheLaterRecordedEntry() {
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            interest("2026-10-15", "25"),
+            interest("2027-01-15", "25"),
+            flow("Full Redemption", "2027-01-12", null, "1000", RECORDED),
+            flow("Full Redemption", "2027-01-15", null, "1000", LATER));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows().getLast()).isEqualTo(cash("2027-01-15", "1025"));
+  }
+
+  @Test
+  void zeroAmountInterestIsNoCouponDateAndZeroCouponBondsAccrueNothing() {
+    YieldCashFlows result =
+        build("2027-01-15", interest("2026-07-15", "0"), full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.couponDates()).isEmpty();
+    assertThat(result.cumulative()).isTrue();
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+    assertThat(result.cashFlows()).containsExactly(cash("2027-01-15", "1000"));
+  }
+
+  @Test
+  void bondPayingItsOnlyInterestAtMaturityAccruesNothing() {
+    YieldCashFlows result =
+        build("2027-01-15", interest("2027-01-15", "250"), full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cumulative()).isTrue();
+    assertThat(result.couponDates()).containsExactly(date("2027-01-15"));
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+    assertThat(result.cashFlows()).containsExactly(cash("2027-01-15", "1250"));
+  }
+
+  @Test
+  void premiumZeroCouponBondNeverAccruesItsPremium() {
+    YieldCashFlows result = build("2027-01-15", full("2027-01-15", "1600"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void bondWhoseCouponsAreAllPastAccruesNothing() {
+    YieldCashFlows result =
+        build("2027-01-15", interest("2026-07-15", "25"), full("2027-01-15", "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cumulative()).isFalse();
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void theUnmovedFlowsOfAnInputsRecordAreCopied() {
+    List<StoredCashFlow> flows = new ArrayList<>(List.of(quarterly()));
+    YieldInputs inputs = new YieldInputs(flows, null, null);
+    flows.clear();
+
+    assertThat(inputs.cashFlows()).hasSize(4);
+  }
+}
