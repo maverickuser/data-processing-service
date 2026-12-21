@@ -562,7 +562,7 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
+      "status": "merged",
       "pr": null,
       "reviewed_sha": null
     },
