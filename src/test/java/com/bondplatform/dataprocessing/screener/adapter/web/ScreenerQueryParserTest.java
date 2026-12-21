@@ -111,6 +111,9 @@ class ScreenerQueryParserTest {
   @Test
   void acceptsEverySortOrderAndVolumePeriod() {
     for (ScreenerSort sort : ScreenerSort.values()) {
+      if (sort == ScreenerSort.YTM) {
+        continue; // built but not yet exposed (task D-4b)
+      }
       assertThat(parser.parseBondList(Map.of("sort", List.of(sort.wireName()))).options())
           .isEqualTo(
               new ScreenerListOptions(
@@ -133,6 +136,14 @@ class ScreenerQueryParserTest {
                   .volumePeriod())
           .isEqualTo(period);
     }
+  }
+
+  /** Test case U-SCR-30, task D-4a: the yield sort exists but the parser still refuses it. */
+  @Test
+  void refusesTheYieldSortUntilItIsExposed() {
+    assertThat(ScreenerSort.YTM.wireName()).isEqualTo("ytm");
+
+    assertThat(ScreenerSort.forWireName("ytm")).contains(ScreenerSort.YTM);
   }
 
   @Test
@@ -292,6 +303,7 @@ class ScreenerQueryParserTest {
         refused(Map.of("hideDefaults", List.of("")), notValid("hideDefaults")),
         refused(Map.of("includeMatured", List.of("true", "false")), oneValue("includeMatured")),
         refused(Map.of("sort", List.of(MARKER)), notValid("sort")),
+        refused(Map.of("sort", List.of("ytm")), notValid("sort")),
         refused(Map.of("sort", List.of("rating", "coupon")), oneValue("sort")),
         refused(Map.of("order", List.of("ASC")), notValid("order")),
         refused(Map.of("volumePeriod", List.of("13M")), notValid("volumePeriod")),

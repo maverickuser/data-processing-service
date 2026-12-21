@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  * @param lastTrade the latest BSE summary
  * @param tradedVolumes the traded-volume sums of every period
  * @param interestSchedule the interest dates the frequency rule reads
+ * @param yieldToMaturity the stored yield figure of the latest summary, or {@code null} when no
+ *     record is stored for it yet
  * @param hasPartialRedemption whether a cash flow's {@code event_type}, trimmed and uppercased, is
  *     {@code PARTIAL REDEMPTION}
  */
@@ -37,4 +39,5 @@ public record ScreenerSecurityRow(
     LastTrade lastTrade,
     TradedVolumes tradedVolumes,
     InterestSchedule interestSchedule,
+    @Nullable YieldFigure yieldToMaturity,
     boolean hasPartialRedemption) {}

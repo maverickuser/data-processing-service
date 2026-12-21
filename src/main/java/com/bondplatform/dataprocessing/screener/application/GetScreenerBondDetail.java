@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.application;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.DataAge;
@@ -22,7 +23,9 @@ import java.util.Optional;
  * Answers {@code GET /v1/screener/bonds/{isin}} (LLD section 20.12, decision 0014): the bond's row
  * from the environment's copy, joined with a per-ISIN read of the details the copy does not hold.
  * Only a bond of the copy has details, so the page and the list always agree. The values of
- * decision 0016 come from the same row and read: no statement is added.
+ * decision 0016 come from the same row and read: no statement is added. The yield record of
+ * decision 0020 is the fourth statement of that read, for the row's last trade date, and its
+ * absence is a value, never a missing property.
  */
 public class GetScreenerBondDetail {
 
@@ -48,7 +51,8 @@ public class GetScreenerBondDetail {
     ScreenerCopy copy = holder.current().copy();
     Optional<ScreenerBond> row =
         copy.rows().stream().filter(bond -> bond.isin().equals(isin)).findFirst();
-    return row.map(bond -> detail(copy, bond, source.read(isin), quantity));
+    return row.map(
+        bond -> detail(copy, bond, source.read(isin, bond.lastTrade().tradeDate()), quantity));
   }
 
   private static BondDetail detail(
@@ -56,6 +60,7 @@ public class GetScreenerBondDetail {
     BigDecimal cover = facts.assetCoverage();
     boolean unsecured = bond.backing() == Backing.UNSECURED;
     LastTrade lastTrade = bond.lastTrade();
+    BondYield stored = facts.yieldRecord();
     CashFlowTable table =
         CashFlowScheduler.schedule(
             facts.scheduledCashFlows(), facts.originalFaceValue(), copy.asOfDate(), quantity);
@@ -75,6 +80,7 @@ public class GetScreenerBondDetail {
             bond.matured(),
             facts.originalFaceValue(),
             lastTrade.faceValue()),
-        PurchaseSums.of(bond.closePrice(), table));
+        PurchaseSums.of(bond.closePrice(), table),
+        stored == null ? BondYield.notYetComputed() : stored);
   }
 }

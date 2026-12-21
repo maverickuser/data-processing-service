@@ -35,8 +35,11 @@ import tools.jackson.databind.JsonNode;
 @Import(ScreenerDerivedValuesIT.StatementCountingConfiguration.class)
 class ScreenerDerivedValuesIT extends ScreenerHttpTest {
 
-  /** LLD 20.12: the statement time limit and the three per-ISIN reads, as before decision 0016. */
-  private static final int DETAIL_STATEMENTS = 4;
+  /**
+   * LLD 20.12: the statement time limit and the four per-ISIN reads (the yield record since
+   * decision 0020).
+   */
+  private static final int DETAIL_STATEMENTS = 5;
 
   /** LLD 20.13: the statement time limit, the market days and the units per day. */
   private static final int VOLUMES_STATEMENTS = 3;

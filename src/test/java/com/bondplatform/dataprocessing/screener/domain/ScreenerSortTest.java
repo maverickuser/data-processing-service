@@ -32,7 +32,8 @@ class ScreenerSortTest {
     "maturity, MATURITY, ASC",
     "price, PRICE, ASC",
     "issuer, ISSUER, ASC",
-    "volume, VOLUME, DESC"
+    "volume, VOLUME, DESC",
+    "ytm, YTM, DESC"
   })
   void hasWireNameAndDefaultOrder(String wireName, ScreenerSort sort, SortOrder defaultOrder) {
     assertThat(ScreenerSort.forWireName(wireName)).contains(sort);
@@ -121,6 +122,17 @@ class ScreenerSortTest {
     ScreenerBond some = bond("INE00000004C").volume(VolumePeriod.ONE_MONTH, 14).build();
     ScreenerBond most = bond("INE00000004D").volume(VolumePeriod.ONE_MONTH, 1200).build();
 
+    // Available yields by value; every reason, an out-of-range value included, is unavailable
+    ScreenerBond lowYield = bond("INE00000006A").ytm("0.050000000000").build();
+    ScreenerBond highYield = bond("INE00000006B").ytm("0.098700000000").build();
+    ScreenerBond highYieldToo = bond("INE00000006C").ytm("0.098700000000").build();
+    ScreenerBond negativeYield = bond("INE00000006D").ytm("-0.010000000000").build();
+    ScreenerBond zeroYield = bond("INE00000006E").ytm("0.000000000000").build();
+    ScreenerBond notYet = bond("INE00000006F").build();
+    ScreenerBond matured = bond("INE00000006G").noYield(YieldReason.MATURED).build();
+    ScreenerBond outOfRange = bond("INE00000006H").outOfRangeYield("0.600000000000").build();
+    ScreenerBond failed = bond("INE00000006I").noYield(YieldReason.CALCULATION_ERROR).build();
+
     ScreenerBond aaa = bond("INE00000005A").rated("CRISIL", "CRISIL AAA").build();
     ScreenerBond bbbMinus = bond("INE00000005B").rated("CARE", "CARE BBB-").build();
     ScreenerBond unrated = bond("INE00000005C").build();
@@ -149,6 +161,32 @@ class ScreenerSortTest {
             List.of(emoji, fullWidth, lower, upper, prefix, nameless)),
         Arguments.of(ScreenerSort.VOLUME, SortOrder.ASC, List.of(none, none2, some, most)),
         Arguments.of(ScreenerSort.VOLUME, SortOrder.DESC, List.of(most, some, none, none2)),
+        Arguments.of(
+            ScreenerSort.YTM,
+            SortOrder.DESC,
+            List.of(
+                highYield,
+                highYieldToo,
+                lowYield,
+                zeroYield,
+                negativeYield,
+                notYet,
+                matured,
+                outOfRange,
+                failed)),
+        Arguments.of(
+            ScreenerSort.YTM,
+            SortOrder.ASC,
+            List.of(
+                negativeYield,
+                zeroYield,
+                lowYield,
+                highYield,
+                highYieldToo,
+                notYet,
+                matured,
+                outOfRange,
+                failed)),
         Arguments.of(ScreenerSort.RATING, SortOrder.ASC, List.of(aaa, bbbMinus, unrated, unrated2)),
         Arguments.of(
             ScreenerSort.RATING, SortOrder.DESC, List.of(bbbMinus, aaa, unrated, unrated2)));
@@ -210,6 +248,14 @@ class ScreenerSortTest {
               .issuer(random.nextInt(4) == 0 ? null : "ISSUER " + random.nextInt(30))
               .redeems(random.nextInt(4) == 0 ? null : AS_OF.plusDays(random.nextInt(400)), AS_OF)
               .volume(VolumePeriod.ONE_MONTH, random.nextInt(5));
+      int yieldKind = random.nextInt(6);
+      if (yieldKind < 3) {
+        row.ytm("0.0" + random.nextInt(100) + "00000000");
+      } else if (yieldKind == 3) {
+        row.outOfRangeYield("0.600000000000");
+      } else if (yieldKind == 4) {
+        row.noYield(YieldReason.NO_PRICE);
+      }
       if (random.nextInt(5) != 0) {
         row.rated("CRISIL", ratings[random.nextInt(ratings.length)]);
       }

@@ -5,11 +5,11 @@ import java.util.List;
 
 /**
  * The SQL that seeds the screener's design worst case (LLD section 20.9) set-wise, with {@code
- * generate_series}, so millions of rows take one statement each. Every value is derived from the
- * security's number and the day, so a run is repeatable. Summaries are inserted in trade-date
- * order, as daily bhavcopy files write them. After the inserts the tables are vacuumed and
- * analysed, as autovacuum keeps them in production, and a checkpoint is taken so no write-back runs
- * during the loads.
+ * generate_series}, so millions of rows take one statement each. Every BSE summary has a yield
+ * record (decision 0020), as after the recompute. Every value is derived from the security's number
+ * and the day, so a run is repeatable. Summaries are inserted in trade-date order, as daily
+ * bhavcopy files write them. After the inserts the tables are vacuumed and analysed, as autovacuum
+ * keeps them in production, and a checkpoint is taken so no write-back runs during the loads.
  */
 final class LoadSeed {
 
@@ -99,8 +99,23 @@ final class LoadSeed {
         FROM generate_series(25, %1$d, 25) n
         """
             .formatted(securities, anchor, REQUEST),
+        """
+        INSERT INTO securities_data.security_yields
+          (isin, trade_date, exchange_name, calculation_version, settlement_date, clean_price,
+           xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield, vwap_yield_reason,
+           computed_at)
+        SELECT d.isin, d.trade_date, d.exchange_name, 1, d.trade_date + 1, d.close_price,
+               CASE WHEN d.close_price::numeric * 100 % 7 = 0 THEN NULL
+                    ELSE round(0.05 + (d.close_price - 95) / 100, 12) END,
+               CASE WHEN d.close_price::numeric * 100 % 7 = 0 THEN 'NO_CASH_FLOWS' END,
+               NULL, 'NO_PRICE', NULL, 'NO_PRICE', now()
+        FROM securities_data.security_daily_market_summaries d
+        WHERE d.exchange_name = 'BSE'
+        ORDER BY d.trade_date, d.isin
+        """,
         "VACUUM (ANALYZE) securities_data.securities",
         "VACUUM (ANALYZE) securities_data.security_daily_market_summaries",
+        "VACUUM (ANALYZE) securities_data.security_yields",
         "VACUUM (ANALYZE) securities_data.security_ratings",
         "VACUUM (ANALYZE) securities_data.security_cash_flows",
         "CHECKPOINT");

@@ -111,6 +111,7 @@ public class ListScreenerBonds {
         position.couponRate(),
         position.redemptionDate(),
         position.closePrice(),
+        position.shownYield(),
         issuerName,
         position.volume(),
         position.isin());

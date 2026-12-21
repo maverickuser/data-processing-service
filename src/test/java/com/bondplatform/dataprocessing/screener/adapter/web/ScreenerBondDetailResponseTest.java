@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
+import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.DataAge;
@@ -20,6 +21,8 @@ import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -168,7 +171,8 @@ class ScreenerBondDetailResponseTest {
             age,
             thinlyTraded,
             faceValue,
-            purchase));
+            purchase,
+            BondYield.notYetComputed()));
   }
 
   private static ScreenerBond bond() {
@@ -195,6 +199,7 @@ class ScreenerBondDetailResponseTest {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.NOT_KNOWN,
         false,
-        false);
+        false,
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 }

@@ -29,6 +29,9 @@ public final class ScreenerRowBuilder {
    * current rating has notch {@code D}, whatever the lead rating is. It is credit enhanced when any
    * current rating, with or without a notch, is marked {@code (CE)} or {@code (SO)}.
    *
+   * <p>The row's yield is the stored figure of its latest summary, as stored, or {@link
+   * YieldReason#NOT_YET_COMPUTED} when that summary has no record yet (decision 0020).
+   *
    * <p>The row is {@linkplain Maturity#isMatured matured} when its redemption date is before the
    * as-of date; without a redemption date it never is. The interest frequency is {@link
    * InterestSchedule#frequency}, the structure {@link Structure#of}, and the issuer type, backing
@@ -51,6 +54,7 @@ public final class ScreenerRowBuilder {
     LocalDate redemptionDate = security.redemptionDate();
     boolean matured = Maturity.isMatured(redemptionDate, asOfDate);
     Structure structure = Structure.of(security.couponRate(), security.hasPartialRedemption());
+    YieldFigure stored = security.yieldToMaturity();
     return new ScreenerBond(
         security.isin(),
         security.issuerName(),
@@ -70,7 +74,8 @@ public final class ScreenerRowBuilder {
         RepaymentPriority.forSeniorityRepayment(security.seniorityRepayment()),
         IssuerType.forOwnershipType(security.issuerOwnershipType()),
         ratings.stream().anyMatch(rating -> rating.notch() == Notch.D),
-        CreditEnhancement.anyMarked(ratings));
+        CreditEnhancement.anyMarked(ratings),
+        stored == null ? YieldFigure.absent(YieldReason.NOT_YET_COMPUTED) : stored);
   }
 
   private static @Nullable BigDecimal incomePerLakhFaceValuePerYear(

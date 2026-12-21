@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
  * @param latestRedemption the latest known redemption date, or {@code null} when none is known
  * @param lowestPrice the lowest known latest close price, read by the price sort only and not part
  *     of the response; {@code null} when none is known
+ * @param highestYield the highest shown yield to maturity, read by the yield sort only and not part
+ *     of the response; {@code null} when no row shows one
  * @param tradedVolume the rows' traded volume of the requested period, summed
  * @param issuerType the rows' common issuer type, or {@link IssuerType#NOT_KNOWN} when they differ
  * @param defaultOnRecordCount the number of rows that are a recorded default
@@ -39,6 +41,7 @@ public record IssuerGroup(
     @Nullable LocalDate earliestRedemption,
     @Nullable LocalDate latestRedemption,
     @Nullable BigDecimal lowestPrice,
+    @Nullable BigDecimal highestYield,
     BigInteger tradedVolume,
     IssuerType issuerType,
     int defaultOnRecordCount,
@@ -99,6 +102,7 @@ public record IssuerGroup(
     private @Nullable LocalDate earliestRedemption;
     private @Nullable LocalDate latestRedemption;
     private @Nullable BigDecimal lowestPrice;
+    private @Nullable BigDecimal highestYield;
     private BigInteger tradedVolume = BigInteger.ZERO;
     private IssuerType issuerType;
     private int defaultOnRecordCount;
@@ -118,6 +122,7 @@ public record IssuerGroup(
           least(earliestRedemption, row.redemptionDate(), Comparator.naturalOrder());
       latestRedemption = least(latestRedemption, row.redemptionDate(), Comparator.reverseOrder());
       lowestPrice = least(lowestPrice, row.closePrice(), Comparator.naturalOrder());
+      highestYield = least(highestYield, row.shownYield(), Comparator.reverseOrder());
       tradedVolume = tradedVolume.add(row.tradedVolume(period));
       if (row.issuerType() != issuerType) {
         issuerType = IssuerType.NOT_KNOWN;
@@ -138,6 +143,7 @@ public record IssuerGroup(
           earliestRedemption,
           latestRedemption,
           lowestPrice,
+          highestYield,
           tradedVolume,
           issuerType,
           defaultOnRecordCount,

@@ -6,6 +6,7 @@ import static com.bondplatform.dataprocessing.screener.domain.ScreenerSort.MATUR
 import static com.bondplatform.dataprocessing.screener.domain.ScreenerSort.PRICE;
 import static com.bondplatform.dataprocessing.screener.domain.ScreenerSort.RATING;
 import static com.bondplatform.dataprocessing.screener.domain.ScreenerSort.VOLUME;
+import static com.bondplatform.dataprocessing.screener.domain.ScreenerSort.YTM;
 
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
@@ -48,8 +49,10 @@ public sealed interface ScreenerPosition {
       LocalDate date = sort == MATURITY ? in.date() : null;
       BigDecimal price = sort == PRICE ? in.decimal() : null;
       String name = sort == ISSUER ? in.text() : null;
+      BigDecimal yield = sort == YTM ? in.decimal() : null;
       BigInteger volume = sort == VOLUME ? in.integer() : BigInteger.ZERO;
-      AfterBond position = new AfterBond(sort, notch, coupon, date, price, name, volume, in.isin());
+      AfterBond position =
+          new AfterBond(sort, notch, coupon, date, price, yield, name, volume, in.isin());
       in.end();
       return Optional.of(position);
     } catch (IllegalArgumentException e) {
@@ -73,9 +76,11 @@ public sealed interface ScreenerPosition {
       BigDecimal couponMax = sort == COUPON ? in.decimal() : null;
       LocalDate earliest = sort == MATURITY ? in.date() : null;
       BigDecimal lowestPrice = sort == PRICE ? in.decimal() : null;
+      BigDecimal highestYield = sort == YTM ? in.decimal() : null;
       BigInteger volume = sort == VOLUME ? in.integer() : BigInteger.ZERO;
       AfterGroup position =
-          new AfterGroup(sort, best, couponMax, earliest, lowestPrice, in.text(), volume);
+          new AfterGroup(
+              sort, best, couponMax, earliest, lowestPrice, highestYield, in.text(), volume);
       in.end();
       return Optional.of(position);
     } catch (IllegalArgumentException e) {
@@ -91,6 +96,7 @@ public sealed interface ScreenerPosition {
    * @param couponRate the coupon, for {@link ScreenerSort#RATING} and {@link ScreenerSort#COUPON}
    * @param redemptionDate the redemption date, for {@link ScreenerSort#MATURITY}
    * @param closePrice the close price, for {@link ScreenerSort#PRICE}
+   * @param shownYield the shown yield to maturity, for {@link ScreenerSort#YTM}
    * @param issuerName the issuer name, for {@link ScreenerSort#ISSUER}
    * @param volume the requested period's volume, for {@link ScreenerSort#VOLUME}
    * @param isin the row's ISIN
@@ -101,6 +107,7 @@ public sealed interface ScreenerPosition {
       @Nullable BigDecimal couponRate,
       @Nullable LocalDate redemptionDate,
       @Nullable BigDecimal closePrice,
+      @Nullable BigDecimal shownYield,
       @Nullable String issuerName,
       BigInteger volume,
       Isin isin)
@@ -121,6 +128,7 @@ public sealed interface ScreenerPosition {
           sort == RATING || sort == COUPON ? row.couponRate() : null,
           sort == MATURITY ? row.redemptionDate() : null,
           sort == PRICE ? row.closePrice() : null,
+          sort == YTM ? row.shownYield() : null,
           sort == ISSUER ? row.issuerName() : null,
           sort == VOLUME ? row.tradedVolume(period) : BigInteger.ZERO,
           row.isin());
@@ -136,6 +144,7 @@ public sealed interface ScreenerPosition {
         case PRICE -> PositionText.write(closePrice, isinText);
         case ISSUER -> PositionText.write(issuerName, isinText);
         case VOLUME -> PositionText.write(volume, isinText);
+        case YTM -> PositionText.write(shownYield, isinText);
       };
     }
 
@@ -154,6 +163,7 @@ public sealed interface ScreenerPosition {
    * @param couponMax the highest coupon, for {@link ScreenerSort#COUPON}
    * @param earliestRedemption the earliest redemption date, for {@link ScreenerSort#MATURITY}
    * @param lowestPrice the lowest price, for {@link ScreenerSort#PRICE}
+   * @param highestYield the highest shown yield, for {@link ScreenerSort#YTM}
    * @param issuerName the issuer name, {@code null} for the unnamed group
    * @param tradedVolume the summed volume, for {@link ScreenerSort#VOLUME}
    */
@@ -163,6 +173,7 @@ public sealed interface ScreenerPosition {
       @Nullable BigDecimal couponMax,
       @Nullable LocalDate earliestRedemption,
       @Nullable BigDecimal lowestPrice,
+      @Nullable BigDecimal highestYield,
       @Nullable String issuerName,
       BigInteger tradedVolume)
       implements ScreenerPosition, GroupSortKey {
@@ -181,6 +192,7 @@ public sealed interface ScreenerPosition {
           sort == COUPON ? group.couponMax() : null,
           sort == MATURITY ? group.earliestRedemption() : null,
           sort == PRICE ? group.lowestPrice() : null,
+          sort == YTM ? group.highestYield() : null,
           group.issuerName(),
           sort == VOLUME ? group.tradedVolume() : BigInteger.ZERO);
     }
@@ -194,6 +206,7 @@ public sealed interface ScreenerPosition {
         case PRICE -> PositionText.write(lowestPrice, issuerName);
         case ISSUER -> PositionText.write(issuerName);
         case VOLUME -> PositionText.write(tradedVolume, issuerName);
+        case YTM -> PositionText.write(highestYield, issuerName);
       };
     }
   }

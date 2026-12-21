@@ -24,6 +24,9 @@ interface GroupSortKey {
   /** Returns the lowest latest close price, or {@code null} when none is known. */
   @Nullable BigDecimal lowestPrice();
 
+  /** Returns the highest shown yield of the group's rows, or {@code null} when none is shown. */
+  @Nullable BigDecimal highestYield();
+
   /** Returns the issuer name, or {@code null} for the group of rows without one. */
   @Nullable String issuerName();
 

@@ -29,6 +29,7 @@ final class ScreenerBondFixture {
   private Backing backing = Backing.NOT_KNOWN;
   private RepaymentPriority repaymentPriority = RepaymentPriority.NOT_KNOWN;
   private IssuerType issuerType = IssuerType.NOT_KNOWN;
+  private YieldFigure yieldToMaturity = YieldFigure.absent(YieldReason.NOT_YET_COMPUTED);
 
   ScreenerBondFixture() {
     for (VolumePeriod period : VolumePeriod.values()) {
@@ -105,6 +106,24 @@ final class ScreenerBondFixture {
     return this;
   }
 
+  /** Gives the row a shown yield (0.0769 is 7.69%). */
+  ScreenerBondFixture ytm(String value) {
+    yieldToMaturity = YieldFigure.shown(new BigDecimal(value));
+    return this;
+  }
+
+  /** Gives the row a yield with no value and this reason. */
+  ScreenerBondFixture noYield(YieldReason reason) {
+    yieldToMaturity = YieldFigure.absent(reason);
+    return this;
+  }
+
+  /** Gives the row a stored value that is out of the shown range, which the sort never reads. */
+  ScreenerBondFixture outOfRangeYield(String value) {
+    yieldToMaturity = YieldFigure.outOfRange(new BigDecimal(value));
+    return this;
+  }
+
   ScreenerBond build() {
     ScreenerRating lead =
         ratings.stream().filter(rating -> rating.notch() != null).findFirst().orElse(null);
@@ -132,6 +151,7 @@ final class ScreenerBondFixture {
         repaymentPriority,
         issuerType,
         defaultOnRecord,
-        CreditEnhancement.anyMarked(ratings));
+        CreditEnhancement.anyMarked(ratings),
+        yieldToMaturity);
   }
 }

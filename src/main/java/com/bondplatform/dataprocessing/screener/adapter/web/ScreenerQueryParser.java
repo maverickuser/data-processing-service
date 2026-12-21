@@ -161,7 +161,8 @@ public final class ScreenerQueryParser {
   public BondListQuery parseBondList(Map<String, List<String>> query) {
     requireAccepted(query, LIST_NAMES);
     ScreenerFilters filters = filters(query);
-    ScreenerSort sort = lookUp(query, "sort", ScreenerSort::forWireName, ScreenerSort.RATING);
+    ScreenerSort sort =
+        lookUp(query, "sort", ScreenerQueryParser::exposedSort, ScreenerSort.RATING);
     SortOrder order = lookUp(query, "order", SortOrder::forWireName, sort.defaultOrder());
     VolumePeriod period =
         lookUp(query, "volumePeriod", VolumePeriod::forWireName, VolumePeriod.ONE_MONTH);
@@ -531,5 +532,13 @@ public final class ScreenerQueryParser {
 
   private static ApiProblemException problem(String detail) {
     return new ApiProblemException(ProblemType.INVALID_REQUEST, detail);
+  }
+
+  /**
+   * Returns the sort a request may name. {@code ytm} is built and tested but refused until task
+   * D-4b exposes it with the response properties it sorts (decision 0020).
+   */
+  private static Optional<ScreenerSort> exposedSort(String wireName) {
+    return ScreenerSort.forWireName(wireName).filter(sort -> sort != ScreenerSort.YTM);
   }
 }

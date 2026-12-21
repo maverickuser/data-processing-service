@@ -15,6 +15,8 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
@@ -82,7 +84,8 @@ final class ScreenerRows {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.NOT_KNOWN,
         false,
-        false);
+        false,
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 
   /**

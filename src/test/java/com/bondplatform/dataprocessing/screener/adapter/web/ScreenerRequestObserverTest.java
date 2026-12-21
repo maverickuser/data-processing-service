@@ -42,6 +42,8 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
 import com.bondplatform.dataprocessing.shared.adapter.web.SecurityHeadersFilter;
@@ -737,7 +739,8 @@ class ScreenerRequestObserverTest {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.GOVERNMENT_PSU,
         false,
-        false);
+        false,
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 
   private ScreenerLoad load(LocalDate asOfDate) {

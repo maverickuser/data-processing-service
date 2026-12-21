@@ -76,6 +76,7 @@ class ScreenerBondTest {
         RepaymentPriority.NOT_KNOWN,
         IssuerType.NOT_KNOWN,
         false,
-        false);
+        false,
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
   }
 }

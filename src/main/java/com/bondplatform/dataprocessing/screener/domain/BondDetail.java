@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  * @param outstandingFaceValue the bond's face value on the as-of date (decision 0016), or {@code
  *     null} when no rule of LLD section 20.12 gives one
  * @param purchase what buying the requested number of bonds costs and pays back (decision 0016)
+ * @param yieldToMaturity the stored yield record of the last trade date, or its absence as {@link
+ *     BondYield#notYetComputed()} (decision 0020); never {@code null}
  */
 public record BondDetail(
     @Nullable LocalDate latestTradeDate,
@@ -36,7 +38,8 @@ public record BondDetail(
     @Nullable DataAge lastTradeAge,
     boolean thinlyTraded,
     @Nullable OutstandingFaceValue outstandingFaceValue,
-    PurchaseSums purchase) {
+    PurchaseSums purchase,
+    BondYield yieldToMaturity) {
 
   /** Keeps an unmodifiable copy of the assets. */
   public BondDetail {

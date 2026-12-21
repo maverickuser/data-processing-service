@@ -22,6 +22,8 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -49,6 +51,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -154,6 +157,105 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
     assertThat(c.tradedVolumes().forPeriod(VolumePeriod.ONE_MONTH)).isEqualTo(BigInteger.ZERO);
     assertThat(c.tradedVolumes().forPeriod(VolumePeriod.TWO_MONTHS)).isEqualTo(7);
     assertThat(c.lastTrade().closePrice()).isEqualTo(new BigDecimal("101.2500"));
+  }
+
+  /**
+   * Decision 0020, task D-4a: statement 1 joins the stored yield of the latest BSE summary only:
+   * its XIRR at the stored scale, an out-of-range value with its reason, and no record as {@code
+   * null}. A record of an older summary or of another exchange is never read.
+   */
+  @Test
+  void universeStatementReadsTheYieldOfTheLatestBseSummaryOnly() {
+    security(A);
+    security(B);
+    security(C);
+    summary(A, "2026-06-11", "BSE", "1");
+    summary(A, "2026-06-12", "BSE", "1");
+    summary(A, "2026-06-12", "NSE", "1");
+    summary(B, "2026-06-12", "BSE", "1");
+    summary(C, "2026-06-12", "BSE", "1");
+    yieldRecord(A, "2026-06-11", "BSE", "0.020000000000", null);
+    yieldRecord(A, "2026-06-12", "NSE", "0.030000000000", null);
+    yieldRecord(B, "2026-06-12", "BSE", null, "NO_PRICE");
+    yieldRecord(C, "2026-06-12", "BSE", "0.600000000000", "OUT_OF_RANGE");
+    yieldRecord(A, "2026-06-12", "BSE", "0.081234567890", null);
+
+    List<ScreenerSecurityRow> rows = source.load(AS_OF).securities();
+
+    assertThat(rows)
+        .extracting(row -> row.isin().value(), ScreenerSecurityRow::yieldToMaturity)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                A, YieldFigure.shown(new BigDecimal("0.081234567890"))),
+            org.assertj.core.groups.Tuple.tuple(B, YieldFigure.absent(YieldReason.NO_PRICE)),
+            org.assertj.core.groups.Tuple.tuple(
+                C, YieldFigure.outOfRange(new BigDecimal("0.600000000000"))));
+  }
+
+  @Test
+  void latestSummaryWithoutRecordHasNoYieldFigure() {
+    security(A);
+    summary(A, "2026-06-12", "BSE", "1");
+    summary(A, "2026-06-11", "BSE", "1");
+    yieldRecord(A, "2026-06-11", "BSE", "0.020000000000", null);
+
+    assertThat(source.load(AS_OF).securities().getFirst().yieldToMaturity()).isNull();
+  }
+
+  /** A stored reason the enum does not know fails the load without showing the text. */
+  @Test
+  void unknownStoredReasonFailsTheLoadWithoutShowingIt() {
+    security(A);
+    summary(A, "2026-06-12", "BSE", "1");
+    yieldRecord(A, "2026-06-12", "BSE", null, "NO_PRICE");
+    Map<String, Object> check =
+        jdbc.sql(
+                "SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint"
+                    + " WHERE conrelid = 'securities_data.security_yields'::regclass"
+                    + " AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%xirr_reason = ANY%'"
+                    + " AND pg_get_constraintdef(oid) NOT LIKE '% OR %'")
+            .query()
+            .singleRow();
+    String name = (String) check.get("conname");
+    jdbc.sql("ALTER TABLE securities_data.security_yields DROP CONSTRAINT " + name).update();
+    try {
+      jdbc.sql("UPDATE securities_data.security_yields SET xirr_reason = 'SECRET_REASON_TEXT'")
+          .update();
+
+      assertThatThrownBy(() -> source.load(AS_OF))
+          .isInstanceOf(DataRetrievalFailureException.class)
+          .hasMessage("Column xirr_reason has an unknown value");
+    } finally {
+      jdbc.sql("UPDATE securities_data.security_yields SET xirr_reason = 'NO_PRICE'").update();
+      jdbc.sql(
+              "ALTER TABLE securities_data.security_yields ADD CONSTRAINT "
+                  + name
+                  + " "
+                  + check.get("definition"))
+          .update();
+    }
+  }
+
+  private void yieldRecord(
+      String isin,
+      String tradeDate,
+      String exchange,
+      @Nullable String xirr,
+      @Nullable String reason) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_yields
+              (isin, trade_date, exchange_name, calculation_version, settlement_date, xirr,
+               xirr_reason, street_yield_reason, vwap_yield_reason, computed_at)
+            VALUES (:isin, CAST(:tradeDate AS DATE), :exchange, 1, DATE '2026-06-16',
+                    CAST(:xirr AS NUMERIC), :reason, 'NO_PRICE', 'NO_PRICE', now())
+            """)
+        .param("isin", isin)
+        .param("tradeDate", tradeDate)
+        .param("exchange", exchange)
+        .param("xirr", xirr)
+        .param("reason", reason)
+        .update();
   }
 
   @Test

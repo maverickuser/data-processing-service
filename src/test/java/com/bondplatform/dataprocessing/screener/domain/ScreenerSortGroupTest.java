@@ -73,7 +73,23 @@ class ScreenerSortGroupTest {
     IssuerGroup busy = group("A").volume(900).build();
     IssuerGroup busyUnnamed = group(null).volume(900).build();
 
+    // A group's yield is its highest shown yield; a group with none is unavailable
+    IssuerGroup highest = group("B").ytm("0.0950").build();
+    IssuerGroup highestToo = group(null).ytm("0.095").build();
+    IssuerGroup middle = group("C").ytm("0.081").build();
+    IssuerGroup lowest = group("A").ytm("-0.002").build();
+    IssuerGroup noYield = group("A2").build();
+    IssuerGroup noYieldUnnamed = group(null).build();
+
     return Stream.of(
+        Arguments.of(
+            ScreenerSort.YTM,
+            SortOrder.DESC,
+            List.of(highest, highestToo, middle, lowest, noYield, noYieldUnnamed)),
+        Arguments.of(
+            ScreenerSort.YTM,
+            SortOrder.ASC,
+            List.of(lowest, middle, highest, highestToo, noYield, noYieldUnnamed)),
         Arguments.of(
             ScreenerSort.RATING,
             SortOrder.ASC,
@@ -124,6 +140,28 @@ class ScreenerSortGroupTest {
     assertThat(groups).extracting(IssuerGroup::issuerName).containsExactly("ALPHA", "BETA", null);
   }
 
+  @Test
+  void groupsOfRowsTakeTheirHighestShownYieldAndIgnoreUnavailableOnes() {
+    List<ScreenerBond> rows =
+        List.of(
+            bond("INE000000001").issuer("ALPHA").ytm("0.07").build(),
+            bond("INE000000002").issuer("ALPHA").ytm("0.09").build(),
+            bond("INE000000003").issuer("ALPHA").outOfRangeYield("0.7").build(),
+            bond("INE000000004").issuer("BETA").ytm("0.08").build(),
+            bond("INE000000005").issuer("GAMMA").noYield(YieldReason.NO_PRICE).build(),
+            bond("INE000000006").issuer("DELTA").outOfRangeYield("0.7").build());
+    List<IssuerGroup> groups =
+        new ArrayList<>(IssuerGroup.groupByIssuer(rows, VolumePeriod.ONE_MONTH));
+
+    groups.sort(ScreenerSort.YTM.groupComparator(SortOrder.DESC));
+
+    assertThat(groups)
+        .extracting(IssuerGroup::issuerName)
+        .containsExactly("ALPHA", "BETA", "DELTA", "GAMMA");
+    assertThat(groups.getFirst().highestYield()).isEqualByComparingTo("0.09");
+    assertThat(groups.get(2).highestYield()).isNull();
+  }
+
   /** A total order over many groups: never equal and antisymmetric. */
   @ParameterizedTest
   @EnumSource(ScreenerSort.class)
@@ -138,6 +176,9 @@ class ScreenerSortGroupTest {
               .price(random.nextInt(4) == 0 ? null : Integer.toString(random.nextInt(50)))
               .redeems(random.nextInt(4) == 0 ? null : AS_OF.plusDays(random.nextInt(400)), AS_OF)
               .volume(VolumePeriod.ONE_MONTH, random.nextInt(3));
+      if (random.nextInt(3) == 0) {
+        row.ytm("0.0" + random.nextInt(10) + "0000000000");
+      }
       if (random.nextInt(3) != 0) {
         row.rated("CRISIL", random.nextBoolean() ? "CRISIL AAA" : "CARE D");
       }
@@ -168,6 +209,7 @@ class ScreenerSortGroupTest {
     private @Nullable LocalDate earliest;
     private @Nullable LocalDate latest;
     private @Nullable BigDecimal lowestPrice;
+    private @Nullable BigDecimal highestYield;
     private BigInteger volume = BigInteger.ZERO;
 
     GroupFixture(@Nullable String issuerName) {
@@ -196,6 +238,11 @@ class ScreenerSortGroupTest {
       return this;
     }
 
+    GroupFixture ytm(String value) {
+      highestYield = new BigDecimal(value);
+      return this;
+    }
+
     GroupFixture volume(long units) {
       volume = BigInteger.valueOf(units);
       return this;
@@ -212,6 +259,7 @@ class ScreenerSortGroupTest {
           earliest,
           latest,
           lowestPrice,
+          highestYield,
           volume,
           IssuerType.NOT_KNOWN,
           0,

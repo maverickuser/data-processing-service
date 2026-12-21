@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
  * @param defaultOnRecord whether any agency's current rating has notch {@code D}
  * @param creditEnhanced whether any agency's current rating is marked {@code (CE)} or {@code (SO)}
  *     ({@link CreditEnhancement})
+ * @param yieldToMaturity the stored XIRR of the latest summary or the reason it has none (decision
+ *     0020); never {@code null}
  */
 public record ScreenerBond(
     Isin isin,
@@ -56,7 +58,8 @@ public record ScreenerBond(
     RepaymentPriority repaymentPriority,
     IssuerType issuerType,
     boolean defaultOnRecord,
-    boolean creditEnhanced)
+    boolean creditEnhanced,
+    YieldFigure yieldToMaturity)
     implements BondSortKey {
 
   /**
@@ -83,6 +86,15 @@ public record ScreenerBond(
   @Override
   public @Nullable Notch leadNotch() {
     return rating == null ? null : rating.notch();
+  }
+
+  /**
+   * Returns the yield the yield sort reads: the stored XIRR when it is shown, and {@code null} for
+   * every reason, an out-of-range value included.
+   */
+  @Override
+  public @Nullable BigDecimal shownYield() {
+    return yieldToMaturity.reason() == null ? yieldToMaturity.value() : null;
   }
 
   /** Returns the latest summary's close price, or {@code null} when not stored. */
