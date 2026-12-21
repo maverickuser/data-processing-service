@@ -1,7 +1,7 @@
 # 0016 — The screener answers values derived from stored data, so the site calculates nothing
 
 Date: 2026-12-18 (revised 2026-12-19 at G2)
-Status: accepted (G2 approved 2026-12-19; [design](../specs/screener-derived-values-hld.md))
+Status: accepted (G2 approved 2026-12-19; [design](../specs/screener-derived-values-hld.md)); for yield only, the read-time-only rule and "yield to maturity stays out" are superseded by [0020](0020-store-bond-yields-at-publication.md)
 
 ## Context
 

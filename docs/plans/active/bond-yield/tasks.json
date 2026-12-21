@@ -1,0 +1,707 @@
+{
+  "feature": "bond-yield",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-20",
+    "G2": "2026-12-21",
+    "G3": "2026-12-21"
+  },
+  "stacks": [
+    {
+      "id": "S-DPS",
+      "repo": "data-processing-service",
+      "order": [
+        "D-0",
+        "D-1a",
+        "D-1b",
+        "D-1c",
+        "D-1d",
+        "D-2a",
+        "D-2b",
+        "D-2c",
+        "D-3a",
+        "D-3b"
+      ]
+    },
+    {
+      "id": "S-READ",
+      "repo": "data-processing-service",
+      "order": [
+        "D-4a",
+        "D-4b"
+      ]
+    },
+    {
+      "id": "S-WEB",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-0",
+        "W-1",
+        "W-2a",
+        "W-2b"
+      ]
+    },
+    {
+      "id": "S-RUN",
+      "repo": "data-processing-service",
+      "order": [
+        "R-RUN"
+      ]
+    },
+    {
+      "id": "S-ALERT",
+      "repo": "data-processing-service",
+      "order": [
+        "R-ALERT"
+      ]
+    },
+    {
+      "id": "S-GATE",
+      "repo": "data-processing-service",
+      "order": [
+        "R-GATE"
+      ]
+    },
+    {
+      "id": "S-CLOSE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-5"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "D-0",
+      "title": "Design documents: HLD, LLD section 24, decisions 0020 and 0021, test IDs, plans",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S-DPS",
+      "branch": "docs/bond-yield",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-yield-hld.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-1a",
+      "title": "bondyield numerics: YieldReason, DecimalMath, solver, XIRR present value, range rule, settlement date, golden-value generator; AGENTS.md map gains bondyield/",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-numerics",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 370,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.1, 24.2, 24.5, 24.6"
+      ],
+      "acceptance": [
+        "AC-4: XIRR solver numerics accurate (ln/exp, round trip 1e-10)",
+        "AC-6: OUT_OF_RANGE and NOT_CONVERGED never give 0",
+        "Settlement is the next weekday"
+      ],
+      "test_ids": [
+        "U-YLD-01",
+        "U-YLD-07",
+        "U-YLD-08",
+        "U-YLD-14",
+        "U-YLD-15"
+      ],
+      "nfr": [
+        "performance",
+        "config",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-1b",
+      "title": "Cash flows and accrual: StoredCashFlow record date, public latestPerEvent, InterestSchedule.of, YieldInputs/Prices, YieldCashFlows, AccruedInterest",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-cash-flows",
+      "depends_on": [
+        "D-1a"
+      ],
+      "estimated_prod_lines": 380,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.3, 24.4, 20.9, 20.12"
+      ],
+      "acceptance": [
+        "AC-6: reasons NO_PRICE, MATURED, NO_CASH_FLOWS, MISSING_FUTURE_AMOUNTS, INCONSISTENT_SCHEDULE in order",
+        "AC-7: ex-interest coupon left out, accrual restarts from it (negative accrued)",
+        "Moved payments resolved over all payments",
+        "JdbcBondDetailSource reads record_date for the details cash-flow list (I-SCR-16 record_date part); copy statement 3 is unchanged; the details route still does not send it"
+      ],
+      "test_ids": [
+        "U-YLD-02",
+        "U-YLD-03",
+        "U-SCR-14",
+        "U-SCR-18",
+        "I-SCR-16"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-1c",
+      "title": "Street yield: StreetPeriods (ISMA periods), StreetPresentValue; street-yield parts of the solver tests",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-street",
+      "depends_on": [
+        "D-1b"
+      ],
+      "estimated_prod_lines": 300,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.5, 24.6, 24.11"
+      ],
+      "acceptance": [
+        "AC-5: street yield through the present value and solver matches QuantLib ISMA and hand values; yearly for zero-coupon and paid-at-maturity; OTHER gives no compounding",
+        "Round trip of the street yield within 1e-10 and at most 8 evaluations per figure"
+      ],
+      "test_ids": [
+        "U-YLD-05",
+        "U-YLD-08",
+        "U-YLD-15"
+      ],
+      "nfr": [
+        "performance",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-1d",
+      "title": "YieldFigure, BondYieldRecord (constructor enforces the V15 invariants), BondYieldCalculator, real-bond and golden fixtures",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-calculator",
+      "depends_on": [
+        "D-1c"
+      ],
+      "estimated_prod_lines": 280,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a722.1, 24.1, 24.3, 24.11"
+      ],
+      "acceptance": [
+        "AC-4: XIRR matches QuantLib and pyxirr within 1e-6 on every fixture class and the real bonds",
+        "AC-6: every data condition is a reason, never 0; ArithmeticException in one figure gives that figure NOT_CONVERGED",
+        "BondYieldRecord rejects scale above 2, dirty price other than clean plus accrued, and value/reason disagreement (so a defect becomes CALCULATION_ERROR in ContainedCalculation, not a database error)"
+      ],
+      "test_ids": [
+        "U-YLD-04",
+        "U-YLD-06",
+        "U-YLD-02",
+        "U-YLD-07"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-2a",
+      "title": "V15 security_yields and role processing_yield_recompute, BondYieldInputs/BondYieldStore ports and JDBC adapters",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-storage",
+      "depends_on": [
+        "D-1d"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a722.1, 23.5, 24.1",
+        "docs/specs/bond-yield-hld.md \u00a74.4"
+      ],
+      "acceptance": [
+        "AC-1: one stored record per summary with every column, price used, accrued, dirty, VWAP, compounding, reasons, version, computed_at",
+        "Records whose value and reason disagree are refused by the database",
+        "JdbcBondYieldInputs also reads record_date",
+        "I-YLD-08 runs every adapter statement (lock, reads, upsert) as processing_yield_recompute",
+        "Merge held until D-2c's integration tests and D-3a's I-YLD-06 are green on their stacked branches (V15 is frozen once merged)"
+      ],
+      "test_ids": [
+        "I-YLD-08",
+        "I-DB-01"
+      ],
+      "nfr": [
+        "security",
+        "compatibility",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-2b",
+      "title": "Application layer, not yet called: publication ports, YieldCounts, ContainedCalculation, RecordBondYields, RecomputeBondYields.recomputeFor, BondYieldConfiguration",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-record",
+      "depends_on": [
+        "D-2a"
+      ],
+      "estimated_prod_lines": 320,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.1, 24.7, 24.9"
+      ],
+      "acceptance": [
+        "AC-1: RecordBondYields writes one record per BSE summary",
+        "AC-3: identical inputs give identical records",
+        "Failure isolation: a calculation defect, including a BondYieldRecord invariant violation, gives CALCULATION_ERROR for that bond, the rest computes, WARN names ISIN, count, class; a store failure propagates"
+      ],
+      "test_ids": [
+        "U-YLD-09",
+        "U-YLD-10",
+        "U-ARCH-02"
+      ],
+      "nfr": [
+        "reliability",
+        "logging"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-2c",
+      "title": "Activate the write path: call the ports inside both publication transactions, YieldComputation metrics, Yields recorded/recomputed logs, yield-calculation-errors alarm, load path filter, Makefile test-load report check, AGENTS.md text for I-YLD-07",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-write-path",
+      "depends_on": [
+        "D-2b"
+      ],
+      "estimated_prod_lines": 270,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a78.1, 13.7, 23.8, 24.7, 24.9",
+        "docs/specs/bond-yield-hld.md \u00a76.1"
+      ],
+      "acceptance": [
+        "AC-1: yield written in the bhavcopy transaction, rolled back with it",
+        "AC-2: an NSDL publish that changes a yield input recomputes the bond's window in its transaction",
+        "AC-3: reprocessing and late older files are idempotent",
+        "AC-10: metric by outcome after commit, logs with counts and no prices, alarm on any CALCULATION_ERROR",
+        "Concurrent bhavcopy and NSDL jobs for one ISIN serialise on the row lock",
+        "Load evidence (I-YLD-07, make test-load): 450 bonds x 120 cash flows and 250 summaries of one bond; the PR description prints wall time, thread CPU scaled to the worker's share and the runner size; fails above 2 s and 1 s",
+        "make test-load fails when no I-YLD-07 test ran"
+      ],
+      "test_ids": [
+        "U-YLD-10",
+        "U-YLD-13",
+        "I-YLD-01",
+        "I-YLD-02",
+        "I-YLD-03",
+        "I-YLD-04",
+        "I-YLD-05",
+        "I-YLD-07",
+        "I-ADM-07d",
+        "I-OPS-05"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "alarms",
+        "runbook",
+        "reliability",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-3a",
+      "title": "Recompute use case and entry point: RecomputeBondYields.recomputeAll, RecomputeStoredYields, YieldRecomputeHandler, batch logs and recompute metric, check_lambda_package.sh handler list, AGENTS.md lambda/ map line",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-recompute",
+      "depends_on": [
+        "D-2c"
+      ],
+      "estimated_prod_lines": 270,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.8, 24.9"
+      ],
+      "acceptance": [
+        "AC-9: one-off recompute fills every BSE summary, resumable by nextIsin, rerunnable, lock timeout ends batch cleanly, a failure on one ISIN keeps earlier ones",
+        "Invalid payload fails the invocation naming no value",
+        "The package check knows the new handler"
+      ],
+      "test_ids": [
+        "U-YLD-11",
+        "U-YLD-12",
+        "U-YLD-13",
+        "I-YLD-06",
+        "I-OPS-05"
+      ],
+      "nfr": [
+        "reliability",
+        "security",
+        "logging",
+        "metrics"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-3b",
+      "title": "yield-recompute function (no trigger), IAM as processing_yield_recompute, recompute-yields.yml, scripts/recompute_yields.sh, AGENTS.md workflow and script lists, runbook",
+      "repo": "data-processing-service",
+      "type": "infra",
+      "stack": "S-DPS",
+      "branch": "feat/bond-yield-recompute-function",
+      "depends_on": [
+        "D-3a"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a723.1, 23.5, 24.8",
+        "docs/specs/bond-yield-hld.md \u00a78"
+      ],
+      "acceptance": [
+        "AC-9: the owner can run and resume the recompute from GitHub Actions; agents never run it",
+        "Function has reserved concurrency 1, timeout 900, no event source, route or permission"
+      ],
+      "test_ids": [
+        "I-ADM-07d",
+        "U-YLD-12"
+      ],
+      "nfr": [
+        "security",
+        "config",
+        "runbook",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-4a",
+      "title": "Read plumbing, not exposed: copy statement 1 LEFT JOIN on security_yields, details fourth statement, row and BondYield records, comparator, page position and group sort value for ytm (parser still refuses sort=ytm; U-SCR-07 keeps yield banned)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-READ",
+      "branch": "feat/bond-yield-read-plumbing",
+      "depends_on": [
+        "D-0",
+        "D-1a",
+        "D-2a"
+      ],
+      "estimated_prod_lines": 250,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.6, 20.7, 20.9, 20.12"
+      ],
+      "acceptance": [
+        "Internal only: no response or OpenAPI change; sort=ytm still refused",
+        "Tests of the internal parts: U-SCR-29 ScreenerRowBuilder, U-SCR-31 GetScreenerBondDetail use case, U-SCR-30 comparator/page/position/group value, I-SCR-16 yield-row part (details fourth statement)",
+        "Comparator orders available yields by value, unavailable last in both orders, ISIN tie-break; positions round-trip over 120 rows",
+        "Read p95 300 ms and copy load within 10 s with a yield row per summary (I-SCR-15a seed and plan check: no Seq Scan on security_yields; printed numbers in the PR)"
+      ],
+      "test_ids": [
+        "U-SCR-29",
+        "U-SCR-30",
+        "U-SCR-31",
+        "U-SCR-07",
+        "I-SCR-15a",
+        "I-SCR-16"
+      ],
+      "nfr": [
+        "performance",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-4b",
+      "title": "Expose: parser accepts sort=ytm, ytm on rows and yieldToMaturity on details, the whole read OpenAPI 1.8.0 (YAML and JSON twin), U-SCR-07 details check exempts only yieldtomaturity",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-READ",
+      "branch": "feat/bond-yield-read-api",
+      "depends_on": [
+        "D-4a"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.7, 20.12",
+        "docs/specs/data-processing-service-read-openapi.yaml and .json"
+      ],
+      "acceptance": [
+        "Response-mapping parts of U-SCR-29 and U-SCR-31 and the parser part of U-SCR-30",
+        "AC-8: list rows carry ytm with value, percent and reason, never 0; sort=ytm orders available yields, unavailable last",
+        "AC-8: details carry yieldToMaturity with XIRR, street yield, VWAP yield, accrued interest, dirty price, settlement date and compounding, or the reason",
+        "AC-6: NOT_YET_COMPUTED without a record; never null as a whole",
+        "1.8.0 is written whole by this one PR",
+        "U-SCR-07: only the property name yieldToMaturity is exempt in the details text check, yield values asserted by path"
+      ],
+      "test_ids": [
+        "U-SCR-29",
+        "U-SCR-30",
+        "U-SCR-31",
+        "U-SCR-07",
+        "I-SCR-19",
+        "I-READ-06"
+      ],
+      "nfr": [
+        "compatibility",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "R-RUN",
+      "title": "OWNER: run Actions, Recompute yields, on main until done (agents never run it)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-RUN",
+      "branch": "owner-only/R-RUN-no-branch",
+      "depends_on": [
+        "D-3b"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-yield-hld.md \u00a78"
+      ],
+      "acceptance": [
+        "AC-9: every stored summary has a record"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "R-ALERT",
+      "title": "OWNER REMINDER (non-blocking): set production alert_email (takes effect at the next deploy) and confirm the SNS subscription so yield-calculation-errors reaches someone",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-ALERT",
+      "branch": "owner-only/R-ALERT-no-branch",
+      "depends_on": [
+        "D-2c"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-yield-hld.md \u00a76.1"
+      ],
+      "acceptance": [
+        "AC-10: alarm notifies"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "R-GATE",
+      "title": "OWNER GATE: D-4b deployed and smoke green, R-RUN done (done:true), live details shows yieldToMaturity, YieldComputationDuration from any real run (recompute, NSDL trigger, or bhavcopy if one arrives) within budget, no yield-calculation-errors alarm",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-GATE",
+      "branch": "owner-only/R-GATE-no-branch",
+      "depends_on": [
+        "D-4b",
+        "R-RUN"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-yield-hld.md \u00a78"
+      ],
+      "acceptance": [
+        "Gate before the web resync"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-0",
+      "title": "Design documents: LLD edits, decision 0017, test IDs, plan",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "S-WEB",
+      "branch": "docs/bond-yield-web",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-1",
+      "title": "Resync to read OpenAPI 1.8.0: sync script, regenerated types, fixtures with ytm and yieldToMaturity, view types; delete the no-yield-labels guard and its AGENTS.md map line (the generated types now contain the word)",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "S-WEB",
+      "branch": "feat/bond-yield-resync",
+      "depends_on": [
+        "W-0",
+        "R-GATE"
+      ],
+      "estimated_prod_lines": 120,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a71, 3.1",
+        "decision 0017"
+      ],
+      "acceptance": [
+        "AC-8: web types and fixtures match the 1.8.0 API",
+        "AC-8: the ban on yield/XIRR is removed, replaced by tests of the new fields",
+        "scripts/no_yield_labels.test.mjs and its AGENTS.md repository-map line are removed together"
+      ],
+      "test_ids": [
+        "C-WEB-01",
+        "C-WEB-02",
+        "U-WEB-12"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-2a",
+      "title": "Render yield: domain/yield.ts (texts, compounding labels), YTM key figure with price date, details rows, ytm info topic and glossary term",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB",
+      "branch": "feat/bond-yield-render",
+      "depends_on": [
+        "W-1"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1, 4.2"
+      ],
+      "acceptance": [
+        "AC-8: bond page shows YTM key figure with its price date, street and VWAP yield in the details, or the reason text",
+        "AC-8: web does no arithmetic, shows values as sent",
+        "AC-6: every reason has a short and a long text"
+      ],
+      "test_ids": [
+        "U-WEB-36",
+        "U-WEB-37",
+        "U-WEB-38",
+        "U-WEB-15",
+        "U-WEB-16",
+        "I-WEB-22"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-2b",
+      "title": "YTM list column, sort=ytm header and URL codec, card label; closes the web plan (move to completed, status file)",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB",
+      "branch": "feat/bond-yield-web-list",
+      "depends_on": [
+        "W-2a"
+      ],
+      "estimated_prod_lines": 150,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md \u00a73.1, 3.3, 5"
+      ],
+      "acceptance": [
+        "AC-8: list has a sortable YTM column; bonds without a yield sort last (as sent)"
+      ],
+      "test_ids": [
+        "U-WEB-13",
+        "U-WEB-39",
+        "U-WEB-09",
+        "I-WEB-23"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-5",
+      "title": "Close the plan: move docs/plans/active/bond-yield to completed, update the status file and tech debt",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S-CLOSE",
+      "branch": "docs/bond-yield-close",
+      "depends_on": [
+        "W-2b",
+        "D-4b",
+        "R-GATE"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/bond-yield.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    }
+  ]
+}

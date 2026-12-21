@@ -25,6 +25,8 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0017 — Send each screener bond's time to maturity](0017-screener-time-to-maturity.md)
 - [0018 — Chosen days and a volume range on the screener's volume series](0018-screener-volume-window-and-range.md)
 - [0019 — NSDL's spelling of a public sector issuer](0019-psu-issuer-type-spelling.md)
+- [0020 — Store a yield for every BSE summary when it is published](0020-store-bond-yields-at-publication.md)
+- [0021 — How a bond's yield is computed](0021-bond-yield-method.md)
 
 ## Template
 
