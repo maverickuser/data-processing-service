@@ -59,7 +59,8 @@ public final class YieldSolver {
     for (int i = 0; i < MAX_ITERATIONS; i++) {
       Evaluation at = f.evaluate(rate);
       BigDecimal error = at.value().subtract(dirtyPrice);
-      if (error.abs().compareTo(tolerance) <= 0) {
+      if (error.abs().compareTo(tolerance) <= 0
+          && error.abs().compareTo(at.slope().abs().multiply(RELATIVE_TOLERANCE)) <= 0) {
         return converged(rate);
       }
       if (error.signum() > 0) {

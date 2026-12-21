@@ -57,4 +57,44 @@ class YieldRoundTripTest {
     }
     assertThat(mostEvaluations).isLessThanOrEqualTo(MAX_ITERATIONS + BOUND_EVALUATIONS);
   }
+
+  @Test
+  void paymentOneDayAwayRoundTripsAtThirteenPercent() {
+    DecimalMath math = new DecimalMath();
+    XirrPresentValue pv = new XirrPresentValue(math, List.of(new BigDecimal("259.31")), List.of(1));
+    BigDecimal rate = new BigDecimal("0.1345");
+    BigDecimal price = pv.evaluate(rate).value();
+
+    SolveOutcome outcome = new YieldSolver().solve(pv, price, pv.guess(price));
+
+    assertThat(((Converged) outcome).rate().subtract(rate).abs()).isLessThan(TOLERANCE);
+  }
+
+  @Test
+  void shortSchedulesRoundTripToo() {
+    Random random = new Random(20261222L);
+    DecimalMath math = new DecimalMath();
+    YieldSolver solver = new YieldSolver();
+    for (int i = 0; i < SCHEDULES; i++) {
+      int count = 1 + random.nextInt(3);
+      List<BigDecimal> amounts = new ArrayList<>();
+      List<Integer> days = new ArrayList<>();
+      int day = 0;
+      for (int k = 0; k < count; k++) {
+        day += 1 + random.nextInt(20);
+        days.add(day);
+        amounts.add(BigDecimal.valueOf(1 + random.nextInt(100_000), 2));
+      }
+      BigDecimal rate = BigDecimal.valueOf(random.nextInt(5301) - 400, 4);
+      XirrPresentValue pv = new XirrPresentValue(math, amounts, days);
+      BigDecimal price = pv.evaluate(rate).value();
+
+      SolveOutcome outcome = solver.solve(pv, price, pv.guess(price));
+
+      assertThat(outcome).as("schedule %d at %s", i, rate).isInstanceOf(Converged.class);
+      assertThat(((Converged) outcome).rate().subtract(rate).abs())
+          .as("schedule %d at %s over %s days", i, rate, days)
+          .isLessThan(TOLERANCE);
+    }
+  }
 }

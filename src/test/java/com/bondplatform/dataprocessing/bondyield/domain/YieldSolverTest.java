@@ -140,4 +140,26 @@ class YieldSolverTest {
   void cashFlowsOfZeroGiveTheDefaultGuess() {
     assertThat(single("0", 365).guess(BigDecimal.valueOf(100))).isEqualByComparingTo("0.05");
   }
+
+  @Test
+  void bisectionTakesOverWhenNewtonStepsCreep() {
+    // A function whose reported slope is 1000 times too steep: every Newton step is a thousandth
+    // of the distance, so Newton alone would not arrive within the iteration cap.
+    BigDecimal root = new BigDecimal("0.3");
+    int[] calls = {0};
+    PresentValue steep =
+        rate -> {
+          calls[0]++;
+          BigDecimal value =
+              BigDecimal.valueOf(100).add(BigDecimal.valueOf(100).multiply(root.subtract(rate)));
+          return new Evaluation(value, BigDecimal.valueOf(-100_000));
+        };
+
+    SolveOutcome outcome = solver.solve(steep, BigDecimal.valueOf(100), BigDecimal.ZERO);
+
+    assertThat(outcome).isInstanceOf(Converged.class);
+    assertThat(((Converged) outcome).rate().subtract(root).abs())
+        .isLessThan(new BigDecimal("1E-10"));
+    assertThat(calls[0]).isLessThan(YieldSolver.MAX_ITERATIONS);
+  }
 }

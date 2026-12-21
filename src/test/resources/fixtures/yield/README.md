@@ -12,6 +12,6 @@ python3 -I generate_golden.py golden.json
 
 | Section | Content | Read by |
 |---|---|---|
-| `ln`, `exp` | 218 and 225 input and reference-result pairs as decimal strings; `Decimal.ln()` and `Decimal.exp()` are correctly rounded | U-YLD-01 (`DecimalMathTest`) |
+| `ln`, `exp` | 220 and 231 input and reference-result pairs as decimal strings; `Decimal.ln()` and `Decimal.exp()` are correctly rounded | U-YLD-01 (`DecimalMathTest`) |
 
 The XIRR and street-yield fixtures (QuantLib and `pyxirr` oracles, hand values) are added by the tasks that deliver those figures, with a pinned `requirements.txt`, and this README then records the tool versions.

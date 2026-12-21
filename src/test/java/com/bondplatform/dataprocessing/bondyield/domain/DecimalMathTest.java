@@ -112,4 +112,13 @@ class DecimalMathTest {
     assertThat(math.pow(new BigDecimal("1.1"), 0)).isEqualByComparingTo(BigDecimal.ONE);
     assertThat(math.pow(ONE_HUNDRED, 3)).isEqualByComparingTo("1000000");
   }
+
+  @Test
+  void goldenCoversTheExponentBoundsAndTheSolversLargestArguments() throws IOException {
+    List<BigDecimal> xs = golden("exp").stream().map(Pair::x).toList();
+    assertThat(xs)
+        .anyMatch(x -> x.compareTo(BigDecimal.valueOf(1000)) == 0)
+        .anyMatch(x -> x.compareTo(BigDecimal.valueOf(-1000)) == 0)
+        .anyMatch(x -> x.compareTo(new BigDecimal("0.012617")) == 0);
+  }
 }
