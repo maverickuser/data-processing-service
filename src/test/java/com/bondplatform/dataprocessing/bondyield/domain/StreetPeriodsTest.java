@@ -245,6 +245,31 @@ class StreetPeriodsTest {
   }
 
   @Test
+  void atMaturityFrequencyCountsTwelveMonthPeriodsFromSettlementIgnoringTheAllotmentDate() {
+    // Allotted about a year before maturity, one interest date on the redemption date, and a final
+    // payment a few days after it: not cumulative, so the AT_MATURITY frequency applies
+    YieldCashFlows atMaturity = flows(false, List.of("2026-10-15"), "2026-10-20");
+
+    StreetPeriods periods = of(atMaturity, "2025-12-01", "2026-10-15").orElseThrow();
+
+    assertThat(periods.compounding()).isEqualTo(StreetCompounding.YEARLY);
+    // B(2 Oct 2026, 20 Oct 2026) with 12-month periods: 18 of the 365 days from 20 Oct 2025
+    assertThat(periods.periods().get(0)).isEqualByComparingTo(ratio(18, 365));
+  }
+
+  @Test
+  void atMaturityFrequencyCountsPaymentBeforeTheSingleInterestDateFromSettlement() {
+    // The coupon path would place 10 Oct from the allotment date; AT_MATURITY counts B(S, d)
+    YieldCashFlows atMaturity = flows(false, List.of("2026-10-15"), "2026-10-10", "2026-10-20");
+
+    StreetPeriods periods = of(atMaturity, "2025-12-01", "2026-10-15").orElseThrow();
+
+    assertThat(periods.compounding()).isEqualTo(StreetCompounding.YEARLY);
+    assertThat(periods.periods().get(0)).isEqualByComparingTo(ratio(8, 365));
+    assertThat(periods.periods().get(1)).isEqualByComparingTo(ratio(18, 365));
+  }
+
+  @Test
   void interestDatesThatFitNoFrequencyGiveNoStreetYield() {
     YieldCashFlows irregular =
         flows(false, List.of("2026-12-01", "2027-01-20", "2027-09-05"), "2027-09-05");

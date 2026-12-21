@@ -102,4 +102,17 @@ class StreetPresentValueTest {
     // (1 - 1000)/1000 / 0.1 = -9.99 clamps to -0.5, so the yield is -50%
     assertThat(cheap.guess(BigDecimal.valueOf(1000))).isEqualByComparingTo("-0.5");
   }
+
+  @Test
+  void guessIsClampedAtOneAboveAndBecomesTheCompoundingOfOne() {
+    StreetPresentValue steep =
+        new StreetPresentValue(math, StreetCompounding.HALF_YEARLY, list("1000"), list("0.1"));
+
+    // (1000 - 1)/1/0.05 years = 19,980 clamps to 1, so the guess is m * (2^(1/m) - 1) for m = 2
+    BigDecimal expected =
+        BigDecimal.valueOf(2)
+            .multiply(BigDecimal.TWO.sqrt(new java.math.MathContext(30)).subtract(BigDecimal.ONE));
+    assertThat(steep.guess(BigDecimal.ONE).subtract(expected).abs())
+        .isLessThan(new BigDecimal("1E-20"));
+  }
 }

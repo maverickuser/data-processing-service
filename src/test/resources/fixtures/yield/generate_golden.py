@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates golden.json for the bond-yield tests (LLD section 24.11).
+"""Generates golden.json and real-bonds.json for the bond-yield tests (LLD section 24.11).
 
 Run by hand, offline, from this directory:
 
@@ -7,17 +7,22 @@ Run by hand, offline, from this directory:
 
 It writes the `ln` and `exp` references of U-YLD-01 (Python's `decimal` at 40
 significant digits, correctly rounded, which is more than the 25 digits `DecimalMath`
-returns) and the street-yield fixtures of U-YLD-05 (D-1c; the cases are in this file). Inputs are exact decimal strings, results are decimal strings. The street
-fixtures need QuantLib-Python (`pip install -r requirements.txt`, versions pinned); the
-`ln`/`exp` part needs the standard library only. Later bond-yield tasks add the XIRR
-fixtures (QuantLib and pyxirr) to the same file. The input lists are fixed and the one
-random list uses a fixed seed, so a rerun gives the same file.
+returns), the street-yield fixtures of U-YLD-05 (D-1c) and the XIRR fixtures of U-YLD-04
+(D-1d: QuantLib `CashFlows.yieldRate` and `pyxirr.xirr`), all to golden.json. Beside it
+it writes real-bonds.json (U-YLD-06): the NSDL schedules and prices of the bonds in
+calibration/icdm-01102026-inputs.csv, each with the reason or the XIRR and street-yield
+oracles. Inputs are exact decimal strings, results are decimal strings. The street and
+XIRR fixtures need QuantLib-Python and pyxirr (`pip install -r requirements.txt`, versions
+pinned); the `ln`/`exp` part needs the standard library only. The input lists are fixed
+and the one random list uses a fixed seed, so a rerun gives the same files.
 """
+import csv
 import json
+import os
 import random
 import sys
 from datetime import date, timedelta
-from decimal import Decimal, getcontext
+from decimal import ROUND_HALF_EVEN, Decimal, getcontext
 
 getcontext().prec = 40
 SEED = 20261221
@@ -287,15 +292,187 @@ def street_fixtures():
     return out
 
 
+# ---------------------------------------------------------------------------------------
+# XIRR (LLD sections 24.5 and 24.11), oracles QuantLib and pyxirr
+# ---------------------------------------------------------------------------------------
+
+def xirr_oracles(settlement, cash_flows, dirty):
+    """XIRR by QuantLib CashFlows.yieldRate (Actual365Fixed, Compounded, Annual, npv date S) and
+    by pyxirr.xirr (-D on S first); each is the repr of a float, or None when it finds no root."""
+    import QuantLib as ql
+    import pyxirr
+
+    def qd(x):
+        return ql.Date(x.day, x.month, x.year)
+
+    s = d(settlement)
+    ql.Settings.instance().evaluationDate = qd(s)
+    leg = [ql.SimpleCashFlow(float(c[1]), qd(d(c[0]))) for c in cash_flows]
+    try:
+        quantlib = repr(ql.CashFlows.yieldRate(leg, float(dirty), ql.Actual365Fixed(),
+                                               ql.Compounded, ql.Annual, False, qd(s), qd(s),
+                                               1e-12, 10000, 0.05))
+    except RuntimeError:
+        quantlib = None
+    found = pyxirr.xirr([s] + [d(c[0]) for c in cash_flows],
+                        [-float(dirty)] + [float(c[1]) for c in cash_flows])
+    return quantlib, None if found is None else repr(found)
+
+
+def xirr_case(name, kind, settlement, cash_flows, dirty):
+    quantlib, pyxirr_rate = xirr_oracles(settlement, cash_flows, dirty)
+    return {"name": name, "kind": kind, "settlement": settlement, "dirty": dirty,
+            "cashFlows": [[c[0], c[1]] for c in cash_flows], "quantlib": quantlib,
+            "pyxirr": pyxirr_rate}
+
+
+def xirr_fixtures(street):
+    """Every street case's cash flows and dirty price, and the cases only the XIRR class adds."""
+    out = [xirr_case(fx["name"], fx["kind"], fx["settlement"], fx["cashFlows"], fx["dirty"])
+           for fx in street]
+    dates, flows = coupon_bond(d("2027-02-15"), 6, 6, "5.00")
+    flows[1][1] = "30.00"
+    flows[3][1] = "35.00"
+    flows[5][1] = "60.00"
+    out.append(xirr_case("partial redemptions on the coupon dates", "partial-on-cycle",
+                         "2026-10-02", flows, "99.50"))
+    out.append(xirr_case("zero-coupon at a premium", "zero-coupon", "2026-10-02",
+                         [["2028-03-15", "100.00"]], "104.00"))
+    out.append(xirr_case("zero-coupon at a discount", "zero-coupon", "2026-10-02",
+                         [["2031-10-02", "100.00"]], "68.00"))
+    out.append(xirr_case("deep discount at 0.59 times face", "deep-discount", "2026-10-02",
+                         [["2029-09-30", "100.00"]], "59.00"))
+    out.append(xirr_case("premium at 3.5 times face", "premium", "2026-10-02",
+                         [["2028-09-30", "400.00"]], "350.00"))
+    out.append(xirr_case("short first period", "short-first", "2026-10-02",
+                         [["2026-11-15", "2.50"], ["2027-05-15", "5.00"], ["2027-11-15", "105.00"]],
+                         "100.20"))
+    out.append(xirr_case("a payment the day after settlement", "next-day", "2026-10-02",
+                         [["2026-10-03", "100.01"]], "100.00"))
+    return out
+
+
+# ---------------------------------------------------------------------------------------
+# Real bonds (U-YLD-06): the NSDL schedules of calibration/icdm-01102026-inputs.csv
+# ---------------------------------------------------------------------------------------
+
+REAL_TRADE_DATE = date(2026, 10, 1)
+REAL_SETTLEMENT = date(2026, 10, 2)
+FREQUENCY_NAMES = {12: "MONTHLY", 4: "QUARTERLY", 2: "HALF_YEARLY", 1: "YEARLY"}
+PAISE = Decimal("0.01")
+
+
+def iso(x):
+    return None if x is None else x.isoformat()
+
+
+def real_bonds(here):
+    """Reads the calibration inputs: one dict per bond, flows as (event, record, due, amount)."""
+    sys.path.insert(0, os.path.join(here, "calibration"))
+    import calibrate_icdm as cal
+    cal.RULES = {"S": REAL_SETTLEMENT}
+    bonds = {}
+    with open(os.path.join(here, "calibration", "icdm-01102026-inputs.csv"), encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            b = bonds.setdefault(r["isin"], {"isin": r["isin"], "face": Decimal(r["face_value"]),
+                                             "wap": Decimal(r["wap"]),
+                                             "allotment": cal.ddmmyyyy(r["allotment_date"]),
+                                             "redemption": cal.ddmmyyyy(r["redemption_date"]),
+                                             "flows": []})
+            if r["due_date"] and r["event"]:
+                b["flows"].append((r["event"], cal.ddmmyyyy(r["record_date"]),
+                                   cal.ddmmyyyy(r["due_date"]),
+                                   Decimal(r["amount"]) if r["amount"] else None))
+    return cal, [bonds[k] for k in sorted(bonds)]
+
+
+def street_compounding(coupons, cumulative):
+    """The frequency by the median gap of the coupon dates (the calibration's rule)."""
+    if cumulative:
+        return 1
+    gaps = sorted((y - x).days for x, y in zip(coupons, coupons[1:]))
+    if not gaps:
+        return None
+    g = gaps[len(gaps) // 2]
+    return 12 if 25 <= g <= 35 else 4 if 85 <= g <= 97 else 2 if 175 <= g <= 190 \
+        else 1 if 355 <= g <= 375 else None
+
+
+def real_fixture(cal, b):
+    """One real bond: the inputs as stored, and the reason or the oracles of every figure."""
+    s = REAL_SETTLEMENT
+    clean = (b["wap"] / 100 * b["face"]).quantize(PAISE, ROUND_HALF_EVEN)
+    out = {"isin": b["isin"], "tradeDate": iso(REAL_TRADE_DATE), "closePrice": str(clean),
+           "faceValue": str(b["face"]), "allotment": iso(b["allotment"]),
+           "redemption": iso(b["redemption"]),
+           "cashFlows": [[e, iso(r), iso(due), None if a is None else str(a)]
+                         for e, r, due, a in b["flows"]]}
+    floats = [(e, r, due, None if a is None else float(a)) for e, r, due, a in b["flows"]]
+    _, _, reason = cal.bond_yields(floats, b["allotment"], float(b["face"]), float(b["wap"]),
+                                   b["redemption"])
+    if reason:
+        out["reason"] = reason.split(" (")[0]
+        return out
+    out["reason"] = None
+    latest = {}
+    for e, rec, due, amt in b["flows"]:
+        latest[(e, due)] = (e, rec, due, amt)
+    resolved, _ = cal.resolve(list(latest.values()))
+    coupons = sorted({x[2] for x in resolved if x[0] == "Interest" and (x[3] is None or x[3] > 0)})
+    kept = [x for x in resolved if x[2] > s and not (x[1] and x[1] <= s)]
+    last_full = max(x[2] for x in resolved if x[0] in cal.FULL)
+    cumulative = not coupons or coupons == [last_full]
+    accrued = Decimal(0)
+    nexts = [c for c in coupons if any(x[2] == c for x in kept)]
+    if nexts and not cumulative:
+        earlier = [c for c in coupons if c < nexts[0]]
+        start = earlier[-1] if earlier else b["allotment"]
+        coupon = sum(x[3] for x in kept if x[2] == nexts[0] and x[0] == "Interest")
+        accrued = (coupon * (s - start).days / Decimal((nexts[0] - start).days)).quantize(
+            PAISE, ROUND_HALF_EVEN)
+    flows = {}
+    for _, _, due, amt in kept:
+        flows[due] = flows.get(due, Decimal(0)) + amt
+    cash_flows = [[iso(due), str(amt)] for due, amt in sorted(flows.items())]
+    dirty = clean + accrued
+    quantlib, pyxirr_rate = xirr_oracles(iso(s), cash_flows, str(dirty))
+    out.update({"accrued": str(accrued), "dirty": str(dirty), "xirrQuantlib": quantlib,
+                "xirrPyxirr": pyxirr_rate})
+    m = street_compounding(coupons, cumulative)
+    out["street"] = None
+    if m:
+        args = (b["isin"], "real", iso(s), cash_flows, str(dirty), [iso(c) for c in coupons],
+                iso(b["allotment"]), iso(b["redemption"]), cumulative, FREQUENCY_NAMES[m])
+        try:
+            fx = fixture(*args)
+        except RuntimeError:  # a payment after the last coupon date is outside QuantLib's schedule
+            fx = fixture(*args, quantlib=False)
+        gap = None if fx["quantlib"] is None else abs(Decimal(fx["quantlib"]) - Decimal(fx["hand"]))
+        out["street"] = {"compounding": fx["compounding"], "hand": fx["hand"],
+                         "quantlib": fx["quantlib"], "differs": gap is not None and gap > Decimal("1E-6")}
+    return out
+
+
+def real_fixtures(here):
+    cal, bonds = real_bonds(here)
+    return [real_fixture(cal, b) for b in bonds]
+
+
 def main(path):
+    street = street_fixtures()
     golden = {
         "precision": 40,
         "ln": [{"x": x, "y": str(Decimal(x).ln())} for x in ln_inputs()],
         "exp": [{"x": x, "y": str(Decimal(x).exp())} for x in exp_inputs()],
-        "street": street_fixtures(),
+        "street": street,
+        "xirr": xirr_fixtures(street),
     }
     with open(path, "w") as out:
         json.dump(golden, out, indent=1)
+        out.write("\n")
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(os.path.dirname(os.path.abspath(path)), "real-bonds.json"), "w") as out:
+        json.dump(real_fixtures(here), out, indent=1)
         out.write("\n")
 
 
