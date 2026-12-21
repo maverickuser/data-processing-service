@@ -339,5 +339,151 @@ class DeployTriggerProbeTest(unittest.TestCase):
         self.assertIn("          TF_VAR_enable_screener_triggers: 'true'", step)
 
 
+FAKE_RECOMPUTE_AWS = """#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["AWS_CALLS"], "a", encoding="utf-8") as calls:
+    calls.write(" ".join(args) + " AWS_MAX_ATTEMPTS=" + os.environ.get("AWS_MAX_ATTEMPTS", "unset") + "\\n")
+if args[:2] != ["lambda", "invoke"]:
+    raise SystemExit("Unexpected AWS call: " + " ".join(args))
+if os.environ.get("INVOKE_EXIT"):
+    raise SystemExit(255)
+answers = Path(os.environ["ANSWERS"])
+queue = json.loads(answers.read_text(encoding="utf-8"))
+answer = queue.pop(0)
+answers.write_text(json.dumps(queue), encoding="utf-8")
+Path(args[-1]).write_text(json.dumps(answer), encoding="utf-8")
+if os.environ.get("FUNCTION_ERROR_AT") == str(int(os.environ.get("BATCH_BASE", "0")) + 1 + len(json.loads(os.environ["ANSWERS_ALL"])) - len(queue) - 1):
+    print('{"StatusCode":200,"FunctionError":"Unhandled"}')
+else:
+    print('{"StatusCode":200}')
+"""
+
+
+def batch(done, next_isin, isins, summaries=10):
+    return {"done": done, "nextIsin": next_isin, "isins": isins, "summaries": summaries, "outcomes": {"AVAILABLE": summaries}}
+
+
+class RecomputeYieldsScriptTest(unittest.TestCase):
+    """The owner's recompute loop (LLD section 24.8) against a scripted fake of the AWS CLI."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = Path(self.directory.name)
+        fake = root / "aws"
+        fake.write_text(FAKE_RECOMPUTE_AWS, encoding="utf-8")
+        fake.chmod(0o755)
+        self.calls = root / "calls"
+        self.answers = root / "answers.json"
+        self.environment = os.environ.copy()
+        self.environment.update(
+            PATH=f"{root}:{os.environ['PATH']}",
+            AWS_CALLS=str(self.calls),
+            ANSWERS=str(self.answers),
+        )
+
+    def run_script(self, answers, *args):
+        self.answers.write_text(json.dumps(answers), encoding="utf-8")
+        self.environment["ANSWERS_ALL"] = json.dumps(answers)
+        return subprocess.run(
+            ["bash", str(ROOT / "recompute_yields.sh"), "processor-yield-recompute", *args],
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def invocations(self):
+        return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
+
+    def test_loops_with_next_isin_until_done_and_never_retries(self):
+        result = self.run_script(
+            [batch(False, "INE000000011", 500), batch(False, "INE000000029", 500), batch(True, "INE000000037", 40)]
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.invocations()
+        self.assertEqual(len(calls), 3)
+        self.assertIn('"afterIsin":null', calls[0])
+        self.assertIn('"afterIsin":"INE000000011"', calls[1])
+        self.assertIn('"afterIsin":"INE000000029"', calls[2])
+        for call in calls:
+            self.assertIn("--function-name processor-yield-recompute", call)
+            self.assertIn("--qualifier live", call)
+            self.assertIn("--invocation-type RequestResponse", call)
+            self.assertIn("--cli-read-timeout 960", call)
+            self.assertIn("AWS_MAX_ATTEMPTS=1", call)
+        self.assertIn("Batch 1: done=false isins=500", result.stdout)
+        self.assertIn("Recompute finished.", result.stdout)
+
+    def test_resumes_from_the_given_isin(self):
+        result = self.run_script([batch(True, "INE000000037", 3)], "INE000000011")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('"afterIsin":"INE000000011"', self.invocations()[0])
+
+    def test_refuses_a_malformed_start_before_any_call(self):
+        result = self.run_script([batch(True, None, 0)], "not-an-isin")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("after_isin must be 12 letters and digits", result.stdout)
+        self.assertEqual(self.invocations(), [])
+
+    def test_a_blocked_batch_stops_the_script_and_points_at_the_log(self):
+        result = self.run_script([batch(False, "INE000000011", 500), batch(False, "INE000000011", 0, 0), batch(True, None, 1)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 2)
+        self.assertIn("Yield recompute lock timeout", result.stdout)
+        self.assertIn("after_isin='INE000000011'", result.stdout)
+
+    def test_a_blocked_first_batch_names_the_start_from_the_beginning(self):
+        result = self.run_script([batch(False, None, 0, 0)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 1)
+        self.assertIn("after_isin=''", result.stdout)
+
+    def test_a_failed_invocation_stops_with_the_last_next_isin(self):
+        result = self.run_script([batch(False, "INE000000011", 500), batch(True, None, 1)])
+        self.assertEqual(result.returncode, 0)
+        self.calls.write_text("", encoding="utf-8")
+        self.environment["INVOKE_EXIT"] = "1"
+        result = self.run_script([batch(False, "INE000000011", 500)], "INE000000011")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 1)
+        self.assertIn("after_isin='INE000000011'", result.stdout)
+
+    def test_a_function_error_stops_the_script(self):
+        self.environment["FUNCTION_ERROR_AT"] = "2"
+        result = self.run_script([batch(False, "INE000000011", 500), batch(False, "INE000000029", 500), batch(True, None, 1)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 2)
+        self.assertIn("Yield recompute failed", result.stdout)
+        self.assertIn("after_isin='INE000000011'", result.stdout)
+
+    def test_an_answer_of_the_wrong_shape_stops_the_script(self):
+        for answer in ({"done": "yes"}, {"done": False, "nextIsin": "short", "isins": 1, "summaries": 1, "outcomes": {}}):
+            with self.subTest(answer=answer):
+                self.calls.write_text("", encoding="utf-8")
+                result = self.run_script([answer, batch(True, None, 1)])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(self.invocations()), 1)
+                self.assertIn("unexpected shape", result.stdout)
+
+    def test_not_done_without_a_next_isin_stops_the_script(self):
+        result = self.run_script([batch(False, None, 5), batch(True, None, 1)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 1)
+        self.assertIn("names no nextIsin", result.stdout)
+
+    def test_the_loop_is_bounded(self):
+        self.environment["MAX_BATCHES"] = "2"
+        result = self.run_script([batch(False, "INE000000011", 5), batch(False, "INE000000029", 5), batch(True, None, 1)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 2)
+        self.assertIn("without finishing", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

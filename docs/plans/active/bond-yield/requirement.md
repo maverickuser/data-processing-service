@@ -71,7 +71,7 @@ Defaults taken without a question (each can be changed at G1):
 
 ## Non-functional targets
 
-- **Processing:** about 450 bonds a day, so the yield adds under 2 seconds to a bhavcopy job. The recompute for one NSDL publish takes under 1 second.
+- **Processing:** about 450 bonds a day, so the yield adds under 2 seconds to a bhavcopy job. The recompute for one NSDL publish takes under 1 second. (Amended 2026-12-21 by the owner: the gated budgets are 3 seconds and 1.5 seconds, after GitHub runners measured 1,966 to 2,005 ms and 1,041 to 1,044 ms; the LLD 24.6 records it.)
 - **Read:** the screener's existing targets hold (p95 ≤ 300 ms, p99 ≤ 800 ms), and the copy load stays within its 10-second statement timeout.
 - **Correctness:** golden-value tests as in AC-4 and AC-5. Unit line coverage stays above 95%.
 - **Failure isolation** (owner, 2026-12-20): an unexpected error computing one bond's yield never fails the bhavcopy or NSDL publication; it is stored as "calculation error", counted, logged with the job ID and ISIN, and alarmed. Database failures fail the job as before.

@@ -1,0 +1,79 @@
+name: Recompute yields
+# The owner's one-off (and repeat) recompute of every stored bond yield (LLD section 24.8). Run it
+# by hand after the release that adds the yield-recompute function and after any calculation-version
+# change; agents never run it. Nothing else can invoke the function: it has no trigger.
+on:
+  workflow_dispatch:
+    inputs:
+      after_isin:
+        description: >-
+          Resume after this ISIN (the nextIsin of the last batch of an interrupted run). Leave empty
+          to start from the beginning; a rerun from the beginning rewrites identical values.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+# Shares the deployment's group, so a deployment never moves the alias under a running recompute.
+concurrency:
+  group: data-processing-service-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  STATE_BUCKET: data-processing-service-terraform-state
+
+jobs:
+  recompute:
+    name: Recompute every stored yield
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    environment: prod
+    steps:
+      - name: Require the deployment role and a well-formed start
+        env:
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          AFTER_ISIN: ${{ inputs.after_isin }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AWS_ROLE_TO_ASSUME" ]; then
+            echo '::error::AWS_ROLE_TO_ASSUME must be configured'
+            exit 1
+          fi
+          if [ -n "$AFTER_ISIN" ] && ! [[ "$AFTER_ISIN" =~ ^[A-Za-z0-9]{12}$ ]]; then
+            echo '::error::after_isin must be 12 letters and digits, or empty'
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Terraform
+        env:
+          TERRAFORM_SHA256: dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/terraform.zip"
+          curl -fsSLo "$zip" https://releases.hashicorp.com/terraform/1.16.4/terraform_1.16.4_linux_amd64.zip
+          echo "$TERRAFORM_SHA256  $zip" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          unzip -oq "$zip" terraform -d "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Find the function in the application state
+        run: |
+          set -euo pipefail
+          terraform -chdir=infra/application init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET" -backend-config="key=application/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="use_lockfile=true" >/dev/null
+          name="$(terraform -chdir=infra/application output -json function_names | jq -er '."yield-recompute"')"
+          echo "FUNCTION_NAME=$name" >> "$GITHUB_ENV"
+          echo "Recomputing through $name, live alias."
+      - name: Recompute, batch by batch, until done
+        env:
+          AFTER_ISIN: ${{ inputs.after_isin }}
+        run: bash scripts/recompute_yields.sh "$FUNCTION_NAME" "$AFTER_ISIN"
