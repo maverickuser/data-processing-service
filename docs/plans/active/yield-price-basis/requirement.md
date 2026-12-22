@@ -1,6 +1,6 @@
 # Requirement: yield price basis (`yield-price-basis`)
 
-Status: draft for gate G1, 2026-12-22. Owner answers recorded below.
+Status: approved at G1 2026-12-22. Owner answers recorded below.
 
 ## Restatement
 

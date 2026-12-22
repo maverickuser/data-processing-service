@@ -225,7 +225,7 @@ A structurally rejected file has no accepted rows. Partial diagnostic records, i
 - Ignore additional columns for value validation, while still checking overall CSV structure.
 - Reject a filename/trading-date mismatch.
 
-Agreed parser settings: CSV and JSON are UTF-8; a leading UTF-8 byte-order mark is accepted and ignored. CSV follows RFC 4180 (comma delimiter, double-quote quoting, doubled quote as escape, CRLF or LF record ends). Fully blank physical lines, including lines of only whitespace, are skipped; they are not records, are not counted, and are not errors. A stray double quote inside an unquoted cell is kept as part of the cell text and fails only that field's validation, not the whole file. Bytes that are not valid UTF-8 make a CSV `MALFORMED_CSV` and a JSON file malformed (skipped with an error). Embedded grouping commas must be correctly quoted by the source CSV.
+Agreed parser settings: CSV and JSON are UTF-8; a leading UTF-8 byte-order mark is accepted and ignored. CSV follows RFC 4180 (comma delimiter, double-quote quoting, doubled quote as escape, CRLF or LF record ends). Fully blank physical lines, including lines of only whitespace, are skipped; they are not records, are not counted, and are not errors. A source contract may name one footer rule (`file.footer`, from a fixed set; an unknown name fails startup). The only one is `bseNote` (decision 0027, section 26.3): after the last data record, every record of exactly one cell whose text, trimmed, starts with `NOTE:-` is a footer record, skipped and counted apart (logged, never an error and never in `sourceRecords`); such a record followed by a data record is not a footer and fails the file as `MALFORMED_CSV` by its cell count. BSE's `icdm` file ends with blank lines and `NOTE:-"Trading price indicates price in per 100 basis"`. A contract without `file.footer` (the bhavcopy) reads files exactly as before. A stray double quote inside an unquoted cell is kept as part of the cell text and fails only that field's validation, not the whole file. Bytes that are not valid UTF-8 make a CSV `MALFORMED_CSV` and a JSON file malformed (skipped with an error). Embedded grouping commas must be correctly quoted by the source CSV.
 
 ### 5.2 Field-level rules
 
@@ -1275,6 +1275,8 @@ Agreed shape of `GET /v1/processing-jobs/{jobId}`. The outer shape is common; `c
 }
 ```
 
+`urn:bond-platform:dataset:bse-icdm-trades` jobs (decision 0027, section 26.1) have the same four CSV counts, from the same CSV rules; an accepted row whose ISIN has no security is counted in `acceptedRows` and logged as `untracked` (section 26.8), not counted here, so the read schema does not change (`JobCounts` gains the URN with these four names in task D-1b).
+
 For `urn:bond-platform:dataset:nsdl-security` jobs `counts` is:
 
 ```json
@@ -1289,7 +1291,7 @@ For `urn:bond-platform:dataset:nsdl-security` jobs `counts` is:
 ```
 
 - `errors` carries the section 16 preview (at most five); the example array is abbreviated.
-- `sourceRecords` counts CSV data records, excluding the header and skipped blank lines; for a completely evaluated file `acceptedRows + invalidRows + supersededRows = sourceRecords`.
+- `sourceRecords` counts CSV data records, excluding the header, skipped blank lines and footer records (section 5.1); for a completely evaluated file `acceptedRows + invalidRows + supersededRows = sourceRecords`.
 - Superseded duplicate rows are reviewable errors (`DUPLICATE_ISIN_SUPERSEDED`) and are included in `errorCount`.
 - While a job is `QUEUED`, `PROCESSING`, or `RETRY_PENDING`, `counts` and `completedAt` are `null`, `errorCount` is `0`, and `errors` is empty. `startedAt` is `null` until the first attempt starts.
 - A `FAILED` job that could not be completely evaluated reports the counts it has and `null` for those it cannot determine. Implementation choice (2026-10-05, PR 36): a job that failed before storing any counts shows every count of its dataset as `null`.
@@ -2849,7 +2851,7 @@ No function holds a database password (agreed 2026-10-06). Each function logs in
 
 | Role | Function | Privileges |
 |---|---|---|
-| `processing_reader` | Public read routes | `SELECT` on the eight `securities_data` tables (`security_yields` since V15, decision 0020; `security_guarantees` since V16, decision 0022) and on `ingestion_requests`, `processing_runs`, `source_files` and `validation_issues`; never `rejected_records`, which holds raw source rows |
+| `processing_reader` | Public read routes | `SELECT` on eight of the ten `securities_data` tables: `securities`, `security_daily_market_summaries`, `security_cash_flows`, `security_listings`, `security_ratings`, `security_collateral_assets`, `security_yields` (since V15, decision 0020) and `security_guarantees` (since V16, decision 0022); not on `security_reported_trade_summaries` or `security_price_bases` (V17, decisions 0027 and 0028), which no read route reads and on `ingestion_requests`, `processing_runs`, `source_files` and `validation_issues`; never `rejected_records`, which holds raw source rows |
 | `processing_submission` | `POST /v1/event-ingestions` | `SELECT`, `INSERT` on `ingestion_requests`; `SELECT`, `INSERT`, `UPDATE` on `outbox_events` |
 | `processing_worker` | Worker | `SELECT`, `INSERT`, `UPDATE` on `security_yields` (V15), `security_reported_trade_summaries` and `security_price_bases` (V17); `SELECT`, `UPDATE` on `ingestion_requests`; `SELECT`, `INSERT`, `UPDATE` on `processing_runs`, `outbox_events`, `securities` and `security_daily_market_summaries`; `SELECT`, `INSERT` on `source_files` and the four collection tables (an `ON CONFLICT` target reads its columns); `INSERT` on `rejected_records` and `validation_issues` |
 | `processing_yield_recompute` | Yield recompute (V15, decision 0020) | `SELECT` on `securities`, `security_daily_market_summaries` and `security_cash_flows`; `UPDATE (updated_at)` on `securities`, which only its row lock needs (`FOR UPDATE` requires `UPDATE` on a column; the code never updates); `SELECT`, `INSERT`, `UPDATE` on `security_yields`; since V17 `SELECT` on `security_reported_trade_summaries` and `SELECT`, `INSERT`, `UPDATE` on `security_price_bases`. Nothing in `data_processing` |
@@ -3030,7 +3032,7 @@ f'(r) = −(1 / (365 · (1 + r))) · Σ dᵢ · CFᵢ · q(r)^dᵢ
 - Two bhavcopy jobs of different trade dates lock the same rows in the same ISIN order and serialise; each writes only its own trade date.
 - No lock cycle: bhavcopies and reported-trades jobs lock in ISIN order, the others one ISIN each. The two jobs of one trade date share the ordering group `trade-date:{date}` and never run at once (section 26.6 gives their order).
 
-**Idempotency.** A record depends only on its summary's row, the bond's stored inputs, its price-basis decision (itself a function of stored inputs, section 26.6) and the calculation version. Reprocessing a file writes identical figures; an older file processed late writes only its own trade date and changes no other day (AC-3). `computed_at` is the transaction's time and is the only field that changes on a rewrite.
+**Idempotency.** A record depends only on its summary's row, the bond's stored inputs, its price-basis decision (itself a function of stored inputs, section 26.6) and the calculation version. Reprocessing a file writes identical figures. An older file processed late writes its own trade date and reviews its bonds' price basis with that day added to the evidence (section 26.6): when the basis stays, no other day changes (AC-3); when it changes (`BASIS_CHANGED`), every stored BSE summary of the bond is recomputed on the new basis, as any basis change does. `computed_at` is the transaction's time and is the only field that changes on a rewrite.
 
 **Calculation version.** `BondYieldCalculator.VERSION` (2 since decision 0029: the price basis and the cumulative rule; 1 before). A change to any rule of sections 24.2 to 24.6 or any threshold of section 26.4 increments it with a decision record, and the owner reruns section 24.8.
 
@@ -3121,13 +3123,15 @@ A contract version change (decisions 0022 and 0023) reaches existing data only w
 
 ### 25.2 Selection
 
-`ReadmitStoredJobs` (`admission.application`) walks the ordering groups of one dataset (`trade-date:{date}` for BSE, `isin:{isin}` for NSDL) in ascending text order, after the `afterGroup` cursor. For each group, inside one `READ COMMITTED` transaction that first takes the group's admission lock (`lockOrderingGroup`, the advisory lock of `AdmitSubmission`):
+`ReadmitStoredJobs` (`admission.application`) walks the ordering groups of one dataset (the input `BSE` selects `urn:bond-platform:dataset:bse-debt-trades` and its `trade-date:{date}` groups, `NSDL` selects `urn:bond-platform:dataset:nsdl-security` and its `isin:{isin}` groups) in ascending text order, after the `afterGroup` cursor. For each group, inside one `READ COMMITTED` transaction that first takes the group's admission lock (`lockOrderingGroup`, the advisory lock of `AdmitSubmission`):
 
-1. Its candidate is its latest job by `acceptance_sequence` whose status is `COMPLETED` or `COMPLETED_WITH_ERRORS`. No candidate: `SKIPPED`.
+1. Its candidate is its latest job of the selected dataset (`dataset_urn`) by `acceptance_sequence` whose status is `COMPLETED` or `COMPLETED_WITH_ERRORS`. No candidate: `SKIPPED`.
 2. `SKIPPED` when the candidate already pins the current source contract version, so a group processed under the new contracts, by a live job or an earlier reprocess, is left alone.
 3. `SKIPPED` when the candidate's `submitted_at` is more than 29 days before the invocation's clock: its files may be gone, and a day is kept in hand for the bucket's asynchronous expiry.
-4. `SKIPPED` when any job of the group accepted after the candidate has a status other than `FAILED`. Such a job is newer data, queued or done; reprocessing the older manifest after it would overwrite newer scalars (section 13.5 orders requests by submission). A newer `FAILED` job wrote nothing, so it does not block.
+4. `SKIPPED` when any job of the group and of the selected dataset accepted after the candidate has a status other than `FAILED`. Such a job is newer data, queued or done; reprocessing the older manifest after it would overwrite newer scalars (section 13.5 orders requests by submission). A newer `FAILED` job wrote nothing, so it does not block.
 5. Otherwise the candidate is readmitted (section 25.3): `ADMITTED`; or, when a job with the reprocess idempotency key already exists (a rerun with the same label), `PREVIOUSLY_FAILED` if that job is `FAILED` and `ALREADY_ADMITTED` otherwise, and nothing is admitted.
+
+**Other datasets in a group** (amended by decision 0027, 2026-12-22). A `trade-date:` group also holds the reported-trades jobs of `urn:bond-platform:dataset:bse-icdm-trades` (section 26.1). Steps 1 and 4 read only jobs of the selected dataset, so a reported-trades job is never a candidate and never blocks a bhavcopy: it writes other tables, and reprocessing an older bhavcopy after it is safe (the bhavcopy's publication reviews the price basis from everything stored, section 26.6). Reported-trades jobs are not reprocessed: `dataset` takes only `BSE` and `NSDL`, and a later contract change of that dataset would add its own value. Catch-up delivery (below) sends any pending event of a group in `ordering_key` order whatever its dataset, as before.
 
 **Reruns with the same label.** A rerun never retries anything under that label. A group whose reprocess job completed is `SKIPPED` by step 2 (that job is now the candidate and pins the current version); one whose reprocess job is still queued, processing or waiting to retry is `SKIPPED` by step 4; one whose reprocess job failed reaches step 5 again, because a `FAILED` job does not block, and is reported `PREVIOUSLY_FAILED`, counted apart so the owner sees it. Such groups are retried with a new label: its key is new, and the failed job does not block step 4. A job that failed with `SOURCE_NOT_FOUND` fails the same way again and changes no data; the runbook sends those ISINs to the refetch instead (section 25.5).
 
@@ -3202,20 +3206,23 @@ Runbook (owner):
 ### 25.8 Tests
 
 U-ADM-05 to U-ADM-09, I-ADM-07e, I-ADM-08, I-DB-08 and I-OPS-07 (`docs/engineering/testing-strategy.md`).
+
 ## 26. Price basis and BSE reported trades
 
-Agreed design of the `yield-price-basis` feature (decisions [0027](../decisions/0027-bse-reported-trades-dataset.md), [0028](../decisions/0028-bond-price-basis.md) and [0029](../decisions/0029-yield-calculation-version-2.md); cross-repository design in [yield-price-basis-hld.md](yield-price-basis-hld.md); requirement approved at G1 on 2026-12-22, [requirement.md](../plans/active/yield-price-basis/requirement.md)). Section 25 is `bond-page-data`'s (decision 0026); this section follows it.
+Agreed design of the `yield-price-basis` feature (decisions [0027](../decisions/0027-bse-reported-trades-dataset.md), [0028](../decisions/0028-bond-price-basis.md) and [0029](../decisions/0029-yield-calculation-version-2.md); cross-repository design in [yield-price-basis-hld.md](yield-price-basis-hld.md); requirement approved at G1 on 2026-12-22, [requirement.md](../plans/active/yield-price-basis/requirement.md)). Section 25 is `bond-page-data`'s (decision 0026); this section follows it and amends its selection (section 25.2, "Other datasets in a group").
 
 The BSE `fgroup` close price is not always clean. On 21 September and 1 October 2026 the same-day comparison of `fgroup` closes with BSE's own clean prices (the `icdm` member of the same archive, 89 ISINs in both files each day) gives a median gap of about −0.5 per ₹100 of face value, and about one bond in ten, mostly public-issue retail NCDs, about one accrued-interest amount above the clean price (for example `INE532F07GZ4`, `INE733E07JI1`, `INE787H07420`). Section 24 adds accrued interest to every close, so for those bonds interest is counted twice. This section adds BSE's reported trades as a dataset (26.1 to 26.3), decides for each bond how its close is quoted (26.4 to 26.6) and applies that basis to every yield it stores (section 24.4).
 
 ### 26.1 The reported-trades dataset
 
-- **Source.** The `icdm{DDMMYYYY}.csv` member of the daily `DEBTBHAVCOPY{DDMMYYYY}.zip` that the fetch service already downloads: BSE's reported over-the-counter corporate bond trades, one row per ISIN, about 420 to 440 ISINs a day, of which about 89 are also in `fgroup`. Columns, as BSE writes them: `Security Code`, `Issuer Name`, `Coupon (%)`, `Maturity Date` (`DD/MM/YYYY`), `LTP`, `Weighted Average Price`, `Weighted Average Yield`, `Turnover (Rs. Lakh)`, `ISIN No.`, `Face Value`. Prices are per ₹100 of face value and clean (the calibration of decision 0021 matched BSE's yield from the clean price plus accrued interest within 0.5 bp); the yield is in percent.
+- **Source.** The `icdm{DDMMYYYY}.csv` member of the daily `DEBTBHAVCOPY{DDMMYYYY}.zip` that the fetch service already downloads: BSE's reported over-the-counter corporate bond trades, one row per ISIN, about 420 to 440 ISINs a day, of which about 89 are also in `fgroup`. Columns, as BSE writes them: `Security Code`, `Issuer Name`, `Coupon (%)`, `Maturity Date` (`DD/MM/YYYY`), `LTP`, `Weighted Average Price`, `Weighted Average Yield`, `Turnover (Rs. Lakh)`, `ISIN No.`, `Face Value`. The file ends with blank lines and the one-cell record `NOTE:-"Trading price indicates price in per 100 basis"` (section 5.1, footer rule `bseNote`). Prices are per ₹100 of face value and clean (the calibration of decision 0021 matched BSE's yield from the clean price plus accrued interest within 0.5 bp); the yield is in percent.
 - **Delivery.** The fetch service's new event `daily-icdm` (fetch LLD section 5, fetch decision 0006) extracts that member from the same archive as a second, independent event, stored as `{exchangeName}_icdm{DDMMYYYY}.csv` and submitted with `dataschema` `urn:bond-platform:dataset:bse-icdm-trades`, `data.event_type` `daily-icdm`, the BSE inputs `{exchangeName: "BSE", tradeDate}` and the subject `exchange/BSE/trade-date/{tradeDate}`, exactly as the bhavcopy (section 2.1). Its filename passes the existing basename rule (`BSE_icdm01102026.csv`: exchange before the first underscore, date before `.csv`). The submission OpenAPI becomes 1.1.0 (26.3).
-- **Admission.** `InputRules` gains `BSE_ICDM_TRADES` (`urn:bond-platform:dataset:bse-icdm-trades`, event type `daily-icdm`) with the bhavcopy's input and subject rules. The job's ordering group is `trade-date:{tradeDate}` (`OrderingGroup.forTradeDate`), the bhavcopy's, so the `fgroup` and `icdm` jobs of one trade date run one at a time in acceptance order, including retries (section 23.3). Their order is not fixed: the fetch service schedules `daily-icdm` five minutes after `daily-bhavcopy`, but a retry or a manual run can reverse them; 26.6 gives the same final state in either order.
-- **Stage 1.** The CSV rules of sections 3 to 5 apply unchanged: all-or-nothing per file, header checks, duplicate selection by ISIN (the last valid row wins, section 5.4), the 10 MB limit. Contract `bse-icdm-csv-v1` (26.3).
-- **Stage 2 and publication** (`PublishReportedTrades`, one transaction): lock the file's ISINs that have a `securities` row, in ISIN order (`SELECT isin FROM securities_data.securities WHERE isin = ANY(?) ORDER BY isin FOR UPDATE`); upsert one `security_reported_trade_summaries` row per accepted row of a locked ISIN, on `(isin, trade_date, exchange_name)`, nulls overwriting (as section 7); review the price basis of those ISINs (`PriceBasisReviewer.reviewFor`, 26.6); record the job's completion; commit. A row whose ISIN has no `securities` row is accepted and kept in the canonical file in S3 but not published: the dataset never creates a security and never asks NSDL for details (most of its ISINs never trade on the exchange; creating them would start hundreds of NSDL requests a day, fetch decision 0005). Its count is logged (26.8). The job is `COMPLETED` when the file is valid, whatever that count.
-- **Failure.** A malformed file fails its own job with no business-data change, as any CSV; the bhavcopy of that date is unaffected. A missing member fails the fetch run and nothing is submitted. Either way the bonds of that day are decided without that day's reported prices (26.4, steps 3 and 4): the bhavcopy never waits for or depends on a reported-trades job.
+- **Admission.** `InputRules` gains `BSE_ICDM_TRADES` (`urn:bond-platform:dataset:bse-icdm-trades`, event type `daily-icdm`) with the bhavcopy's input and subject rules. The job's ordering group is `trade-date:{tradeDate}` (`OrderingGroup.forTradeDate`), the bhavcopy's, so the `fgroup` and `icdm` jobs of one trade date run one at a time in acceptance order, including retries (section 23.3). Their order is not fixed: the fetch service schedules `daily-icdm` five minutes after `daily-bhavcopy`, but a retry or a manual run can reverse them; 26.6 gives the same final state in either order. The reprocess command of section 25 selects jobs by dataset, so these jobs never block or replace a bhavcopy's reprocess (section 25.2).
+- **Stage 1.** The CSV rules of sections 3 to 5 apply unchanged, plus the contract's footer rule: all-or-nothing per file, header checks, duplicate selection by ISIN (the last valid row wins, section 5.4), the 10 MB limit. Contract `bse-icdm-csv-v1` (26.3).
+- **Stage 2 and publication** (`PublishReportedTrades`, one transaction): lock the file's ISINs that have a `securities` row, in ISIN order (`SELECT isin FROM securities_data.securities WHERE isin = ANY(?) ORDER BY isin FOR UPDATE`); upsert one `security_reported_trade_summaries` row per accepted row of a locked ISIN, on `(isin, trade_date, exchange_name)`, nulls overwriting (as section 7); review the price basis of those ISINs (`PriceBasisReviewer.reviewFor`, 26.6); record the job's completion; commit. A row whose ISIN has no `securities` row is accepted and kept in the canonical file in S3 but not published: the dataset never creates a security and never asks NSDL for details (most of its ISINs never trade on the exchange; creating them would start hundreds of NSDL requests a day, fetch decision 0005). Its count is logged (`untracked`, 26.8). The job is `COMPLETED` when the file is valid, whatever that count.
+- **A bond new on the same day.** A bond first traded on day `d` gets its `securities` row from that day's bhavcopy. When the `icdm` job of `d` runs first, the bond is untracked and its reported price of `d` is not stored; the bond's later days vote as usual. This is the one case in which the order of the two jobs changes what is stored (26.6, I-YLD-11 excludes it explicitly); a forced rerun of that `icdm` job after the bhavcopy stores the row.
+- **Counts.** The job's `counts` are the CSV counts of section 20.3 (`sourceRecords`, `acceptedRows`, `invalidRows`, `supersededRows`; footer records excluded); `JobCounts` gains the URN with these names (task D-1b). `untracked` and `footerRecords` are logged, not counted, so the read schema does not change.
+- **Failure.** A malformed file fails its own job with no business-data change, as any CSV; the bhavcopy of that date is unaffected. A database failure (the upsert, the review, the decision write) fails the transaction: reported trades and decisions roll back together and the job retries (sections 8.3 and 23.3). A missing member fails the fetch run and nothing is submitted. Either way the bonds of that day are decided without that day's reported prices (26.4, steps 3 and 4): the bhavcopy never waits for or depends on a reported-trades job.
 
 ### 26.2 Data (migration V17)
 
@@ -3243,24 +3250,24 @@ CREATE TABLE securities_data.security_reported_trade_summaries (
 );
 
 CREATE TABLE securities_data.security_price_bases (
-  isin                 TEXT PRIMARY KEY REFERENCES securities_data.securities(isin) ON DELETE RESTRICT,
-  price_basis          TEXT NOT NULL CHECK (price_basis IN ('CLEAN', 'DIRTY', 'ACCRETED')),
-  price_basis_source   TEXT NOT NULL CHECK (price_basis_source IN ('SOURCE', 'INFERRED', 'DEFAULT')),
-  evidence_through     DATE NOT NULL,      -- the bond's latest BSE trade date the decision read
-  source_clean_days    INTEGER NOT NULL CHECK (source_clean_days >= 0),
-  source_dirty_days    INTEGER NOT NULL CHECK (source_dirty_days >= 0),
-  inferred_points      INTEGER NOT NULL CHECK (inferred_points >= 0),
-  inferred_slope       NUMERIC CHECK (scale(inferred_slope) <= 4),
-  calculation_version  INTEGER NOT NULL CHECK (calculation_version >= 2),
-  decided_at           TIMESTAMPTZ NOT NULL
+  isin                   TEXT PRIMARY KEY REFERENCES securities_data.securities(isin) ON DELETE RESTRICT,
+  price_basis            TEXT NOT NULL CHECK (price_basis IN ('CLEAN', 'DIRTY', 'ACCRETED')),
+  price_basis_source     TEXT NOT NULL CHECK (price_basis_source IN ('SOURCE', 'INFERRED', 'DEFAULT')),
+  evidence_through       DATE NOT NULL,      -- the bond's latest BSE trade date the decision read
+  source_clean_days      INTEGER NOT NULL CHECK (source_clean_days >= 0),
+  source_dirty_days      INTEGER NOT NULL CHECK (source_dirty_days >= 0),
+  inferred_points        INTEGER NOT NULL CHECK (inferred_points >= 0),
+  inferred_slope         NUMERIC CHECK (scale(inferred_slope) <= 4),
+  inferred_slope_error   NUMERIC CHECK (inferred_slope_error >= 0 AND scale(inferred_slope_error) <= 4),
+  calculation_version    INTEGER NOT NULL CHECK (calculation_version >= 2),
+  decided_at             TIMESTAMPTZ NOT NULL
 );
 
 ALTER TABLE securities_data.security_yields
   ADD COLUMN price_basis TEXT CHECK (price_basis IN ('CLEAN', 'DIRTY', 'ACCRETED')),
   ADD COLUMN price_basis_source TEXT CHECK (price_basis_source IN ('SOURCE', 'INFERRED', 'DEFAULT')),
   ADD CONSTRAINT security_yields_price_basis_pair
-    CHECK ((price_basis IS NULL) = (price_basis_source IS NULL)
-           AND (price_basis IS NULL OR calculation_version >= 2));
+    CHECK ((price_basis IS NULL) = (price_basis_source IS NULL));
 
 GRANT SELECT, INSERT, UPDATE ON securities_data.security_reported_trade_summaries,
   securities_data.security_price_bases TO processing_worker;
@@ -3268,10 +3275,10 @@ GRANT SELECT ON securities_data.security_reported_trade_summaries TO processing_
 GRANT SELECT, INSERT, UPDATE ON securities_data.security_price_bases TO processing_yield_recompute;
 ```
 
-- `security_reported_trade_summaries` mirrors `security_daily_market_summaries` (section 22.1): composite key, foreign key to the security, the three origin-reference columns, `created_at` and `updated_at`. Its key serves both reads of 26.5; no other index. About 100 to 200 rows a trade day (the tracked ISINs only), kept like every business table (section 21.1).
-- `security_price_bases` holds one decision per bond with the counts it was made from, for the logs and for review; nothing outside section 24 and this section reads it. `calculation_version` is the `BondYieldCalculator.VERSION` that decided it: a change to any threshold of 26.4 changes the figures and so increments that version (section 24.7).
-- `security_yields.price_basis` and `price_basis_source` are `NULL` on a version 1 record and set on every version 2 record. A rollback to the previous release leaves them unused: that release never reads or writes them, and its version 1 upsert does not name them, so a version 2 row it rewrites keeps a stale basis beside version 1 figures (harmless: the read API of 26.7 sends `null` for a version 1 record's basis, and the next recompute rewrites the row).
-- `processing_reader` gains nothing: the read API reads the basis from `security_yields` (section 20.12).
+- `security_reported_trade_summaries` mirrors `security_daily_market_summaries` (section 22.1): composite key, foreign key to the security, the three origin-reference columns, `created_at` and `updated_at`. Its key serves both reads of 26.6; no other index. About 100 to 200 rows a trade day (the tracked ISINs only), kept like every business table (section 21.1).
+- `security_price_bases` holds one decision per bond with the evidence it was made from, for the logs and for review; nothing outside section 24 and this section reads it. `calculation_version` is the `BondYieldCalculator.VERSION` that decided it (section 24.7, 26.4 "Thresholds").
+- `security_yields.price_basis` and `price_basis_source` are `NULL` on a version 1 record and set on every version 2 record. The pair check involves only these two columns, never `calculation_version`, so the previous release's version 1 upsert, which names neither column, still succeeds on a row that version 2 wrote (a rollback of data-processing-service, HLD section 8; I-DB-09). That row then keeps a stale basis beside version 1 figures: the read API of 26.7 sends `null` for the basis of a version 1 record, and the next recompute rewrites the row.
+- `processing_reader` gains nothing: the read API reads the basis from `security_yields` (section 20.12, 23.5).
 
 ### 26.3 Contracts
 
@@ -3285,6 +3292,7 @@ format: csv
 
 file:
   maxBytes: 10485760
+  footer: bseNote            # section 5.1: trailing one-cell NOTE:- records are skipped and counted
 
 fields:
   security_code:          { header: Security Code,          type: text,    requiredValue: false, normalize: [trim, blankToNull] }
@@ -3304,6 +3312,7 @@ duplicates:
 ```
 
 - `Issuer Name` is not selected: it is free text the service has from NSDL, and an unselected column is ignored (section 2.2).
+- `file.footer` is a new contract key (the contract model's `file` block gains an optional `footer` naming a rule of the fixed set; `bseNote` is the only one). It is a code change of D-1b in `CsvFileReader` (the footer test needs the records after the last data record, so the reader holds back one-cell `NOTE:-` records until the next data record or the end of the file). The bhavcopy contract does not name it and reads exactly as before.
 - `slashDateToDash` is a new text normalizer in `RuleRegistry` (section 5.2): text of the shape `DD/MM/YYYY` becomes `DD-MM-YYYY`, any other text is unchanged, so the existing `DateParser` (which reads `DD-MM-YYYY` and `YYYY-MM-DD`) parses it. Adding it to the fixed rule set is a code change of D-1b; no other contract uses it, and the date parser itself does not change, so no NSDL date is read differently.
 - A bad coupon, date or yield drops only that value (`onInvalid: ignoreValue`, as the bhavcopy's coupon); a negative or malformed price, turnover or face value quarantines the row (section 4.3).
 
@@ -3331,27 +3340,32 @@ Fixed in code and specified here, as for the bhavcopy: only accepted rows are ma
 
 **Submission OpenAPI 1.1.0** (`data-processing-service-openapi.yaml` and its JSON twin, written by D-1b; additive): `SubmissionData.event_type` enum gains `daily-icdm`; `SubmissionEvent.dataschema` enum gains `urn:bond-platform:dataset:bse-icdm-trades`; the single `if bse-debt-trades / else nsdl` pair becomes three `if`/`then` pairs in `allOf` (each URN with its event type and subject pattern; `daily-icdm` takes `BseInputs` and the subject pattern `^exchange/BSE/trade-date/[0-9]{4}-[0-9]{2}-[0-9]{2}$`). A submission valid under 1.0.0 stays valid. The fetch service re-syncs its copy with its own documentation sync target in its task F-1.
 
-**Test fixture.** `src/test/resources/fixtures/bse/BSE_icdm01102026.csv`: the real header and real rows of the 1 October 2026 file (public market data), trimmed to the rows the tests need; the bhavcopy fixture's real header is `bond-page-data`'s task D-2 (`bse-debt-bhavcopy-csv-v3`), which this feature does not touch.
+**Test fixture.** `src/test/resources/fixtures/bse/BSE_icdm01102026.csv`: the real header, real rows of the 1 October 2026 file (public market data, trimmed to the rows the tests need) and the file's real tail byte for byte (the CRLF blank lines and the `NOTE:-` record), so U-CSV-15 and I-CSV-11 prove the footer rule on BSE's own bytes. The bhavcopy fixture's real header is `bond-page-data`'s task D-2 (`bse-debt-bhavcopy-csv-v3`), which this feature does not touch.
 
 ### 26.4 Deciding a bond's price basis
 
-`PriceBasisDecider.decide(inputs, days)` (`bondyield.domain`, pure) returns one `PriceBasisDecision`: a basis (`CLEAN`: the close excludes accrued interest; `DIRTY`: it includes it; `ACCRETED`: a cumulative bond, whose close holds the interest built up since issue), a source (`SOURCE`: BSE's reported clean prices; `INFERRED`: the bond's schedule or price path; `DEFAULT`: no evidence) and its evidence counts. `inputs` is the bond's `YieldInputs` (section 24.1); `days` are the bond's BSE summaries in its **evidence window**, `trade_date` in `(L − 12 months, L]` with `L` the bond's own latest BSE trade date (`VolumePeriod.TWELVE_MONTHS.windowStartExclusive(L)`), each with its close, face value, traded volume, number of trades and that day's reported weighted average price, if any. The window is anchored on the bond's own latest trade, not the global anchor, so a decision changes only when that bond's own stored inputs change (a summary, a reported trade or its schedule); the global anchor moving on does not change it.
+`PriceBasisDecider.decide(inputs, days)` (`bondyield.domain`, pure) returns one `PriceBasisDecision`: a basis (`CLEAN`: the close excludes accrued interest; `DIRTY`: it includes it; `ACCRETED`: a cumulative bond, whose close holds the interest built up since issue), a source (`SOURCE`: BSE's reported clean prices; `INFERRED`: the bond's schedule or price path; `DEFAULT`: no evidence) and its evidence. Only these pairs occur: `CLEAN` with any source, `DIRTY` with `SOURCE` or `INFERRED`, `ACCRETED` with `INFERRED`. `inputs` is the bond's `YieldInputs` (section 24.1); `days` are the bond's BSE summaries in its **evidence window**, `trade_date` in `(L − 12 months, L]` with `L` the bond's own latest BSE trade date (`VolumePeriod.TWELVE_MONTHS.windowStartExclusive(L)`), each with its close, face value, traded volume, number of trades and that day's reported weighted average price, if any. The window is anchored on the bond's own latest trade, not the global anchor, so a decision changes only when that bond's own stored inputs change (a summary, a reported trade or its schedule); the global anchor moving on does not change it.
 
-Notation, per day `d` with settlement `S = SettlementDate.of(d)`: `c` the close per ₹100 of face value (`close_price ÷ face_value × 100`), `w` the reported weighted average price (already per ₹100), `A` the accrued interest of section 24.4 at `S` for one bond and `a = A ÷ face_value × 100`. `A` comes from `AccrualTimeline` (26.5): the coupon dates of section 24.3 step 3 resolved once per bond, then `N`, `L` and `A` per settlement exactly as section 24.4 (U-YLD-18 proves it equal to the calculator's `A`). Arithmetic is `BigDecimal` at `MathContext(20, HALF_EVEN)`; nothing is rounded before a comparison.
+Notation, per day `d` with settlement `S = SettlementDate.of(d)`: `c` the close per ₹100 of face value (`close_price ÷ face_value × 100`), `w` the reported weighted average price (already per ₹100), `A` the accrued interest of section 24.4 at `S` for one bond and `a = A ÷ face_value × 100`. A day **builds** when `YieldCashFlows.build` at its `S` gives cash flows (not `NO_CASH_FLOWS`, `MATURED`, `INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS`) and `A` is defined there. `A` comes from `AccrualTimeline` (26.5): the coupon dates of section 24.3 step 3 resolved once per bond, then `N`, `L` and `A` per settlement exactly as section 24.4 (U-YLD-18 proves it equal to the calculator's `A`). Only building days vote or enter the fit; a day that does not build (for example a trade after the final record date, `MATURED`) neither votes nor fits nor decides anything. Arithmetic is `BigDecimal` at `MathContext(20, HALF_EVEN)`; nothing is rounded before a comparison.
 
 Steps, in order; the first that decides ends the decision:
 
-1. **No question to answer → `CLEAN`, `DEFAULT`.** The bond has no coupon date (zero-coupon: `A` is always 0, so the basis changes nothing); or no BSE summary; or `YieldCashFlows.build` for its latest summary gives `NO_CASH_FLOWS`, `MATURED`, `INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS` (no figure needs a basis).
-2. **Cumulative → `ACCRETED`, `INFERRED`.** The bond is cumulative at the settlement of its latest summary (section 24.3, step 3: the cumulative rule). The source is `INFERRED` because NSDL's schedule, not a price, decides it.
-3. **Reported prices → `SOURCE`.** Each day with `c`, `w` above 0, a face value above 0 and `a ≥ 1.0` (at least ₹1 accrued per ₹100; below it a day's market move of about 0.5 per ₹100 would swamp the gap) gives `r = (c − w) ÷ a` and votes **clean** when `|r| ≤ 0.35`, **dirty** when `|r − 1| ≤ 0.35`, and nothing otherwise. With `C` clean and `D` dirty votes, the larger decides when `C + D ≥ 1` and it is at least twice the smaller (one vote against none decides; a tie or a near tie does not). Single-trade days vote too: the band is their filter, because an odd trade lands in neither band and casts no vote. On 1 October 2026, 44 of the 84 bonds with `a` above 0.25 had `|r| ≤ 0.25`, and the known dirty bonds had `r` from 0.74 to 0.97.
-4. **Price path → `INFERRED`.** From the days that are not **noisy** (a noisy day has at most one trade and at most one bond traded, `number_of_trades ≤ 1` and `traded_volume ≤ 1`, or a `null` in either; one retail lot is often far off the market) and have `c` above 0 and `A` defined, the least-squares slope `β` of `c` on `a`:
-   1. at least 8 points, and `max a − min a ≥ 1.0`; otherwise no inference;
-   2. fit `c = α + β·a`; drop every point whose residual exceeds `3 × max(m, 0.05)`, with `m` the median absolute residual, and fit once more if any was dropped and 8 points and the spread of 1.0 remain (otherwise no inference);
-   3. a **boundary** exists when the points fall in at least two accrual periods (different `N`) with at least 2 points each: the step at an ex-date then separates accrual from a market trend. With a boundary: **dirty** when `0.7 ≤ β ≤ 1.3`, **clean** when `−0.3 ≤ β ≤ 0.3`. Without one (a slope inside one period, which a market trend can imitate): at least 12 points, **dirty** when `0.75 ≤ β ≤ 1.25`, **clean** when `−0.25 ≤ β ≤ 0.25`. Any other `β` decides nothing.
-   The decision stores `inferred_points` (after trimming) and `β` rounded half-even to 4 decimal places.
+1. **No question to answer → `CLEAN`, `DEFAULT`.** The bond has no coupon date (zero-coupon: `A` is always 0, so the basis changes nothing); or no BSE summary; or no day of its window builds (no figure needs a basis). A bond whose latest days do not build keeps the decision its building days give, so a bond traded after its final record date is not switched to `CLEAN` and recomputed (U-YLD-22).
+2. **Cumulative → `ACCRETED`, `INFERRED`.** The bond is cumulative at the settlement of its latest building day (section 24.3, step 3: the cumulative rule). The source is `INFERRED` because NSDL's schedule, not a price, decides it.
+3. **Reported prices → `SOURCE`.** Each building day with `c`, `w` above 0, a face value above 0 and `a ≥ 1.0` (at least ₹1 accrued per ₹100; below it a day's market move of about 0.5 per ₹100 would swamp the gap) gives `r = (c − w) ÷ a` and votes **clean** when `|r| ≤ 0.35`, **dirty** when `|r − 1| ≤ 0.35`, and nothing otherwise. With `C` clean and `D` dirty votes, the larger decides when `C + D ≥ 2` and it is at least twice the smaller (two votes against none decide; one vote alone, a tie or a near tie does not). Single-trade days vote too: the band is their filter, because an odd trade lands in neither band and casts no vote. On 1 October 2026, 44 of the 84 bonds with `a` above 0.25 had `|r| ≤ 0.25`, and the known dirty bonds had `r` from 0.74 to 0.97 (approximate accrued interest; the validation of 26.10 reports the distribution with exact accrued interest from NSDL schedules).
+4. **Price path → `INFERRED`.** From the building days that are not **noisy** (a noisy day has at most one trade and at most one bond traded, `number_of_trades ≤ 1` and `traded_volume ≤ 1`, or a `null` in either; one retail lot is often far off the market) and have `c` above 0:
+   1. at least 8 points, falling in at least two accrual periods (different `N`) with at least 2 points each, so the window holds a coupon **boundary**: the step at an ex-date is what separates accrued interest from a market move. Otherwise no inference;
+   2. fit `c = α + γ·t + β·a` by least squares, `t` the days from the first point divided by 365 (the trend term absorbs a steady market move), and the standard error `σβ` of `β` from the residual variance with `n − 3` degrees of freedom. A singular fit (or an `ArithmeticException`) means no inference;
+   3. **dirty** when `β − 2σβ ≥ 0.7` and `β + 2σβ ≤ 1.3`; **clean** when `β − 2σβ ≥ −0.3` and `β + 2σβ ≤ 0.3`; otherwise nothing: the whole two-standard-error interval must lie inside one band;
+   4. **agreement**: no inference when any vote of step 3 in the window is for the other basis, so inference never overrides a reported price.
+   The decision stores `inferred_points`, `β` and `σβ`, each rounded half-even to 4 decimal places.
 5. **Otherwise → `CLEAN`, `DEFAULT`** (owner answer: clean by default).
 
-The rule reads only stored inputs and is deterministic: the same summaries, reported trades and schedule give the same decision and the same counts. Thresholds are constants of `PriceBasisDecider` (26.9); the validation harness of 26.10 reports how each step decided the validation bonds, and a change to any threshold is a calculation change (section 24.7: a new `BondYieldCalculator.VERSION`, a decision record, a recompute).
+The rule reads only stored inputs and is deterministic: the same summaries, reported trades and schedule give the same decision and the same evidence.
+
+**What the inference decides today.** Step 4 was checked on the 46 stored trading days of 13 October to 18 December 2026 for the 808 bonds with an NSDL schedule and a BSE history (stored files only, no reported prices; scripts kept outside the repository, run with `python3 -I`): it decides 2 bonds (`INE020B07GX4` `DIRTY`, β 1.01, σβ 0.05, 12 points; `INE549K07EQ2` `CLEAN`, β 0.07, σβ 0.11, 8 points) and leaves 806 undecided (613 with fewer than 8 points, 114 without a boundary, 78 whose interval leaves the bands, 1 singular); replayed day by day, no bond's decision changes except those two, once each, from `DEFAULT`. The rule of the first design (one fit of `c` on `a`, a no-boundary branch) decided 15 of them and changed 21 decisions, 8 bonds two or more times (`INE229U07186`, `INE964R07192`). So inference is a narrow fallback; reported prices are the main evidence. Its accuracy against reported prices is not measured yet: the validation of 26.10 measures it before the thresholds are frozen.
+
+**Thresholds** are constants of `PriceBasisDecider` (26.9). Until task D-2b stores the first decision they may change without a new calculation version (no stored record depends on them; D-2a writes `CLEAN`/`DEFAULT`). From then on a change to any threshold is a calculation change: a new `BondYieldCalculator.VERSION`, a decision record and a recompute (section 24.7).
 
 ### 26.5 Components
 
@@ -3361,9 +3375,9 @@ The rule reads only stored inputs and is deterministic: the same summaries, repo
 |---|---|---|
 | `screener.domain` | `PriceBasis`, `PriceBasisSource` (enums) | `CLEAN`, `DIRTY`, `ACCRETED`; `SOURCE`, `INFERRED`, `DEFAULT`. In `screener.domain` beside `YieldReason`, because both the read API and `bondyield` use them and `screener` may not depend on `bondyield` |
 | `bondyield.domain` | `BasisEvidenceDay` (record) | One BSE summary of the window: trade date, close, face value, traded volume, number of trades, and the reported weighted average price or `null` |
-| `bondyield.domain` | `AccrualTimeline` | `of(inputs)`: the resolved payments and coupon dates of section 24.3 steps 1 to 3, built once; `accruedAt(S)`: section 24.4's `A` (or none when no kept coupon date exists); `cumulativeAt(S)`: the cumulative rule; `periodOf(S)`: the `N` of `S`. Pure |
-| `bondyield.domain` | `PriceBasisDecision` (record) | Basis, source, `evidenceThrough`, `sourceCleanDays`, `sourceDirtyDays`, `inferredPoints`, `inferredSlope` (nullable); `basisEquals(other)` and `sourceEquals(other)` |
-| `bondyield.domain` | `PriceBasisDecider` | `decide(inputs, days)`: section 26.4. Pure; never throws for valid inputs (an `ArithmeticException` in the fit means no inference) |
+| `bondyield.domain` | `AccrualTimeline` | `of(inputs)`: the resolved payments and coupon dates of section 24.3 steps 1 to 3, built once; `buildsAt(S)`: whether the day builds (26.4); `accruedAt(S)`: section 24.4's `A` (or none when no kept coupon date exists); `cumulativeAt(S)`: the cumulative rule; `periodOf(S)`: the `N` of `S`. Pure |
+| `bondyield.domain` | `PriceBasisDecision` (record) | Basis, source, `evidenceThrough`, `sourceCleanDays`, `sourceDirtyDays`, `inferredPoints`, `inferredSlope` and `inferredSlopeError` (nullable); `basisEquals(other)`, `sourceEquals(other)` and `evidenceEquals(other)` |
+| `bondyield.domain` | `PriceBasisDecider` | `decide(inputs, days)`: section 26.4. Pure; never throws for valid inputs (a singular fit or an `ArithmeticException` in it means no inference) |
 | `bondyield.domain` | `BondYieldCalculator` | `calculate(prices, inputs, decision)`: section 24's record on the decision's basis (section 24.4), with `price_basis` and `price_basis_source` set; `VERSION` 2 |
 | `bondyield.application` | `BondYieldInputs` (port) | Gains `evidenceFor(isins)`: the one bounded history read of 26.6, every listed bond's window as `BasisEvidenceDay`s in one statement |
 | `bondyield.application` | `BondPriceBases` (port) | `decisionsFor(isins)` (one statement by key); `upsert(decisions, now)` (one batch on `isin`); `relabel(isin, decision, now)`: `UPDATE security_yields SET price_basis_source = ?, computed_at = ? WHERE isin = ? AND exchange_name = 'BSE' AND price_basis = ? AND price_basis_source <> ?` |
@@ -3376,7 +3390,9 @@ The rule reads only stored inputs and is deterministic: the same summaries, repo
 | `publication.adapter.persistence` | `JdbcReportedTradeRepository` | The lock and the batch upsert of 26.1 |
 | `pipeline.application` | `ReportedTradesHandler` | The dataset handler: source, stage 1, stage 2, `PublishReportedTrades`, metrics after commit (as `BhavcopyHandler`) |
 | `admission.domain` | `InputRules.BSE_ICDM_TRADES` | 26.1 |
-| `contract.domain` | `TextNormalizers.SLASH_DATE_TO_DASH` | `slashDateToDash` (26.3) |
+| `admission.application` | `ReadmitStoredJobs` | Steps 1 and 4 of section 25.2 read only jobs of the selected dataset |
+| `contract.domain` | `TextNormalizers.SLASH_DATE_TO_DASH`; the `file.footer` key and `CsvFileReader`'s `bseNote` rule | `slashDateToDash` and the footer rule (26.3, section 5.1) |
+| `review.domain` | `JobCounts` | Gains the reported-trades URN with the four CSV counts (section 20.3) |
 
 AGENTS.md's purpose list and contract count change in the PR that adds the dataset (D-1b); no package is added or renamed.
 
@@ -3404,9 +3420,9 @@ It uses the V12 index on `(isin, trade_date DESC) WHERE exchange_name = 'BSE'` a
 1. `decisionsFor(isins)` and `evidenceFor(isins)`; decide each bond (26.4).
 2. Compare with the stored decision:
    - **none stored** (`NEW`): upsert it. Nothing else: the bond's older records are version 1 and are rewritten by the owner's recompute after the release (section 24.8; requirement AC-7), so the first decision never recomputes history;
-   - **same basis and source** (`UNCHANGED`): upsert only when an evidence count changed (so `decided_at` records the last change);
+   - **same basis and source** (`UNCHANGED`): upsert only when the evidence changed (a count, the slope, its error or `evidence_through`), so the stored row always names the evidence the decision in force was read from;
    - **same basis, another source** (`SOURCE_CHANGED`): upsert, then `relabel` the bond's version 2 records of that basis. No figure changes, because the figures depend on the basis only;
-   - **another basis** (`BASIS_CHANGED`): upsert, then recompute the bond's BSE summaries in the 12-month window (`anchor`-based, the window of section 24.7's NSDL recompute) with the new decision through `ContainedCalculation`, and upsert them; the summaries the caller writes itself (the bhavcopy's own file, the NSDL and full recomputes' summaries) are left to the caller, so no summary is computed twice. Summaries older than the window keep their record until the next "Recompute yields" (the existing tech debt of section 24.7 now also covers a basis change).
+   - **another basis** (`BASIS_CHANGED`): upsert, then recompute **every stored BSE summary of the bond** (`bseSummaries(isin, null)`, as the full recompute of section 24.8) with the new decision through `ContainedCalculation`, and upsert them. Not a window: a window anchored on the latest trade date would depend on which job ran last, and every record of a bond must stand on the bond's one decision (requirement AC-6). The summaries the caller writes itself (the bhavcopy's own file) are left to the caller, so no summary is computed twice.
 3. Return the decisions in force (the caller computes its own summaries with them) and the counts.
 
 **Where it runs.** Every write that changes a bond's evidence reviews that bond, under the row lock it already holds and in its own transaction:
@@ -3415,22 +3431,22 @@ It uses the V12 index on `(isin, trade_date DESC) WHERE exchange_name = 'BSE'` a
 |---|---|---|
 | Bhavcopy (`RecordBondYields.recordFor`, section 24.7) | Every accepted BSE ISIN of the file, after `summaries.upsertAll`, so the file's own day is in the window | The file's records are computed with the decisions in force |
 | Reported trades (`PublishReportedTrades`, 26.1) | Every locked ISIN of the file with a BSE summary, after the upsert | Nothing more; a `BASIS_CHANGED` bond was recomputed in step 2, the file's own trade date included |
-| NSDL publish (`RecomputeBondYields.recomputeFor`) | The one ISIN, when a yield input changed (section 24.7) | Its window is recomputed with the decision in force, as before; a `BASIS_CHANGED` adds nothing, because that window is the one step 2 would recompute |
+| NSDL publish (`RecomputeBondYields.recomputeFor`) | The one ISIN, when a yield input changed (section 24.7) | Its window is recomputed with the decision in force, as before; on `BASIS_CHANGED` step 2 has already recomputed every stored summary, the window included, so the window is not computed again |
 | Recompute (`RecomputeBondYields.recomputeAll`) | The one ISIN | Every BSE summary of the bond is recomputed with the decision in force; a `BASIS_CHANGED` there recomputes nothing extra, because the run covers everything |
 
 **Ordering of the two jobs of one trade date.** Both are in the group `trade-date:{date}` and run one after the other.
 
-- *`fgroup` first.* The bhavcopy decides without that day's reported prices and writes the day's records. The reported-trades job then decides again with them; on `BASIS_CHANGED` it recomputes the window, which includes that day; on `SOURCE_CHANGED` it relabels.
+- *`fgroup` first.* The bhavcopy decides without that day's reported prices and writes the day's records. The reported-trades job then decides again with them; on `BASIS_CHANGED` it recomputes every stored summary of the bond, that day included; on `SOURCE_CHANGED` it relabels.
 - *`icdm` first.* The reported-trades job stores the prices and reviews the bonds that already have summaries (that day's summary is not stored yet, so that day casts no vote). The bhavcopy then reads the stored reported prices in its history read and decides with them.
-- After both commit, the last transaction decided from both inputs, so the stored decision and the day's records are the same in either order (I-YLD-11). Jobs of other trade dates may run at the same time: every transaction locks its bonds in ISIN order (the reported-trades job like the bhavcopy) or one bond, so no lock cycle forms and the second waits for the first (section 24.7).
+- After both commit, the last transaction decided from both inputs, so the stored decision and every record of the bond are the same in either order (I-YLD-11). The one exception is a bond new that day (26.1): when `icdm` runs first it is untracked and that day's reported price is not stored. Jobs of other trade dates may run at the same time: every transaction locks its bonds in ISIN order (the reported-trades job like the bhavcopy) or one bond, so no lock cycle forms and the second waits for the first (section 24.7).
 
-**Idempotency.** A decision is a function of the bond's stored inputs; a record of its summary, inputs, decision and the calculation version. Reprocessing either file (`force`) rewrites identical rows and decisions (`UNCHANGED`); an older file processed late adds its day to the window and decides again from everything stored; rerunning the recompute rewrites identical values. `computed_at` and `decided_at` are the only fields that change on a rewrite.
+**Idempotency.** A decision is a function of the bond's stored inputs; a record of its summary, inputs, decision and the calculation version. Reprocessing either file (`force`) rewrites identical rows and decisions (`UNCHANGED`); an older file processed late adds its day to the window and decides again from everything stored, and a basis change it causes recomputes every stored summary of the bond (section 24.7); rerunning the recompute rewrites identical values. `computed_at` and `decided_at` are the only fields that change on a rewrite.
 
-**Cost** (requirement: the bhavcopy write path within I-YLD-07's 3 s per file and 1.5 s per bond's 250 summaries, at the median of three warm passes). Per file: one more statement (the history read, at most about 450 × 250 rows), one key read of the decisions and one batch upsert; per bond, the timeline once and one `A` per window day (a lookup and one multiplication and division), and at most two least-squares passes over at most 250 points: well under the per-summary cost of three solves. A `BASIS_CHANGED` bond costs one window recompute, the 250-summary case I-YLD-07 already gates at 1.5 s; flips are rare once a bond has evidence (the decision depends on the whole window), but each adds up to that cost to its job. I-YLD-07 gains the history and the decision in its gated file run, and prints the flip cost separately (26.10).
+**Cost** (requirement: the bhavcopy write path within I-YLD-07's 3 s per file and 1.5 s per bond's 250 summaries, at the median of three warm passes). Per file: one more statement (the history read, at most about 450 × 250 rows), one key read of the decisions and one batch upsert; per bond, the timeline once, one `A` and one cash-flow build check per window day, and one three-term least-squares fit over at most 250 points. That this stays within the gate is not yet measured: task D-2a adds the history read, its adapter and the decisions to I-YLD-07's gated file run, and the plan records the result before D-2b wires them into any write. A `BASIS_CHANGED` bond costs one recompute of all its stored BSE summaries: stored BSE history began less than 12 months ago, so this is the 250-summary case I-YLD-07 gates at 1.5 s for about a year, and it grows by about 250 summaries a year after that (tech debt). The inference of 26.4 changed no decision back on the 46 stored days, so basis changes come from new reported prices and are rare; I-YLD-07 prints the cost of one change separately (26.10). **Fallback** if D-2a's measurement misses the gate: the decision fits at most the latest 120 non-noisy building days and the history read returns only those and the days with a reported price; that changes no rule of 26.4 except the points' cap and is decided before D-2b.
 
 ### 26.7 Read API (read OpenAPI 1.10.0)
 
-`yieldToMaturity` (section 20.12) gains `priceBasis` and `priceBasisSource`, the stored record's `price_basis` and `price_basis_source`; both `null` without a record (`NOT_YET_COMPUTED`) and on a version 1 record. `cleanPrice` is the stored clean price: the close price, or, when the basis is `DIRTY` or `ACCRETED`, the close price less the accrued interest (section 24.4). The list rows do not change. 1.10.0 follows `bond-page-data`'s 1.9.0 and is written whole, YAML and JSON twin, by task D-4:
+`yieldToMaturity` (section 20.12) gains `priceBasis` and `priceBasisSource`, the stored record's `price_basis` and `price_basis_source`; both `null` without a record (`NOT_YET_COMPUTED`) and on a version 1 record (whatever the columns hold). `cleanPrice` is the stored clean price: the close price, or, when the basis is `DIRTY` or `ACCRETED`, the close price less the accrued interest (section 24.4). The list rows do not change. 1.10.0 follows `bond-page-data`'s 1.9.0 and is written whole, YAML and JSON twin, by task D-4:
 
 ```yaml
 ScreenerPriceBasis:
@@ -3440,7 +3456,7 @@ ScreenerPriceBasis:
 ScreenerPriceBasisSource:
   type: string
   enum: [SOURCE, INFERRED, DEFAULT]
-  description: How the basis was decided. SOURCE from BSE's reported clean prices, INFERRED from the bond's schedule or price path, DEFAULT without evidence (since 1.10.0).
+  description: How the basis was decided. SOURCE from BSE's reported clean prices, INFERRED from the bond's schedule or price path, DEFAULT without evidence (since 1.10.0). DIRTY comes only with SOURCE or INFERRED, ACCRETED only with INFERRED.
 ScreenerBondYield:
   required: [..., priceBasis, priceBasisSource]       # added to the existing list
   properties:
@@ -3460,9 +3476,9 @@ Logs (section 24.9's events gain fields; one new event for the reported-trades j
 | `Yields recorded` | INFO | As section 24.9, plus `basisClean`, `basisDirty`, `basisAccreted`, `sourceReported`, `sourceInferred`, `sourceDefault` (the decisions in force for the file's bonds), `basisNew`, `basisSourceChanged`, `basisChanged`, `basisRecomputedSummaries` |
 | `Yields recomputed` | INFO | As section 24.9, plus the same decision fields for its one bond |
 | `Yield recompute batch` | INFO | As section 24.9, plus the per-basis, per-source and per-change counts of the batch |
-| `Reported trades published` | INFO | `rows` (published), `untracked` (accepted rows without a security), the per-basis, per-source and per-change counts, `basisRecomputedSummaries`, `durationMs` |
+| `Reported trades published` | INFO | `rows` (published), `untracked` (accepted rows without a security), `footerRecords`, the per-basis, per-source and per-change counts, `basisRecomputedSummaries`, `durationMs` |
 
-No log line holds a price, a reported price or yield, an accrued amount or a slope; the lines above carry counts, not ISINs. A `BASIS_CHANGED` bond's ISIN is logged once at INFO as `Price basis changed` with `isin`, `from`, `to` and `source` (enum names only), so a flip can be reviewed.
+No log line holds a price, a reported price or yield, an accrued amount or a slope; the lines above carry counts, not ISINs. A `BASIS_CHANGED` bond's ISIN is logged once at INFO as `Price basis changed` with `isin`, `from`, `to` and `source` (enum names only), so a change can be reviewed.
 
 Metrics (section 23.8), recorded after commit; a failure to record is logged and ignored:
 
@@ -3474,20 +3490,29 @@ Metrics (section 23.8), recorded after commit; a failure to record is logged and
 
 No new alarm (requirement). A wrong basis is a data condition, seen on `YieldPriceBasis{Change=BASIS_CHANGED}` and the `Price basis changed` lines; a calculation defect still raises `yield-calculation-errors` (section 24.9), and a failed reported-trades job `JobOutcome{Outcome=FAILED}`'s existing alarm.
 
-**Runbook: a bond's basis looks wrong.** Read the bond's details (`yieldToMaturity.priceBasis` and `priceBasisSource`). `DEFAULT` means no evidence decided; `SOURCE` and `INFERRED` name the step of 26.4. The evidence counts are in `security_price_bases` (no public route; the harness of 26.10 reproduces a decision offline from the files). A wrong decision is fixed by a threshold change (a calculation version, a decision record and a recompute), never by editing the row.
+**Runbook: a bond's basis looks wrong.** Read the bond's details (`yieldToMaturity.priceBasis` and `priceBasisSource`). `DEFAULT` means no evidence decided; `SOURCE` and `INFERRED` name the step of 26.4. The evidence is in `security_price_bases` (no public route; the harness of 26.10 reproduces a decision offline from the files). A wrong decision is fixed by a threshold change (a calculation version, a decision record and a recompute), never by editing the row.
 
 ### 26.9 Configuration
 
 | Setting | Value | Status |
 |---|---|---|
 | Evidence window | 12 months back from the bond's own latest BSE trade | design value |
-| Reported-price votes: minimum accrued `a`, clean band, dirty band, majority | 1.0 per ₹100; `|r| ≤ 0.35`; `|r − 1| ≤ 0.35`; at least 2 : 1 | design values, constants in `PriceBasisDecider` |
-| Inference: noisy day, minimum points, accrued spread, trim, bands with a boundary, bands without | `number_of_trades ≤ 1` and `traded_volume ≤ 1`; 8 (12 without a boundary); 1.0 per ₹100; 3 × max(median, 0.05); `0.7…1.3` / `−0.3…0.3`; `0.75…1.25` / `−0.25…0.25` | design values, constants in `PriceBasisDecider` |
+| Reported-price votes: minimum accrued `a`, clean band, dirty band, decision | 1.0 per ₹100; `|r| ≤ 0.35`; `|r − 1| ≤ 0.35`; at least 2 votes and at least 2 : 1 | design values, constants in `PriceBasisDecider`; measured by the validation of 26.10 before D-2b |
+| Inference: noisy day, minimum points, boundary, model, bands, agreement | `number_of_trades ≤ 1` and `traded_volume ≤ 1`; 8; two accrual periods with 2 points each; `c = α + γ·t + β·a`; `β ± 2σβ` inside `0.7…1.3` or `−0.3…0.3`; no opposing vote | design values, constants in `PriceBasisDecider`; measured by the validation of 26.10 before D-2b |
 | Cumulative rule: regular-period limit, implied-rate limit | 375 days; 0.50 a year (`YieldRange`'s upper bound) | design values (section 24.3) |
 | Fetch schedule of `daily-icdm` | `cron(5 20 ? * MON-FRI *)`, Asia/Kolkata | fetch configuration, known |
 
 ### 26.10 Tests and validation
 
-`docs/engineering/testing-strategy.md`, "Price basis": U-YLD-17 to U-YLD-26, U-CSV-15, U-CON-07, U-ADM-10, U-SCR-41, I-YLD-09 to I-YLD-13, I-CSV-11, I-ADM-09, I-DB-09 and I-READ-13; extended U-YLD-06, U-YLD-13, I-YLD-07, I-YLD-08, I-DB-01 and U-ARCH-02.
+`docs/engineering/testing-strategy.md`, "Price basis": U-YLD-17 to U-YLD-26, U-CSV-15, U-CON-07, U-ADM-10, U-SCR-41, I-YLD-09 to I-YLD-13, I-CSV-11, I-ADM-09, I-DB-09 and I-READ-13; extended U-YLD-06, U-YLD-13, I-YLD-07, I-YLD-08, I-DB-01, U-ADM-07, I-ADM-08 and U-ARCH-02.
 
-**Validation against BSE's yields (AC-8).** An offline harness, not a gate of CI's correctness: `src/test/resources/fixtures/yield/price-basis/` holds `extract_inputs.py` (Python 3 standard library, run with `python3 -I` from that directory against archive and NSDL folders passed as arguments, never from inside them), the extracted `inputs.csv` (per bond and trade date: the `fgroup` close, face value, volume, trades and turnover, the reported price, yield and LTP; per bond: allotment and redemption dates and each NSDL `SCHEDULE` cash flow with its record date and recording order) and a `README.md` with the command and the results. `PriceBasisValidationTest` (U-YLD-26) reads `inputs.csv`, builds each bond's `YieldInputs` and window from it, runs the real `PriceBasisDecider` and `BondYieldCalculator` for every bond present in both files on a day, and writes `target/price-basis-validation.md`: the number of bonds and days, the median absolute difference between the version 2 XIRR on the `fgroup` close and BSE's weighted average yield, the share within 25 bp, the same for the version 1 rules, per decision step, and the list of bonds beyond 25 bp with their basis and source. Its assertion is the owner's target on the population fixed by open question Q1 of the plan; the README copies the report, and the plan's progress log records it before the owner's recompute (requirement AC-8). The inputs come from the owner's read-only copy of the retained archives and NSDL files (plan, R-DATA), plus the two local archives of 21 September and 1 October 2026.
+**Validation against BSE's yields (AC-8).** An offline harness, not a gate of CI's correctness: `src/test/resources/fixtures/yield/price-basis/` holds `extract_inputs.py` (Python 3 standard library, run with `python3 -I` from that directory against archive and NSDL folders passed as arguments, never from inside them), the extracted `inputs.csv` (per bond and trade date: the `fgroup` close, face value, volume, trades and turnover, the reported price, yield and LTP; per bond: allotment and redemption dates and each NSDL `SCHEDULE` cash flow with its record date and recording order) and a `README.md` with the command and the results. `PriceBasisValidationTest` (U-YLD-26) reads `inputs.csv`, builds each bond's `YieldInputs` and window from it, runs the real `PriceBasisDecider` and `BondYieldCalculator`, and writes `target/price-basis-validation.md` with:
+
+1. **Population (c), the target** (owner's choice proposed for G2, plan Q1): every bond and day in both files whose `fgroup` close is within 0.25 per ₹100 of BSE's weighted average price, or of that price plus the exact accrued interest `a`, whatever basis was decided. On it: the median absolute difference between the version 2 XIRR on the `fgroup` close and BSE's weighted average yield, the share within 25 bp, and the same for the version 1 rules. The owner's target (median ≤ 10 bp, at least 80% within 25 bp) is the test's assertion on this population.
+2. **Basis agreement on (c)**: the share of (c) whose decided basis is the one whose price the close is nearer to (`CLEAN` nearer `w`, `DIRTY` or `ACCRETED` nearer `w + a`), with the disagreeing bonds listed.
+3. **Inference holdout**: each bond with a `SOURCE` decision is decided again with its reported prices withheld (steps 2 and 4 only) and compared with the `SOURCE` decision: agreements, disagreements, undecided. The thresholds of 26.4 are frozen only after this is read (26.4, "Thresholds").
+4. **Vote distribution**: the histogram of `r` with exact `a` from NSDL schedules, so the bands of step 3 are checked on real data.
+5. **Population (a)**: every bond and day in both files, the same figures as 1, reported beside it, not asserted.
+6. Per decision step: the number of bonds it decided; and the list of bonds beyond 25 bp with their basis and source.
+
+The README copies the report, and the plan's progress log records it before the owner's recompute (requirement AC-8). **If the target is missed**, the owner does not run R-RECOMPUTE; the owner decides, from the report, between changing thresholds (still free before D-2b's first decision, 26.4), changing the population or target (a requirement change) or stopping. The inputs come from the owner's read-only copy of the retained archives and NSDL files (plan, R-DATA), plus the two local archives of 21 September and 1 October 2026. No figure of this report has been computed yet; the 26.4 figures on the 46 stored days use stored `fgroup` files only.

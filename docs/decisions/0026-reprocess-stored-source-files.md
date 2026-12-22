@@ -1,7 +1,7 @@
 # 0026 — Process stored source files again under the current contracts
 
 Date: 2026-12-20
-Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md); revised 2026-12-21)
+Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md); revised 2026-12-21). Selection amended by [0027](0027-bse-reported-trades-dataset.md) (proposed, 2026-12-22): steps 1 and 4 read only jobs of the selected dataset, so reported-trades jobs in a `trade-date:` group never become candidates or block a bhavcopy (LLD 25.2)
 
 ## Context
 
