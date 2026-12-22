@@ -37,11 +37,11 @@ class ScreenerFiltersTest {
   }
 
   @Test
-  void countsAllFifteenRows() {
+  void countsAllEighteenRows() {
     Builder all = new Builder();
     eachFilterRowSet().forEach(arguments -> setter(arguments).accept(all));
 
-    assertThat(all.build().activeGroupCount()).isEqualTo(15);
+    assertThat(all.build().activeGroupCount()).isEqualTo(18);
   }
 
   @Test
@@ -117,6 +117,58 @@ class ScreenerFiltersTest {
   }
 
   @Test
+  void countsTheIndustryGroupOnceWhateverItHolds() {
+    Builder notKnownOnly = new Builder();
+    notKnownOnly.industryNotKnown = true;
+    Builder both = new Builder();
+    both.industries = Set.of("Banking", "Housing Finance Company");
+    both.industryNotKnown = true;
+
+    assertThat(notKnownOnly.build().activeGroupCount()).isEqualTo(1);
+    assertThat(both.build().activeGroupCount()).isEqualTo(1);
+  }
+
+  @Test
+  void rejectsIndustriesOutsideTheirCaps() {
+    Builder tooMany = new Builder();
+    tooMany.industries = Set.copyOf(IntStream.range(0, 21).mapToObj(i -> "I" + i).toList());
+    Builder empty = new Builder();
+    empty.industries = Set.of("");
+    Builder tooLong = new Builder();
+    tooLong.industries = Set.of("x".repeat(257));
+    Builder atCaps = new Builder();
+    atCaps.industries =
+        Set.copyOf(IntStream.range(0, 20).mapToObj(i -> i + "x".repeat(250)).toList());
+
+    assertThatIllegalArgumentException().isThrownBy(tooMany::build);
+    assertThatIllegalArgumentException().isThrownBy(empty::build);
+    assertThatIllegalArgumentException().isThrownBy(tooLong::build);
+    assertThat(atCaps.build().industries()).hasSize(20);
+  }
+
+  @Test
+  void keepsUnmodifiableCopiesOfTheDecision0024Groups() {
+    Set<String> industries = new HashSet<>(Set.of("A"));
+    Set<TaxTreatment> taxes = new HashSet<>(Set.of(TaxTreatment.TAXABLE));
+    Set<SharesListed> listed = new HashSet<>(Set.of(SharesListed.LISTED));
+    Builder builder = new Builder();
+    builder.industries = industries;
+    builder.taxTreatments = taxes;
+    builder.sharesListed = listed;
+
+    final ScreenerFilters filters = builder.build();
+    industries.add("B");
+    taxes.add(TaxTreatment.TAX_FREE);
+    listed.add(SharesListed.NOT_LISTED);
+
+    assertThat(filters.industries()).containsExactly("A");
+    assertThat(filters.taxTreatments()).containsExactly(TaxTreatment.TAXABLE);
+    assertThat(filters.sharesListed()).containsExactly(SharesListed.LISTED);
+    assertThat(ScreenerFilters.NONE.industries()).isEmpty();
+    assertThat(ScreenerFilters.NONE.industryNotKnown()).isFalse();
+  }
+
+  @Test
   void keepsUnmodifiableCopies() {
     Set<String> issuers = new HashSet<>(Set.of("A"));
     Set<Structure> structures = new HashSet<>(Set.of(Structure.REGULAR));
@@ -150,7 +202,10 @@ class ScreenerFiltersTest {
         row("structure", b -> b.structures = Set.of(Structure.REGULAR)),
         row("hideDefaults", b -> b.hideDefaults = true),
         row("price", b -> b.price = new PriceRange(new BigDecimal("1000"), null)),
-        row("creditEnhanced", b -> b.creditEnhancedOnly = true));
+        row("creditEnhanced", b -> b.creditEnhancedOnly = true),
+        row("industry", b -> b.industries = Set.of("Housing Finance Company")),
+        row("taxTreatment", b -> b.taxTreatments = Set.of(TaxTreatment.TAX_FREE)),
+        row("sharesListed", b -> b.sharesListed = Set.of(SharesListed.LISTED)));
   }
 
   private static Arguments row(String name, Consumer<Builder> set) {
@@ -179,6 +234,10 @@ class ScreenerFiltersTest {
     boolean hideDefaults;
     PriceRange price = PriceRange.WHOLE;
     boolean creditEnhancedOnly;
+    Set<String> industries = Set.of();
+    boolean industryNotKnown;
+    Set<TaxTreatment> taxTreatments = Set.of();
+    Set<SharesListed> sharesListed = Set.of();
 
     ScreenerFilters build() {
       return new ScreenerFilters(
@@ -196,7 +255,11 @@ class ScreenerFiltersTest {
           structures,
           hideDefaults,
           price,
-          creditEnhancedOnly);
+          creditEnhancedOnly,
+          industries,
+          industryNotKnown,
+          taxTreatments,
+          sharesListed);
     }
   }
 }

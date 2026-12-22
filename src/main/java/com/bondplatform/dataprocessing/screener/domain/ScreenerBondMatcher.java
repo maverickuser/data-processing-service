@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -19,6 +20,7 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
   private final ScreenerFilters filters;
   private final RatingAgencyGroup[] ratingAgencies;
   private final String[] queryWords;
+  private final boolean industryActive;
   private final boolean maturityActive;
   private final LocalDate earliestRedemption;
   private final @Nullable LocalDate latestRedemption;
@@ -33,6 +35,7 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
     this.filters = filters;
     this.ratingAgencies = filters.ratingAgencies().toArray(new RatingAgencyGroup[0]);
     this.queryWords = filters.queryWords().toArray(new String[0]);
+    this.industryActive = !filters.industries().isEmpty() || filters.industryNotKnown();
     this.maturityActive = filters.maturityRange().isActive();
     this.earliestRedemption = filters.maturityRange().earliest(asOfDate);
     this.latestRedemption = filters.maturityRange().latest(asOfDate);
@@ -77,8 +80,10 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
         | bit(FacetGroup.MATURITY, matchesMaturity(bond.redemptionDate()))
         | bit(FacetGroup.ISSUER, matchesIssuer(bond.issuerName()))
         | bit(FacetGroup.PRICE, filters.priceRange().matches(bond.closePrice()))
-        | bit(
-            FacetGroup.CREDIT_ENHANCEMENT, !filters.creditEnhancedOnly() || bond.creditEnhanced());
+        | bit(FacetGroup.CREDIT_ENHANCEMENT, !filters.creditEnhancedOnly() || bond.creditEnhanced())
+        | bit(FacetGroup.INDUSTRY, matchesIndustry(bond.industry()))
+        | bit(FacetGroup.TAX_TREATMENT, allows(filters.taxTreatments(), bond.taxTreatment()))
+        | bit(FacetGroup.SHARES_LISTED, allows(filters.sharesListed(), bond.sharesListed()));
   }
 
   private static int bit(FacetGroup group, boolean passes) {
@@ -116,16 +121,42 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
         || (issuerName != null && filters.issuers().contains(issuerName));
   }
 
+  /**
+   * The industry group: either the industry equals a selected one exactly, or the row has none and
+   * {@code industryNotKnown} is set. A row without an industry never matches a selected name.
+   */
+  private boolean matchesIndustry(@Nullable String industry) {
+    if (!industryActive) {
+      return true;
+    }
+    return industry == null ? filters.industryNotKnown() : filters.industries().contains(industry);
+  }
+
   private boolean matchesQuery(ScreenerBond bond) {
     for (int index = 0; index < queryWords.length; index++) {
-      String word = queryWords[index];
-      if (!containsIgnoringCase(bond.issuerName(), word)
-          && !containsIgnoringCase(bond.isin().value(), word)
-          && !containsIgnoringCase(bond.bseScripCode(), word)) {
+      if (!matchesWord(bond, queryWords[index])) {
         return false;
       }
     }
     return true;
+  }
+
+  /** Returns whether a word occurs in any searched field of the row; a null field never matches. */
+  private static boolean matchesWord(ScreenerBond bond, String word) {
+    if (containsIgnoringCase(bond.issuerName(), word)
+        || containsIgnoringCase(bond.isin().value(), word)
+        || containsIgnoringCase(bond.bseScripCode(), word)
+        || containsIgnoringCase(bond.bondName(), word)
+        || containsIgnoringCase(bond.bseShortName(), word)) {
+      return true;
+    }
+    List<String> formerNames = bond.formerIssuerNames();
+    for (int index = 0; index < formerNames.size(); index++) {
+      if (containsIgnoringCase(formerNames.get(index), word)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

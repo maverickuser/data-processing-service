@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.domain;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,6 +27,13 @@ import org.jspecify.annotations.Nullable;
  *     record is stored for it yet
  * @param hasPartialRedemption whether a cash flow's {@code event_type}, trimmed and uppercased, is
  *     {@code PARTIAL REDEMPTION}
+ * @param bondName the {@code security_name} as stored (decision 0024)
+ * @param bseShortName the {@code security_short_name} of the latest BSE summary, as stored
+ * @param formerIssuerNames the {@code former_issuer_name_1} to {@code _3} that are set, in that
+ *     order, as stored
+ * @param industry the finest industry level ({@code industry_basic}) as stored
+ * @param taxFree the {@code tax_free} text as stored
+ * @param issuerCin the {@code issuer_cin} as stored
  */
 public record ScreenerSecurityRow(
     Isin isin,
@@ -40,4 +48,10 @@ public record ScreenerSecurityRow(
     TradedVolumes tradedVolumes,
     InterestSchedule interestSchedule,
     @Nullable YieldFigure yieldToMaturity,
-    boolean hasPartialRedemption) {}
+    boolean hasPartialRedemption,
+    @Nullable String bondName,
+    @Nullable String bseShortName,
+    List<String> formerIssuerNames,
+    @Nullable String industry,
+    @Nullable String taxFree,
+    @Nullable String issuerCin) {}

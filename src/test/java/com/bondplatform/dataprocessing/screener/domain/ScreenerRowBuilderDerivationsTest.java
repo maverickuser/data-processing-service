@@ -125,7 +125,13 @@ class ScreenerRowBuilderDerivationsTest {
             example.tradedVolumes(),
             example.interestSchedule(),
             null,
-            false);
+            false,
+            null,
+            null,
+            List.of(),
+            null,
+            null,
+            null);
 
     ScreenerBond bond = builder.build(psu, List.of(), AS_OF);
 
@@ -153,6 +159,12 @@ class ScreenerRowBuilderDerivationsTest {
         example.tradedVolumes(),
         interestSchedule,
         null,
-        hasPartialRedemption);
+        hasPartialRedemption,
+        null,
+        null,
+        List.of(),
+        null,
+        null,
+        null);
   }
 }

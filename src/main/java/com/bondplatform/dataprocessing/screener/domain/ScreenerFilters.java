@@ -33,6 +33,12 @@ import org.jspecify.annotations.Nullable;
  *     default
  * @param priceRange the close-price range; {@link PriceRange#WHOLE} by default
  * @param creditEnhancedOnly whether only credit-enhanced rows are kept; {@code false} by default
+ * @param industries the {@code industry} values (decision 0024), at most 20, each 1–256 characters,
+ *     matched exactly with the row's industry
+ * @param industryNotKnown whether rows without an industry match; with {@code industries} one
+ *     group, matched with OR
+ * @param taxTreatments the values of the taxTreatment parameter
+ * @param sharesListed the values of the sharesListed parameter
  */
 public record ScreenerFilters(
     @Nullable String query,
@@ -49,10 +55,20 @@ public record ScreenerFilters(
     Set<Structure> structures,
     boolean hideDefaults,
     PriceRange priceRange,
-    boolean creditEnhancedOnly) {
+    boolean creditEnhancedOnly,
+    Set<String> industries,
+    boolean industryNotKnown,
+    Set<TaxTreatment> taxTreatments,
+    Set<SharesListed> sharesListed) {
 
   /** The longest {@code q} text, in characters. */
   public static final int MAX_QUERY_LENGTH = 64;
+
+  /** The most {@code industry} values. */
+  public static final int MAX_INDUSTRIES = 20;
+
+  /** The longest {@code industry} value, in characters. */
+  public static final int MAX_INDUSTRY_LENGTH = 256;
 
   /** The most {@code issuer} values. */
   public static final int MAX_ISSUERS = 20;
@@ -84,13 +100,18 @@ public record ScreenerFilters(
           Set.of(),
           false,
           PriceRange.WHOLE,
-          false);
+          false,
+          Set.of(),
+          false,
+          Set.of(),
+          Set.of());
 
   /**
    * Checks the caps and keeps unmodifiable copies of the sets.
    *
    * @throws IllegalArgumentException if {@code query} is too long, has no word, or starts or ends
-   *     with Unicode whitespace, or the issuers are too many or one is empty or too long
+   *     with Unicode whitespace, or the issuers or industries are too many or one is empty or too
+   *     long
    */
   public ScreenerFilters {
     if (query != null
@@ -101,7 +122,13 @@ public record ScreenerFilters(
         || issuers.stream().anyMatch(name -> name.isEmpty() || name.length() > MAX_ISSUER_LENGTH)) {
       throw new IllegalArgumentException("Issuers must be within the caps");
     }
+    if (industries.size() > MAX_INDUSTRIES
+        || industries.stream()
+            .anyMatch(name -> name.isEmpty() || name.length() > MAX_INDUSTRY_LENGTH)) {
+      throw new IllegalArgumentException("Industries must be within the caps");
+    }
     issuers = Set.copyOf(issuers);
+    industries = Set.copyOf(industries);
     ratingGrades = enumSet(RatingGrade.class, ratingGrades);
     ratingAgencies = enumSet(RatingAgencyGroup.class, ratingAgencies);
     issuerTypes = enumSet(IssuerType.class, issuerTypes);
@@ -109,15 +136,18 @@ public record ScreenerFilters(
     repaymentPriorities = enumSet(RepaymentPriority.class, repaymentPriorities);
     interestFrequencies = enumSet(InterestFrequency.class, interestFrequencies);
     structures = enumSet(Structure.class, structures);
+    taxTreatments = enumSet(TaxTreatment.class, taxTreatments);
+    sharesListed = enumSet(SharesListed.class, sharesListed);
   }
 
   /**
-   * Returns how many of the 15 filter rows are set to other than their default: each non-empty
+   * Returns how many of the 18 filter rows are set to other than their default: each non-empty
    * group, a {@code q} text, an active coupon, maturity or price range, {@code
    * includeMatured=true}, {@code hideDefaults=true} and {@code creditEnhanced=true}. A whole range
-   * is not counted.
+   * is not counted, and the industry group (the industries and {@code industryNotKnown}) counts
+   * once.
    *
-   * @return a count from 0 to 15
+   * @return a count from 0 to 18
    */
   public int activeGroupCount() {
     boolean[] active = {
@@ -135,7 +165,10 @@ public record ScreenerFilters(
       !structures.isEmpty(),
       hideDefaults,
       priceRange.isActive(),
-      creditEnhancedOnly
+      creditEnhancedOnly,
+      !industries.isEmpty() || industryNotKnown,
+      !taxTreatments.isEmpty(),
+      !sharesListed.isEmpty()
     };
     int count = 0;
     for (boolean set : active) {

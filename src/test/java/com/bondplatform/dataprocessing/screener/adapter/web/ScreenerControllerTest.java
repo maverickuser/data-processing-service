@@ -49,9 +49,11 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.CouponHist
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
@@ -768,7 +770,11 @@ class ScreenerControllerTest {
             counted.seniority(),
             counted.interestFrequency(),
             counted.structure(),
+            counted.taxTreatment(),
+            counted.sharesListed(),
             counted.issuers(),
+            counted.industries(),
+            counted.industryNotKnownCount(),
             failing,
             counted.maturityHistogram(),
             counted.priceHistogram(),
@@ -890,7 +896,13 @@ class ScreenerControllerTest {
         IssuerType.NON_PSU,
         false,
         false,
-        YieldFigure.shown(new BigDecimal("0.076949999999")));
+        YieldFigure.shown(new BigDecimal("0.076949999999")),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 
   private static ScreenerBond bond(String isin, @Nullable String scripCode) {
@@ -917,7 +929,13 @@ class ScreenerControllerTest {
         IssuerType.GOVERNMENT_PSU,
         false,
         false,
-        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 
   /** A row with no value that can be missing: every such property is {@code null}. */
@@ -942,7 +960,13 @@ class ScreenerControllerTest {
         IssuerType.NOT_KNOWN,
         false,
         false,
-        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 
   private static Map<VolumePeriod, BigInteger> volumes() {

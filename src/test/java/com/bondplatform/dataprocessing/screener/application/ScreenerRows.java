@@ -12,7 +12,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -85,7 +87,13 @@ final class ScreenerRows {
         IssuerType.NOT_KNOWN,
         false,
         false,
-        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 
   /**

@@ -38,6 +38,13 @@ import org.jspecify.annotations.Nullable;
  *     ({@link CreditEnhancement})
  * @param yieldToMaturity the stored XIRR of the latest summary or the reason it has none (decision
  *     0020); never {@code null}
+ * @param bondName the bond name as stored and trimmed, or {@code null} when not known (decision
+ *     0024)
+ * @param bseShortName the latest BSE summary's short name, trimmed, or {@code null}
+ * @param formerIssuerNames the former issuer names in order, trimmed, none blank
+ * @param industry the finest industry level, trimmed, or {@code null} when not known
+ * @param taxTreatment whether the bond is tax free
+ * @param sharesListed whether the issuer's shares are listed
  */
 public record ScreenerBond(
     Isin isin,
@@ -59,7 +66,13 @@ public record ScreenerBond(
     IssuerType issuerType,
     boolean defaultOnRecord,
     boolean creditEnhanced,
-    YieldFigure yieldToMaturity)
+    YieldFigure yieldToMaturity,
+    @Nullable String bondName,
+    @Nullable String bseShortName,
+    List<String> formerIssuerNames,
+    @Nullable String industry,
+    TaxTreatment taxTreatment,
+    SharesListed sharesListed)
     implements BondSortKey {
 
   /**
@@ -72,6 +85,7 @@ public record ScreenerBond(
       throw new IllegalArgumentException("A lead rating must have a notch");
     }
     ratings = List.copyOf(ratings);
+    formerIssuerNames = List.copyOf(formerIssuerNames);
     EnumSet<RatingAgencyGroup> groups = EnumSet.noneOf(RatingAgencyGroup.class);
     groups.addAll(ratedBy);
     ratedBy = Collections.unmodifiableSet(groups);

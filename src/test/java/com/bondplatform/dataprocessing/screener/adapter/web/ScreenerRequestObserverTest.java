@@ -39,7 +39,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -703,7 +705,11 @@ class ScreenerRequestObserverTest {
             counted.seniority(),
             counted.interestFrequency(),
             counted.structure(),
+            counted.taxTreatment(),
+            counted.sharesListed(),
             counted.issuers(),
+            counted.industries(),
+            counted.industryNotKnownCount(),
             couponHistogram,
             counted.maturityHistogram(),
             counted.priceHistogram(),
@@ -740,7 +746,13 @@ class ScreenerRequestObserverTest {
         IssuerType.GOVERNMENT_PSU,
         false,
         false,
-        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 
   private ScreenerLoad load(LocalDate asOfDate) {
