@@ -267,6 +267,39 @@ class JdbcIngestionRequestRepositoryTest {
         .containsPattern("ORDER BY 1\\s+LIMIT");
   }
 
+  // LLD 25.3: the groups holding a pending dispatch event of a job with the label's key
+  @Test
+  void findsGroupsWithPendingDispatchOfTheLabelInByteOrder() throws SQLException {
+    when(jdbc.query(
+            eq(JdbcIngestionRequestRepository.FIND_GROUPS_WITH_PENDING_DISPATCH),
+            any(SqlParameterSource.class),
+            anyGroupMapper()))
+        .thenReturn(List.of(new OrderingGroup("isin:B")));
+
+    List<OrderingGroup> groups = repository.findGroupsWithPendingDispatch("reprocess:l1:", 501);
+
+    ArgumentCaptor<SqlParameterSource> parameters =
+        ArgumentCaptor.forClass(SqlParameterSource.class);
+    ArgumentCaptor<RowMapper<OrderingGroup>> mapper = groupMapperCaptor();
+    verify(jdbc)
+        .query(
+            eq(JdbcIngestionRequestRepository.FIND_GROUPS_WITH_PENDING_DISPATCH),
+            parameters.capture(),
+            mapper.capture());
+    assertThat(groups).containsExactly(new OrderingGroup("isin:B"));
+    assertThat(parameters.getValue().getValue("keyPrefix")).isEqualTo("reprocess:l1:");
+    assertThat(parameters.getValue().getValue("limit")).isEqualTo(501);
+    ResultSet row = mock(ResultSet.class);
+    when(row.getString("ordering_group")).thenReturn("isin:C");
+    assertThat(mapper.getValue().mapRow(row, 0)).isEqualTo(new OrderingGroup("isin:C"));
+    assertThat(JdbcIngestionRequestRepository.FIND_GROUPS_WITH_PENDING_DISPATCH)
+        .contains("e.status = 'PENDING'", "e.destination = 'FILE_PROCESSING'")
+        .contains("j.ordering_group = e.message_group")
+        .contains("starts_with(j.idempotency_key, :keyPrefix)")
+        .contains("SELECT DISTINCT e.message_group COLLATE \"C\" AS ordering_group")
+        .containsPattern("ORDER BY 1\\s+LIMIT :limit");
+  }
+
   @Test
   void startsAtTheFirstGroupWithoutCursor() {
     repository.findOrderingGroups(NSDL, null, 100);

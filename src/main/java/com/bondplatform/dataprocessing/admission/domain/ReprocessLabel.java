@@ -22,7 +22,12 @@ public record ReprocessLabel(String value) {
 
   /** Returns the idempotency key of the job readmitting {@code original} under this label. */
   public String idempotencyKeyFor(JobId original) {
-    return "reprocess:" + value + ":" + original;
+    return keyPrefix() + original;
+  }
+
+  /** Returns the start shared by the idempotency keys of every job this label admits. */
+  public String keyPrefix() {
+    return "reprocess:" + value + ":";
   }
 
   /** Returns the event {@code id} of the job readmitting {@code original} under this label. */

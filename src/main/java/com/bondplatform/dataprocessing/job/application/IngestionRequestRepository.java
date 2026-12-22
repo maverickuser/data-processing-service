@@ -61,4 +61,11 @@ public interface IngestionRequestRepository {
    * whose status is anything but {@code FAILED}; jobs of other datasets are ignored.
    */
   boolean hasLaterJobNotFailed(DatasetUrn dataset, OrderingGroup group, long acceptanceSequence);
+
+  /**
+   * Returns at most {@code limit} ordering groups, in ascending byte order, holding a pending
+   * {@code FILE_PROCESSING} outbox event and a job, in any state, whose idempotency key starts with
+   * {@code keyPrefix}.
+   */
+  List<OrderingGroup> findGroupsWithPendingDispatch(String keyPrefix, int limit);
 }

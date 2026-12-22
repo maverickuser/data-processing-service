@@ -292,6 +292,34 @@ class OutboxDispatcherTest {
     }
   }
 
+  // LLD 25.3: the reprocess catch-up sends an event now, due or not
+  @Test
+  void eventNotYetDueIsDeliveredWhenAskedDirectly() {
+    final UUID event = store.append(GROUP, 1L);
+    queue.failNext(1);
+    dispatcher.deliverCommitted(List.of(event));
+    OutboxEvent failedOnce = store.findPending(List.of(event)).getFirst();
+    assertThat(dispatcher.sweep()).as("not due yet").isZero();
+
+    assertThat(dispatcher.deliver(failedOnce)).isTrue();
+
+    assertThat(queue.sentIds()).containsExactly(event);
+    assertThat(store.isDelivered(event)).isTrue();
+  }
+
+  // LLD 25.3: a failed direct send is recorded like any failed attempt
+  @Test
+  void failedDirectSendIsRecordedAndReported() {
+    final UUID event = store.append(GROUP, 1L);
+    queue.failNext(1);
+
+    assertThat(dispatcher.deliver(store.findPending(List.of(event)).getFirst())).isFalse();
+
+    assertThat(store.isDelivered(event)).isFalse();
+    assertThat(store.failedAttempts(event)).isEqualTo(1);
+    assertThat(store.nextAttemptAt(event)).isAfter(NOW);
+  }
+
   /** Keeps events in memory with the same delivery rules as the database. */
   private static final class InMemoryStore implements OutboxDeliveryStore {
 
@@ -361,6 +389,12 @@ class OutboxDispatcherTest {
           .sorted(Comparator.comparing(OutboxEvent::createdAt))
           .limit(limit)
           .toList();
+    }
+
+    @Override
+    public List<OutboxEvent> findPendingOfGroup(
+        OutboxDestination destination, String group, int limit) {
+      throw new UnsupportedOperationException("the dispatcher does not list a group");
     }
 
     @Override

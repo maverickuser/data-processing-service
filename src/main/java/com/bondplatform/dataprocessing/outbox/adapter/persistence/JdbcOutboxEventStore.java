@@ -54,6 +54,16 @@ public class JdbcOutboxEventStore implements OutboxEventStore, OutboxDeliverySto
       LIMIT :limit
       """;
 
+  static final String FIND_PENDING_OF_GROUP =
+      """
+      SELECT id, destination, message_group, ordering_key, payload::text AS payload, attempt_count,
+        created_at
+      FROM data_processing.outbox_events
+      WHERE status = 'PENDING' AND destination = :destination AND message_group = :messageGroup
+      ORDER BY ordering_key, created_at, id
+      LIMIT :limit
+      """;
+
   static final String HAS_OLDER_PENDING =
       """
       SELECT EXISTS (
@@ -113,6 +123,18 @@ public class JdbcOutboxEventStore implements OutboxEventStore, OutboxDeliverySto
         FIND_DUE_GROUP_HEADS,
         new MapSqlParameterSource()
             .addValue("now", now.atOffset(ZoneOffset.UTC))
+            .addValue("limit", limit),
+        ROW_MAPPER);
+  }
+
+  @Override
+  public List<OutboxEvent> findPendingOfGroup(
+      OutboxDestination destination, String group, int limit) {
+    return jdbc.query(
+        FIND_PENDING_OF_GROUP,
+        new MapSqlParameterSource()
+            .addValue("destination", destination.name())
+            .addValue("messageGroup", group)
             .addValue("limit", limit),
         ROW_MAPPER);
   }

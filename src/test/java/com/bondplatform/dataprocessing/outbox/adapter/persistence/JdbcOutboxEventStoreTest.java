@@ -128,6 +128,21 @@ class JdbcOutboxEventStoreTest {
         .contains("ORDER BY e.created_at, e.id", "LIMIT :limit");
   }
 
+  // LLD 25.3: the reprocess catch-up reads one group's pending events, due or not, in order
+  @Test
+  void findsPendingEventsOfOneGroupInOrderDueOrNot() {
+    store.findPendingOfGroup(OutboxDestination.FILE_PROCESSING, "isin:INE121A07QY9", 7);
+
+    SqlParameterSource bound = queried(JdbcOutboxEventStore.FIND_PENDING_OF_GROUP);
+    assertThat(bound.getValue("destination")).isEqualTo("FILE_PROCESSING");
+    assertThat(bound.getValue("messageGroup")).isEqualTo("isin:INE121A07QY9");
+    assertThat(bound.getValue("limit")).isEqualTo(7);
+    assertThat(JdbcOutboxEventStore.FIND_PENDING_OF_GROUP)
+        .contains("status = 'PENDING'", "destination = :destination")
+        .contains("message_group = :messageGroup", "ORDER BY ordering_key", "LIMIT :limit")
+        .doesNotContain("next_attempt_at");
+  }
+
   @Test
   void asksForOlderPendingEventOfTheSameDestinationAndGroup() {
     when(jdbc.queryForObject(

@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.outbox.application;
 
+import com.bondplatform.dataprocessing.outbox.domain.OutboxDestination;
 import com.bondplatform.dataprocessing.outbox.domain.OutboxEvent;
 import java.time.Instant;
 import java.util.Collection;
@@ -21,6 +22,12 @@ public interface OutboxDeliveryStore {
    * oldest of its group.
    */
   List<OutboxEvent> findDueGroupHeads(Instant now, int limit);
+
+  /**
+   * Returns the pending events of one destination and group, due or not, in ordering-key order, at
+   * most {@code limit} of them.
+   */
+  List<OutboxEvent> findPendingOfGroup(OutboxDestination destination, String group, int limit);
 
   /** Tells whether a pending event of the same destination and group comes before this one. */
   boolean hasOlderPending(OutboxEvent event);

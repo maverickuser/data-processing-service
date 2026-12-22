@@ -77,6 +77,27 @@ class OutboxDeliveryIT extends PostgresIntegrationTest {
         .containsExactly(first);
   }
 
+  // LLD 25.3: the reprocess catch-up reads a group's pending events in order, due or not
+  @Test
+  void pendingEventsOfOneGroupAreReadInOrderDueOrNot() {
+    final UUID third = append(GROUP, 30L, T0);
+    final UUID first = append(GROUP, 10L, T0.plusSeconds(5));
+    final UUID second = append(GROUP, 20L, T0);
+    final UUID delivered = append(GROUP, 5L, T0);
+    delivery.markDelivered(delivered, T0);
+    delivery.recordFailedAttempt(first, 1, T0.plusSeconds(3600), "throttled");
+    append("trade-date:2026-09-22", 1L, T0);
+
+    assertThat(delivery.findPendingOfGroup(OutboxDestination.FILE_PROCESSING, GROUP, 10))
+        .extracting(OutboxEvent::id)
+        .containsExactly(first, second, third);
+    assertThat(delivery.findPendingOfGroup(OutboxDestination.FILE_PROCESSING, GROUP, 2))
+        .extracting(OutboxEvent::id)
+        .containsExactly(first, second);
+    assertThat(delivery.findPendingOfGroup(OutboxDestination.SECURITY_DETAILS, GROUP, 10))
+        .isEmpty();
+  }
+
   @Test
   void olderPendingEventIsFoundOnlyInTheSameDestinationAndGroup() {
     append(GROUP, 1L, T0);

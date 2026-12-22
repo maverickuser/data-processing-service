@@ -96,6 +96,20 @@ public class JdbcIngestionRequestRepository implements IngestionRequestRepositor
           AND acceptance_sequence > :acceptanceSequence AND status <> 'FAILED')
       """;
 
+  /** Byte order, as the group walk's; the label's job may be done while events behind it wait. */
+  static final String FIND_GROUPS_WITH_PENDING_DISPATCH =
+      """
+      SELECT DISTINCT e.message_group COLLATE "C" AS ordering_group
+      FROM data_processing.outbox_events e
+      WHERE e.status = 'PENDING' AND e.destination = 'FILE_PROCESSING'
+        AND EXISTS (
+          SELECT 1 FROM data_processing.ingestion_requests j
+          WHERE j.ordering_group = e.message_group
+            AND starts_with(j.idempotency_key, :keyPrefix))
+      ORDER BY 1
+      LIMIT :limit
+      """;
+
   /** Bounds every lock wait of the transaction, so a stuck admission cannot hold others up. */
   static final String LIMIT_LOCK_WAIT = "SELECT set_config('lock_timeout', '5s', true)";
 
@@ -219,6 +233,16 @@ public class JdbcIngestionRequestRepository implements IngestionRequestRepositor
             .addValue("acceptanceSequence", acceptanceSequence);
     return Boolean.TRUE.equals(
         jdbc.queryForObject(HAS_LATER_JOB_NOT_FAILED, parameters, Boolean.class));
+  }
+
+  @Override
+  public List<OrderingGroup> findGroupsWithPendingDispatch(String keyPrefix, int limit) {
+    MapSqlParameterSource parameters =
+        new MapSqlParameterSource().addValue("keyPrefix", keyPrefix).addValue("limit", limit);
+    return jdbc.query(
+        FIND_GROUPS_WITH_PENDING_DISPATCH,
+        parameters,
+        (row, rowNumber) -> new OrderingGroup(row.getString("ordering_group")));
   }
 
   private static StoredSubmission stored(ResultSet row, int rowNumber) throws SQLException {

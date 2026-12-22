@@ -1,9 +1,12 @@
 package com.bondplatform.dataprocessing.admission.adapter.config;
 
 import com.bondplatform.dataprocessing.admission.application.ReadmitStoredJobs;
+import com.bondplatform.dataprocessing.admission.application.ReprocessCatchUp;
 import com.bondplatform.dataprocessing.admission.domain.SubmissionValidator;
 import com.bondplatform.dataprocessing.contract.application.ContractRegistry;
 import com.bondplatform.dataprocessing.job.application.IngestionRequestRepository;
+import com.bondplatform.dataprocessing.outbox.application.OutboxDeliveryStore;
+import com.bondplatform.dataprocessing.outbox.application.OutboxDispatcher;
 import com.bondplatform.dataprocessing.outbox.application.OutboxEventStore;
 import com.bondplatform.dataprocessing.shared.supplier.IdSupplier;
 import java.time.Clock;
@@ -28,18 +31,29 @@ public class AdmissionConfiguration {
 
   /**
    * Returns the readmission of stored jobs, one read-committed transaction per ordering group (LLD
-   * section 25.2); no entry point calls it yet.
+   * section 25.2), with its catch-up delivery through the outbox dispatcher (section 25.3); no
+   * entry point calls it yet.
    */
   @Bean
   public ReadmitStoredJobs readmitStoredJobs(
       ContractRegistry contracts,
       IngestionRequestRepository requests,
       OutboxEventStore outbox,
+      OutboxDeliveryStore deliveries,
+      OutboxDispatcher dispatcher,
       PlatformTransactionManager transactionManager,
       Clock clock,
       IdSupplier idSupplier) {
     TransactionTemplate transactions = new TransactionTemplate(transactionManager);
     transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-    return new ReadmitStoredJobs(contracts, requests, outbox, transactions, clock, idSupplier);
+    return new ReadmitStoredJobs(
+        contracts,
+        requests,
+        outbox,
+        deliveries,
+        new ReprocessCatchUp(requests, deliveries, dispatcher, clock),
+        transactions,
+        clock,
+        idSupplier);
   }
 }

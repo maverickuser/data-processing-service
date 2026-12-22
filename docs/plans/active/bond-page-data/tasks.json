@@ -280,7 +280,7 @@
       "acceptance": [
         "AC-10: rerunnable and resumable by afterGroup; each group admitted once",
         "FM failed send after commit: batch stops SEND_FAILED; the next invocation with the label delivers the group's pending events (live ones behind included) before admitting",
-        "FM lock timeout and database failure mid-batch: group rolled back, nextGroup returned; resume admits it once; a commit whose connection is lost resumes ALREADY_ADMITTED and catch-up sends its event"
+        "FM lock timeout and database failure mid-batch: group rolled back, nextGroup returned; resume admits it once; a commit whose connection is lost resumes with the group SKIPPED (step 4) and the start-of-invocation catch-up sends its event"
       ],
       "test_ids": [
         "U-ADM-07",
