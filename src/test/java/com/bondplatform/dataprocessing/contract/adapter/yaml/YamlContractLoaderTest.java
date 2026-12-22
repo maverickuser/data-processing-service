@@ -97,25 +97,34 @@ class YamlContractLoaderTest {
     assertThat(contract.maxCombinedBytes()).isEqualTo(10_485_760L);
     assertThat(contract.scalars())
         .hasSize(14)
-        .contains(new JsonField("issuer_name", "$.issuerName", FieldType.TEXT))
+        .contains(new JsonField("issuer_name", "$.issuerName", FieldType.TEXT, false))
         .contains(
             new JsonField(
                 "total_issue_size",
                 "$.instrumentsVo.instruments.totalIssueSize",
-                FieldType.DECIMAL))
+                FieldType.DECIMAL,
+                false))
         .contains(
             new JsonField(
                 "seniority_repayment",
                 "$.instrumentsVo.instruments.seniorityRepayment",
-                FieldType.TEXT))
+                FieldType.TEXT,
+                false))
         .contains(
             new JsonField(
-                "original_face_value", "$.instrumentsVo.instruments.issuePrice", FieldType.DECIMAL))
-        .contains(
-            new JsonField("coupon_rate", "$.coupensVo.couponDetails.couponRate", FieldType.PERCENT))
+                "original_face_value",
+                "$.instrumentsVo.instruments.issuePrice",
+                FieldType.DECIMAL,
+                false))
         .contains(
             new JsonField(
-                "allotment_date", "$.instrumentsVo.instruments.allotmentDate", FieldType.DATE));
+                "coupon_rate", "$.coupensVo.couponDetails.couponRate", FieldType.PERCENT, false))
+        .contains(
+            new JsonField(
+                "allotment_date",
+                "$.instrumentsVo.instruments.allotmentDate",
+                FieldType.DATE,
+                false));
     assertThat(contract.collections())
         .extracting(JsonCollection::name)
         .containsExactly(
@@ -129,8 +138,8 @@ class YamlContractLoaderTest {
     assertThat(cashFlows.path())
         .isEqualTo("$.coupensVo.cashFlowScheduleDetails.cashFlowSchedule[*]");
     assertThat(cashFlows.fields())
-        .contains(new JsonField("event_type", "cashFlowsEvent", FieldType.TEXT))
-        .contains(new JsonField("new_face_value", "newFaceVal", FieldType.DECIMAL));
+        .contains(new JsonField("event_type", "cashFlowsEvent", FieldType.TEXT, false))
+        .contains(new JsonField("new_face_value", "newFaceVal", FieldType.DECIMAL, false));
   }
 
   @Test
@@ -285,6 +294,53 @@ class YamlContractLoaderTest {
         json.replace(
             "    path: $.listingDetails[*]", "    path: $.listingDetails[*]\n    dedupe: false"),
         "collections.listings.dedupe");
+  }
+
+  // U-JSON-22: the field key withholdRawValue is read, and is false unless set
+  @Test
+  void jsonFieldMayWithholdItsRawValue() {
+    String json = committed("nsdl-security-json-v4");
+
+    SourceContract.Json contract =
+        (SourceContract.Json)
+            loader.loadSourceContract(
+                json.replace(
+                        "{ path: $.issuerName, type: text }",
+                        "{ path: $.issuerName, type: text, withholdRawValue: true }")
+                    .replace(
+                        "{ path: cashFlowsEvent, type: text }",
+                        "{ path: cashFlowsEvent, type: text, withholdRawValue: false }"));
+
+    assertThat(contract.scalars())
+        .filteredOn(JsonField::withholdRawValue)
+        .containsExactly(new JsonField("issuer_name", "$.issuerName", FieldType.TEXT, true));
+    assertThat(contract.collections())
+        .flatExtracting(JsonCollection::fields)
+        .noneMatch(JsonField::withholdRawValue);
+    assertThat(((SourceContract.Json) loader.loadSourceContract(json)).scalars())
+        .as("absent means false")
+        .noneMatch(JsonField::withholdRawValue);
+  }
+
+  // U-JSON-22
+  @Test
+  void withholdRawValueMustBeTrueOrFalse() {
+    String json = committed("nsdl-security-json-v4");
+
+    assertThatThrownBy(
+            () ->
+                loader.loadSourceContract(
+                    json.replace(
+                        "{ path: $.issuerName, type: text }",
+                        "{ path: $.issuerName, type: text, withholdRawValue: yes please }")))
+        .isInstanceOf(ContractFormatException.class)
+        .hasMessageContaining("'scalars.issuer_name.withholdRawValue'")
+        .hasMessageContaining("expected true or false");
+    assertRejected(
+        json.replace(
+            "{ path: $.issuerName, type: text }",
+            "{ path: $.issuerName, type: text, withholdRawValues: true }"),
+        "scalars.issuer_name.withholdRawValues");
   }
 
   @Test

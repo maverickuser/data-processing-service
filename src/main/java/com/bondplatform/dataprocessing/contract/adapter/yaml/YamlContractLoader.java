@@ -33,6 +33,8 @@ import org.yaml.snakeyaml.error.YAMLException;
  *       setting the service does not implement, fails with its location instead of being ignored.
  * </ul>
  *
+ * <p>A JSON field may set {@code withholdRawValue: true}; it defaults to {@code false}.
+ *
  * <p>This class checks shape only. Whether the rules a contract names exist, and whether a mapping
  * fits its source contract, is checked by the contract validator.
  */
@@ -147,8 +149,13 @@ public final class YamlContractLoader {
     return fields.keys().stream()
         .map(
             name -> {
-              YamlMapping field = fields.mapping(name).allowingOnly("path", "type");
-              return new JsonField(name, field.text("path"), fieldType(field));
+              YamlMapping field =
+                  fields.mapping(name).allowingOnly("path", "type", "withholdRawValue");
+              return new JsonField(
+                  name,
+                  field.text("path"),
+                  fieldType(field),
+                  field.has("withholdRawValue") && field.flag("withholdRawValue"));
             })
         .toList();
   }

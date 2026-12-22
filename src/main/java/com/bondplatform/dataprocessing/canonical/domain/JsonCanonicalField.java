@@ -28,6 +28,8 @@ import org.jspecify.annotations.Nullable;
  * @param validationStatus whether the field passed
  * @param errors every problem with the field itself; empty when it passed, and for an unreachable
  *     field, whose problem is reported once as a {@link StructureIssue}
+ * @param rawValueWithheld whether the contract withholds the raw value from the field's reviewable
+ *     errors (LLD section 16); this record and the canonical evidence keep it either way
  */
 public record JsonCanonicalField(
     String name,
@@ -38,11 +40,20 @@ public record JsonCanonicalField(
     @Nullable String parsedValue,
     FieldType dataType,
     ValidationStatus validationStatus,
-    List<ValidationIssue> errors) {
+    List<ValidationIssue> errors,
+    boolean rawValueWithheld) {
 
   /** Copies the errors. */
   public JsonCanonicalField {
     errors = List.copyOf(errors);
+  }
+
+  /**
+   * Returns the value its reviewable errors may show: the raw value, or {@link SourceValue.Missing}
+   * when the contract withholds it.
+   */
+  public SourceValue reviewableRawValue() {
+    return rawValueWithheld ? new SourceValue.Missing() : rawValue;
   }
 
   /** Returns whether the field holds a valid value that may update business data. */

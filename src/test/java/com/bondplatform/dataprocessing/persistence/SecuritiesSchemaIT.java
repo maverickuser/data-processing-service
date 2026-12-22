@@ -14,9 +14,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * Test cases I-DB-01 (securities part), I-DB-02, I-DB-03, and I-DB-04, and the indexes of
- * migrations V12 to V14 (I-DB-05 builds them). The expected shapes below are the LLD section 22.1
- * definitions written out; a migration that drifts from them fails here.
+ * Test cases I-DB-01 (securities part), I-DB-02, I-DB-03, I-DB-04 and I-DB-08 (the shapes V16
+ * adds), and the indexes of migrations V12 to V14 (I-DB-05 builds them). The expected shapes below
+ * are the LLD section 22.1 definitions written out; a migration that drifts from them fails here.
  */
 class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
@@ -42,13 +42,14 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
   // I-DB-01
   @Test
-  void schemaHoldsExactlyTheSevenBusinessTables() {
+  void schemaHoldsExactlyTheEightBusinessTables() {
     assertThat(schema.tables(SCHEMA))
         .containsExactly(
             "securities",
             "security_cash_flows",
             "security_collateral_assets",
             "security_daily_market_summaries",
+            "security_guarantees",
             "security_listings",
             "security_ratings",
             "security_yields");
@@ -82,7 +83,35 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "details_request_count integer NOT NULL DEFAULT 0",
             "details_requested_at timestamp with time zone",
             "total_issue_size numeric",
-            "seniority_repayment text");
+            "seniority_repayment text",
+            // V16 (decision 0022), appended in LLD 15.3's order
+            "security_name text",
+            "former_issuer_name_1 text",
+            "former_issuer_name_2 text",
+            "former_issuer_name_3 text",
+            "issuer_cin text",
+            "issuer_nature text",
+            "industry_macro text",
+            "industry_sector text",
+            "industry text",
+            "industry_basic text",
+            "issue_mode text",
+            "tax_free text",
+            "income_tax_section text",
+            "subscription_opening_date date",
+            "subscription_scheduled_closing_date date",
+            "subscription_actual_closing_date date",
+            "guarantee_status text",
+            "redemption_type text",
+            "defaulted_redemption text",
+            "call_option_dates text",
+            "call_option_deadline text",
+            "call_option_notice text",
+            "call_option_price_basis text",
+            "put_option_dates text",
+            "put_option_deadline text",
+            "put_option_notice text",
+            "put_option_price_basis text");
     assertThat(schema.indexes(SCHEMA, "securities"))
         .containsExactly(
             "CREATE UNIQUE INDEX securities_pkey ON securities_data.securities"
@@ -110,7 +139,9 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "source_file text NOT NULL",
             "source_location text NOT NULL",
             "created_at timestamp with time zone NOT NULL",
-            "updated_at timestamp with time zone NOT NULL");
+            "updated_at timestamp with time zone NOT NULL",
+            // V16 (decision 0023)
+            "security_short_name text");
     assertThat(schema.indexes(SCHEMA, "security_daily_market_summaries"))
         .containsExactly(
             "CREATE INDEX security_daily_market_summaries_bse_by_isin"
@@ -158,6 +189,42 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
     assertThat(schema.columns(SCHEMA, "security_collateral_assets"))
         .containsExactlyElementsOf(
             appendOnlyColumns("asset_type text", "collateral_description text", "remarks text"));
+    assertThat(schema.columns(SCHEMA, "security_guarantees"))
+        .containsExactlyElementsOf(
+            appendOnlyColumns(
+                "guaranteed_by text",
+                "guarantee_nature text",
+                "other_details text",
+                "guarantee_percent numeric"));
+  }
+
+  // I-DB-08: the identity of LLD 22.1, named there, with empty values comparing equal
+  @Test
+  void guaranteesHaveOneUniqueIndexTreatingEmptyValuesAsEqual() {
+    assertThat(schema.indexes(SCHEMA, "security_guarantees"))
+        .containsExactly(
+            "CREATE UNIQUE INDEX security_guarantees_identity"
+                + " ON securities_data.security_guarantees USING btree"
+                + " (isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent)"
+                + " NULLS NOT DISTINCT",
+            "CREATE UNIQUE INDEX security_guarantees_pkey"
+                + " ON securities_data.security_guarantees USING btree (id)");
+  }
+
+  // I-DB-08
+  @Test
+  void guaranteePercentCannotBeNegativeAndEqualPercentsAreOneEntry() {
+    String insert =
+        "INSERT INTO securities_data.security_guarantees (id, isin, guarantee_percent, %s)"
+                .formatted(originColumns())
+            + " VALUES (?, ?, ?::numeric, %s) ON CONFLICT DO NOTHING".formatted(originValues());
+
+    assertThat(jdbc.sql(insert).params(UUID.randomUUID(), ISIN, "100").update()).isEqualTo(1);
+    assertThat(jdbc.sql(insert).params(UUID.randomUUID(), ISIN, "100.00").update()).isZero();
+    assertThat(jdbc.sql(insert).params(UUID.randomUUID(), ISIN, "0").update()).isEqualTo(1);
+    assertThatThrownBy(() -> jdbc.sql(insert).params(UUID.randomUUID(), ISIN, "-1").update())
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(count("security_guarantees")).isEqualTo(2);
   }
 
   // I-DB-01, I-DB-02
@@ -211,6 +278,7 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "security_cash_flows.isin -> securities.isin ON DELETE RESTRICT",
             "security_collateral_assets.isin -> securities.isin ON DELETE RESTRICT",
             "security_daily_market_summaries.isin -> securities.isin ON DELETE RESTRICT",
+            "security_guarantees.isin -> securities.isin ON DELETE RESTRICT",
             "security_listings.isin -> securities.isin ON DELETE RESTRICT",
             "security_ratings.isin -> securities.isin ON DELETE RESTRICT",
             "security_yields.isin -> security_daily_market_summaries.isin ON DELETE RESTRICT");
@@ -226,6 +294,7 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
           security_cash_flows|event_type|'Interest'
           security_listings|exchange_name|'NSE'
           security_collateral_assets|asset_type|'Book Debts'
+          security_guarantees|guarantee_nature|'Corporate'
           """)
   void entriesDifferingOnlyByEmptyFieldsAreOneEntry(String table, String column, String value) {
     String insert =

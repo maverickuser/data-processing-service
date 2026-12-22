@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.canonical.domain.JsonCanonicalField;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReader;
+import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReading;
 import com.bondplatform.dataprocessing.contract.domain.FieldType;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.contract.domain.SourceValue;
@@ -65,9 +66,14 @@ class ScalarPrecedenceResolverTest {
             "in/b.json",
             LATE,
             text("issuer_name", "-"),
-            READER.read(
-                "instrument_type", "$.instrumentType", FieldType.TEXT, new SourceValue.Null()),
-            READER.read(
+            JsonFieldReading.read(
+                READER,
+                "instrument_type",
+                "$.instrumentType",
+                FieldType.TEXT,
+                new SourceValue.Null()),
+            JsonFieldReading.read(
+                READER,
                 "coupon_type",
                 "$.coupensVo.couponDetails.couponType",
                 FieldType.TEXT,
@@ -103,6 +109,7 @@ class ScalarPrecedenceResolverTest {
   }
 
   private static JsonCanonicalField text(String name, String value) {
-    return READER.read(name, "$." + name, FieldType.TEXT, new SourceValue.Text(value));
+    return JsonFieldReading.read(
+        READER, name, "$." + name, FieldType.TEXT, new SourceValue.Text(value));
   }
 }

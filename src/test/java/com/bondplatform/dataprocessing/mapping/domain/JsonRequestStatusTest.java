@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.canonical.domain.JsonCanonicalField;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReader;
+import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReading;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFileCanonical;
 import com.bondplatform.dataprocessing.canonical.domain.ValidationIssue;
 import com.bondplatform.dataprocessing.contract.domain.FieldType;
@@ -47,6 +48,7 @@ class JsonRequestStatusTest {
   }
 
   private static JsonCanonicalField text(String value) {
-    return READER.read("coupon_type", "$.couponType", FieldType.TEXT, new SourceValue.Text(value));
+    return JsonFieldReading.read(
+        READER, "coupon_type", "$.couponType", FieldType.TEXT, new SourceValue.Text(value));
   }
 }

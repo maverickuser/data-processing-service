@@ -104,26 +104,34 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     CompletableFuture<Void> writer =
         CompletableFuture.runAsync(() -> writeUntilStopped(writing, writes));
 
+    // Only V12 to V14 run beside the writer: V16's ALTER TABLEs lock the securities and the
+    // summaries exclusively in one transaction and can deadlock with a concurrent write, which
+    // the deploy rule for V16 (no job queued or processing, LLD 22.1) excludes.
+    MigrationHandler indexesOnly =
+        new MigrationHandler(() -> migrationTo("14"), MigrationHandler::catalogOf);
     String applied;
     try {
       applied =
           assertTimeoutPreemptively(
               HARD_TIMEOUT,
-              () -> migration.handleRequest(Map.of(), new FixedLambdaContext()),
+              () -> indexesOnly.handleRequest(Map.of(), new FixedLambdaContext()),
               "a concurrent index build blocked");
     } finally {
       writing.set(false);
     }
     writer.get();
 
-    assertThat(applied).isEqualTo("applied migrations=4 schemaVersion=15");
+    assertThat(applied).isEqualTo("applied migrations=3 schemaVersion=14");
     assertThat(writes).hasPositiveValue();
     assertThat(invalidIndexes()).isEmpty();
     assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);
     List<Long> built = indexIds();
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
+        .as("the later migrations follow")
+        .isEqualTo("applied migrations=2 schemaVersion=16");
+    assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
         .as("re-running migrate changes nothing")
-        .isEqualTo("applied migrations=0 schemaVersion=15");
+        .isEqualTo("applied migrations=0 schemaVersion=16");
     assertThat(indexIds()).isEqualTo(built);
   }
 
@@ -187,7 +195,7 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     database.sql("DROP INDEX " + OTHER_INDEX).update();
 
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
-        .isEqualTo("applied migrations=4 schemaVersion=15");
+        .isEqualTo("applied migrations=5 schemaVersion=16");
     assertThat(history("12")).containsExactly("12 success=true");
     assertThat(invalidIndexes()).isEmpty();
     assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);
@@ -219,7 +227,7 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
                 + V12_INDEX
                 + " removedMigrations=none alignedMigrations=none");
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
-        .isEqualTo("applied migrations=4 schemaVersion=15");
+        .isEqualTo("applied migrations=5 schemaVersion=16");
     assertThat(history("12")).containsExactly("12 success=true");
     assertThat(invalidIndexes()).isEmpty();
     assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);
@@ -255,11 +263,15 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure(applicationFlyway.getConfiguration().getClassLoader())
+    migrationTo(version).migrate();
+  }
+
+  /** The migration function's Flyway, stopping at the given version. */
+  private Flyway migrationTo(String version) {
+    return Flyway.configure(applicationFlyway.getConfiguration().getClassLoader())
         .configuration(masterFlyway().get().getConfiguration())
         .target(version)
-        .load()
-        .migrate();
+        .load();
   }
 
   /**

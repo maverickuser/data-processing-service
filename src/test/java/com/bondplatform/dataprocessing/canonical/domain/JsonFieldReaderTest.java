@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bondplatform.dataprocessing.contract.domain.FieldPresence;
 import com.bondplatform.dataprocessing.contract.domain.FieldType;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
+import com.bondplatform.dataprocessing.contract.domain.SourceContract.JsonField;
 import com.bondplatform.dataprocessing.contract.domain.SourceValue;
 import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
 import java.math.BigDecimal;
@@ -42,7 +43,7 @@ class JsonFieldReaderTest {
       SourceValue value, FieldPresence presence) {
     for (FieldType type :
         List.of(FieldType.TEXT, FieldType.DATE, FieldType.DECIMAL, FieldType.PERCENT)) {
-      JsonCanonicalField field = reader.read("f", PATH, type, value);
+      JsonCanonicalField field = JsonFieldReading.read(reader, "f", PATH, type, value);
 
       assertThat(field)
           .isEqualTo(
@@ -55,7 +56,8 @@ class JsonFieldReaderTest {
                   null,
                   type,
                   ValidationStatus.PASSED,
-                  List.of()));
+                  List.of(),
+                  false));
       assertThat(field.isUsable()).isFalse();
     }
   }
@@ -221,7 +223,8 @@ class JsonFieldReaderTest {
   void unreachableFieldFailsWithoutAnErrorOfItsOwn() {
     JsonCanonicalField field =
         JsonFieldReader.unreachable(
-            "coupon_rate", "$.coupensVo.couponDetails.couponRate", FieldType.PERCENT);
+            new JsonField(
+                "coupon_rate", "$.coupensVo.couponDetails.couponRate", FieldType.PERCENT, true));
 
     assertThat(field)
         .isEqualTo(
@@ -234,12 +237,13 @@ class JsonFieldReaderTest {
                 null,
                 FieldType.PERCENT,
                 ValidationStatus.FAILED,
-                List.of()));
+                List.of(),
+                true));
     assertThat(field.isUsable()).isFalse();
   }
 
   private JsonCanonicalField read(FieldType type, SourceValue value) {
-    return reader.read("f", PATH, type, value);
+    return JsonFieldReading.read(reader, "f", PATH, type, value);
   }
 
   private ErrorCode error(FieldType type, SourceValue value) {

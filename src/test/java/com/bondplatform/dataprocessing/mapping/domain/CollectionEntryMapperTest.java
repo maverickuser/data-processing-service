@@ -8,6 +8,7 @@ import com.bondplatform.dataprocessing.canonical.domain.JsonCanonicalField;
 import com.bondplatform.dataprocessing.canonical.domain.JsonCanonicalizer;
 import com.bondplatform.dataprocessing.canonical.domain.JsonCollectionEntry;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReader;
+import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReading;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFileCanonical;
 import com.bondplatform.dataprocessing.canonical.domain.JsonRead;
 import com.bondplatform.dataprocessing.canonical.domain.NsdlContract;
@@ -153,12 +154,14 @@ class CollectionEntryMapperTest {
                         "$.cf[1]",
                         interest,
                         due,
-                        READER.read(
+                        JsonFieldReading.read(
+                            READER,
                             "amount_payable",
                             "$.cf[1].amountPayable",
                             FieldType.DECIMAL,
                             new SourceValue.Decimal(new BigDecimal("89400"))),
-                        READER.read(
+                        JsonFieldReading.read(
+                            READER,
                             "record_date",
                             "$.cf[1].recordDate",
                             FieldType.DATE,
@@ -309,6 +312,6 @@ class CollectionEntryMapperTest {
   }
 
   private static JsonCanonicalField text(String name, String value, FieldType type) {
-    return READER.read(name, "$." + name, type, new SourceValue.Text(value));
+    return JsonFieldReading.read(READER, name, "$." + name, type, new SourceValue.Text(value));
   }
 }
