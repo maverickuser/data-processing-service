@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke cases S-01, S-02, S-06 and S-07 (testing strategy): the deployed API answers and reaches
+# Smoke cases S-01, S-02 and S-06 to S-08 (testing strategy): the deployed API answers and reaches
 # PostgreSQL, and the screener routes exist behind their origin check. Requests are unsigned, carry
 # no origin secret, and need no AWS credentials. Nothing is created or asserted about data.
 set -euo pipefail
@@ -79,6 +79,15 @@ if refused_by_origin_check "$result"; then
   echo "S-07 passed: a wrong origin header was refused with 403 before the invalid parameter."
 else
   echo "::error::S-07 failed: GET /v1/screener/bonds?ratingGrade=NONE with a wrong origin header answered '$result'"
+  failures=$((failures + 1))
+fi
+
+# The position route (decision 0025) is deployed behind the origin check.
+result="$(request "$base_url/v1/screener/bonds/INE000000Z06/position")"
+if refused_by_origin_check "$result"; then
+  echo "S-08 passed: the position route exists and refused a request without the origin header with a no-store 403."
+else
+  echo "::error::S-08 failed: GET /v1/screener/bonds/INE000000Z06/position without the origin header answered '$result'"
   failures=$((failures + 1))
 fi
 
