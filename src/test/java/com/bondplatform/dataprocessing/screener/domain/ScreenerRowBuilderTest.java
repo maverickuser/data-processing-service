@@ -284,7 +284,13 @@ class ScreenerRowBuilderTest {
             volumes(),
             InterestSchedule.NONE,
             null,
-            false);
+            false,
+            null,
+            null,
+            List.of(),
+            null,
+            null,
+            null);
 
     ScreenerBond bond = builder.build(security, List.of(), AS_OF);
 
@@ -350,6 +356,109 @@ class ScreenerRowBuilderTest {
     assertThat(bond.shownYield()).isNull();
   }
 
+  /** Test case U-SCR-32: names and industry are kept as stored but trimmed, blank as unknown. */
+  @Test
+  void carriesTheNamesAndIndustryTrimmedAndFormerNamesInOrderWithoutNulls() {
+    ScreenerBond bond =
+        builder.build(
+            withNames(
+                "  9.25% NCD Series IV ",
+                "ABHFL26 ",
+                List.of(" Old One", "   ", "Old Three"),
+                "\u2003Housing Finance Company "),
+            List.of(),
+            AS_OF);
+
+    assertThat(bond.bondName()).isEqualTo("9.25% NCD Series IV");
+    assertThat(bond.bseShortName()).isEqualTo("ABHFL26");
+    assertThat(bond.formerIssuerNames()).containsExactly("Old One", "Old Three");
+    assertThat(bond.industry()).isEqualTo("Housing Finance Company");
+  }
+
+  @Test
+  void leavesBlankOrMissingNamesAndIndustryNull() {
+    ScreenerBond blank = builder.build(withNames(" ", "\t", List.of(), "\u2003"), List.of(), AS_OF);
+    ScreenerBond missing = builder.build(withNames(null, null, List.of(), null), List.of(), AS_OF);
+
+    for (ScreenerBond bond : List.of(blank, missing)) {
+      assertThat(bond.bondName()).isNull();
+      assertThat(bond.bseShortName()).isNull();
+      assertThat(bond.formerIssuerNames()).isEmpty();
+      assertThat(bond.industry()).isNull();
+    }
+  }
+
+  /** Test case U-SCR-36: the row keeps the derived values, not the stored texts. */
+  @Test
+  void derivesTaxTreatmentAndListedSharesFromTheStoredTexts() {
+    ScreenerSecurityRow base = security();
+    ScreenerBond listedFree = builder.build(withTexts(base, " yes ", "L12345"), List.of(), AS_OF);
+    ScreenerBond unlistedTaxable = builder.build(withTexts(base, "No", "u999"), List.of(), AS_OF);
+    ScreenerBond unknown = builder.build(withTexts(base, "Maybe", "F111"), List.of(), AS_OF);
+    ScreenerBond none = builder.build(withTexts(base, null, null), List.of(), AS_OF);
+
+    assertThat(listedFree.taxTreatment()).isEqualTo(TaxTreatment.TAX_FREE);
+    assertThat(listedFree.sharesListed()).isEqualTo(SharesListed.LISTED);
+    assertThat(unlistedTaxable.taxTreatment()).isEqualTo(TaxTreatment.TAXABLE);
+    assertThat(unlistedTaxable.sharesListed()).isEqualTo(SharesListed.NOT_LISTED);
+    assertThat(unknown.taxTreatment()).isEqualTo(TaxTreatment.NOT_KNOWN);
+    assertThat(unknown.sharesListed()).isEqualTo(SharesListed.NOT_KNOWN);
+    assertThat(none.taxTreatment()).isEqualTo(TaxTreatment.NOT_KNOWN);
+    assertThat(none.sharesListed()).isEqualTo(SharesListed.NOT_KNOWN);
+  }
+
+  private static ScreenerSecurityRow withNames(
+      @Nullable String bondName,
+      @Nullable String shortName,
+      List<String> formerNames,
+      @Nullable String industry) {
+    ScreenerSecurityRow base = security();
+    return new ScreenerSecurityRow(
+        base.isin(),
+        base.issuerName(),
+        base.bseScripCode(),
+        base.couponRate(),
+        base.redemptionDate(),
+        base.issuerOwnershipType(),
+        base.collateralStatus(),
+        base.seniorityRepayment(),
+        base.lastTrade(),
+        base.tradedVolumes(),
+        base.interestSchedule(),
+        base.yieldToMaturity(),
+        base.hasPartialRedemption(),
+        bondName,
+        shortName,
+        formerNames,
+        industry,
+        base.taxFree(),
+        base.issuerCin());
+  }
+
+  private static ScreenerSecurityRow withTexts(
+      ScreenerSecurityRow base, @Nullable String taxFree, @Nullable String issuerCin) {
+    return new ScreenerSecurityRow(
+        base.isin(),
+        base.issuerName(),
+        base.bseScripCode(),
+        base.couponRate(),
+        base.redemptionDate(),
+        base.issuerOwnershipType(),
+        base.collateralStatus(),
+        base.seniorityRepayment(),
+        base.lastTrade(),
+        base.tradedVolumes(),
+        base.interestSchedule(),
+        base.yieldToMaturity(),
+        base.hasPartialRedemption(),
+        base.bondName(),
+        base.bseShortName(),
+        base.formerIssuerNames(),
+        base.industry(),
+        taxFree,
+        issuerCin);
+  }
+
   private static ScreenerSecurityRow withYield(@Nullable YieldFigure figure) {
     ScreenerSecurityRow base = security();
     return new ScreenerSecurityRow(
@@ -365,7 +474,13 @@ class ScreenerRowBuilderTest {
         base.tradedVolumes(),
         base.interestSchedule(),
         figure,
-        base.hasPartialRedemption());
+        base.hasPartialRedemption(),
+        null,
+        null,
+        List.of(),
+        null,
+        null,
+        null);
   }
 
   private static Arguments row(
@@ -414,7 +529,13 @@ class ScreenerRowBuilderTest {
             dates("2026-06-08", "2027-06-08", "2028-06-08", "2029-06-08"),
             dates("2025-06-09", "2026-06-08", "2027-06-08", "2028-06-08", "2029-06-08")),
         null,
-        false);
+        false,
+        null,
+        null,
+        List.of(),
+        null,
+        null,
+        null);
   }
 
   /** Returns ISO dates as a list, in the order given. */

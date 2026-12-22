@@ -127,6 +127,12 @@ class ScreenerCopyLoaderTest {
         new TradedVolumes(volumes),
         InterestSchedule.NONE,
         null,
-        false);
+        false,
+        null,
+        null,
+        List.of(),
+        null,
+        null,
+        null);
   }
 }

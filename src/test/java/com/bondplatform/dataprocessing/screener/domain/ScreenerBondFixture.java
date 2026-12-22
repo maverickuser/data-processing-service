@@ -30,6 +30,12 @@ final class ScreenerBondFixture {
   private RepaymentPriority repaymentPriority = RepaymentPriority.NOT_KNOWN;
   private IssuerType issuerType = IssuerType.NOT_KNOWN;
   private YieldFigure yieldToMaturity = YieldFigure.absent(YieldReason.NOT_YET_COMPUTED);
+  private @Nullable String bondName;
+  private @Nullable String bseShortName;
+  private List<String> formerIssuerNames = List.of();
+  private @Nullable String industry;
+  private TaxTreatment taxTreatment = TaxTreatment.NOT_KNOWN;
+  private SharesListed sharesListed = SharesListed.NOT_KNOWN;
 
   ScreenerBondFixture() {
     for (VolumePeriod period : VolumePeriod.values()) {
@@ -106,6 +112,36 @@ final class ScreenerBondFixture {
     return this;
   }
 
+  ScreenerBondFixture bondName(@Nullable String name) {
+    bondName = name;
+    return this;
+  }
+
+  ScreenerBondFixture shortName(@Nullable String name) {
+    bseShortName = name;
+    return this;
+  }
+
+  ScreenerBondFixture formerNames(String... names) {
+    formerIssuerNames = List.of(names);
+    return this;
+  }
+
+  ScreenerBondFixture industry(@Nullable String name) {
+    industry = name;
+    return this;
+  }
+
+  ScreenerBondFixture tax(TaxTreatment value) {
+    taxTreatment = value;
+    return this;
+  }
+
+  ScreenerBondFixture listed(SharesListed value) {
+    sharesListed = value;
+    return this;
+  }
+
   /** Gives the row a shown yield (0.0769 is 7.69%). */
   ScreenerBondFixture ytm(String value) {
     yieldToMaturity = YieldFigure.shown(new BigDecimal(value));
@@ -152,6 +188,12 @@ final class ScreenerBondFixture {
         issuerType,
         defaultOnRecord,
         CreditEnhancement.anyMarked(ratings),
-        yieldToMaturity);
+        yieldToMaturity,
+        bondName,
+        bseShortName,
+        formerIssuerNames,
+        industry,
+        taxTreatment,
+        sharesListed);
   }
 }

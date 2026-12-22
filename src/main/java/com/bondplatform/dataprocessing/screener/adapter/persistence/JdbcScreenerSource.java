@@ -146,7 +146,14 @@ public class JdbcScreenerSource implements ScreenerSource {
         tradedVolumes(row),
         cashFlows.schedule(),
         yieldFigure(row),
-        cashFlows.hasPartialRedemption());
+        cashFlows.hasPartialRedemption(),
+        // Decision 0024's columns are read from D-4b1; until then the row carries none of them.
+        null,
+        null,
+        List.of(),
+        null,
+        null,
+        null);
   }
 
   /**

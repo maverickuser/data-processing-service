@@ -29,7 +29,13 @@ import org.jspecify.annotations.Nullable;
  * @param seniority every repayment priority with its count
  * @param interestFrequency every interest frequency with its count
  * @param structure every structure with its count
+ * @param taxTreatment every tax treatment with its count (decision 0024)
+ * @param sharesListed every listed-shares value with its count (decision 0024)
  * @param issuers the top issuers by count then name, then each selected issuer that is missing
+ * @param industries the top industries by count then name, then each selected industry that is
+ *     missing (decision 0024)
+ * @param industryNotKnownCount the rows without an industry that pass every filter except the
+ *     industry group
  * @param couponHistogram the coupon bins
  * @param maturityHistogram the maturity bins
  * @param priceHistogram the close-price bins (decision 0013)
@@ -45,7 +51,11 @@ public record ScreenerFacets(
     List<ValueCount<RepaymentPriority>> seniority,
     List<ValueCount<InterestFrequency>> interestFrequency,
     List<ValueCount<Structure>> structure,
+    List<ValueCount<TaxTreatment>> taxTreatment,
+    List<ValueCount<SharesListed>> sharesListed,
     List<IssuerCount> issuers,
+    List<IndustryCount> industries,
+    int industryNotKnownCount,
     CouponHistogram couponHistogram,
     MaturityHistogram maturityHistogram,
     PriceHistogram priceHistogram,
@@ -81,7 +91,10 @@ public record ScreenerFacets(
     seniority = List.copyOf(seniority);
     interestFrequency = List.copyOf(interestFrequency);
     structure = List.copyOf(structure);
+    taxTreatment = List.copyOf(taxTreatment);
+    sharesListed = List.copyOf(sharesListed);
     issuers = List.copyOf(issuers);
+    industries = List.copyOf(industries);
   }
 
   /**
@@ -94,8 +107,8 @@ public record ScreenerFacets(
    *     from it
    * @param issuerSearch text the listed issuer names contain, ignoring case, or {@code null} for
    *     all
-   * @return the totals, the seven chip groups, the issuers, the three histograms and the
-   *     credit-enhanced count
+   * @return the totals, the nine chip groups, the issuers, the industries, the three histograms and
+   *     the credit-enhanced count
    * @throws IllegalArgumentException if {@code issuerSearch} is longer than 64 characters
    */
   public static ScreenerFacets of(
@@ -118,6 +131,10 @@ public record ScreenerFacets(
     Tally<RepaymentPriority> priorities = new Tally<>(RepaymentPriority.class);
     Tally<InterestFrequency> frequencies = new Tally<>(InterestFrequency.class);
     Tally<Structure> structures = new Tally<>(Structure.class);
+    Tally<TaxTreatment> taxTreatments = new Tally<>(TaxTreatment.class);
+    Tally<SharesListed> sharesListed = new Tally<>(SharesListed.class);
+    int industryNotKnown = 0;
+    Map<String, Integer> industryCounts = new HashMap<>();
     int[] couponBins = new int[COUPON_BINS];
     int[] maturityBins = new int[MATURITY_BINS];
     int[] priceBins = new int[PriceHistogram.EDGES.size()];
@@ -156,6 +173,15 @@ public record ScreenerFacets(
       structures.addIf(counts(failed, FacetGroup.STRUCTURE), row.structure());
       if (counts(failed, FacetGroup.ISSUER) && row.issuerName() != null) {
         issuerCounts.merge(row.issuerName(), 1, Integer::sum);
+      }
+      taxTreatments.addIf(counts(failed, FacetGroup.TAX_TREATMENT), row.taxTreatment());
+      sharesListed.addIf(counts(failed, FacetGroup.SHARES_LISTED), row.sharesListed());
+      if (counts(failed, FacetGroup.INDUSTRY)) {
+        if (row.industry() == null) {
+          industryNotKnown++;
+        } else {
+          industryCounts.merge(row.industry(), 1, Integer::sum);
+        }
       }
       if (counts(failed, FacetGroup.COUPON)) {
         BigDecimal coupon = row.couponRate();
@@ -196,7 +222,13 @@ public record ScreenerFacets(
         priorities.counts(),
         frequencies.counts(),
         structures.counts(),
-        issuers(issuerCounts, issuerSearch, filters.issuers()),
+        taxTreatments.counts(),
+        sharesListed.counts(),
+        topCounts(issuerCounts, issuerSearch, filters.issuers()),
+        topCounts(industryCounts, null, filters.industries()).stream()
+            .map(industry -> new IndustryCount(industry.name(), industry.count()))
+            .toList(),
+        industryNotKnown,
         new CouponHistogram(couponBins(couponBins), couponUnknown),
         new MaturityHistogram(maturityBins(maturityBins), maturityUnknown, matured),
         PriceHistogram.of(priceBins, priceUnknown),
@@ -225,7 +257,8 @@ public record ScreenerFacets(
     return low;
   }
 
-  private static List<IssuerCount> issuers(
+  /** Lists the top names by count then name, then each selected name that is missing. */
+  private static List<IssuerCount> topCounts(
       Map<String, Integer> counts, @Nullable String search, Set<String> selected) {
     Comparator<IssuerCount> order =
         Comparator.comparingInt(IssuerCount::count)
@@ -333,6 +366,15 @@ public record ScreenerFacets(
    * @param count its rows that pass every filter except {@code issuer}; may be 0 for a selected one
    */
   public record IssuerCount(String name, int count) {}
+
+  /**
+   * One industry and its count (decision 0024).
+   *
+   * @param name the finest industry level as stored
+   * @param count its rows that pass every filter except the industry group; may be 0 for a selected
+   *     one
+   */
+  public record IndustryCount(String name, int count) {}
 
   /**
    * A coupon bin holding coupons in {@code [from, to)}.

@@ -82,7 +82,11 @@ class ListScreenerBondsTest {
           Set.of(),
           false,
           PriceRange.WHOLE,
-          false);
+          false,
+          Set.of(),
+          false,
+          Set.of(),
+          Set.of());
 
   private final List<ScreenerBond> rows = mixedRows(0, 1_234, 20261130L);
   private final SettableHolder holder = new SettableHolder(copy(rows));
@@ -312,7 +316,11 @@ class ListScreenerBondsTest {
             Set.of(),
             false,
             PriceRange.WHOLE,
-            false);
+            false,
+            Set.of(),
+            false,
+            Set.of(),
+            Set.of());
 
     assertThat(scopeOf(joined)).isNotEqualTo(scopeOf(split));
     assertThat(scopeOf(smuggled)).isNotEqualTo(scopeOf(real));
@@ -417,7 +425,11 @@ class ListScreenerBondsTest {
         Set.of(),
         false,
         PriceRange.WHOLE,
-        false);
+        false,
+        Set.of(),
+        false,
+        Set.of(),
+        Set.of());
   }
 
   @Test
@@ -583,7 +595,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -599,7 +615,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -615,7 +635,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -631,7 +655,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -647,7 +675,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -663,7 +695,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -679,7 +715,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -695,7 +735,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -711,7 +755,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -727,7 +775,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -743,7 +795,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -759,7 +815,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -775,7 +835,11 @@ class ListScreenerBondsTest {
                 Set.of(Structure.REGULAR),
                 false,
                 PriceRange.WHOLE,
-                false),
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()),
             new ScreenerFilters(
                 null,
                 Set.of(),
@@ -791,7 +855,11 @@ class ListScreenerBondsTest {
                 Set.of(),
                 true,
                 PriceRange.WHOLE,
-                false));
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                Set.of()));
     variants = new ArrayList<>(variants);
     // Decision 0013: each new filter changes the scope; 1000 and 1000.00 share one
     variants.add(withPrice(new PriceRange(new BigDecimal("1000"), null), false));
@@ -887,7 +955,11 @@ class ListScreenerBondsTest {
         none.structures(),
         none.hideDefaults(),
         price,
-        creditEnhancedOnly);
+        creditEnhancedOnly,
+        Set.of(),
+        false,
+        Set.of(),
+        Set.of());
   }
 
   private static ScreenerFilters withQuery(String query) {
@@ -906,7 +978,11 @@ class ListScreenerBondsTest {
         Set.of(),
         false,
         PriceRange.WHOLE,
-        false);
+        false,
+        Set.of(),
+        false,
+        Set.of(),
+        Set.of());
   }
 
   @Test
@@ -1017,7 +1093,11 @@ class ListScreenerBondsTest {
             Set.of(),
             true,
             PriceRange.WHOLE,
-            false);
+            false,
+            Set.of(),
+            false,
+            Set.of(),
+            Set.of());
 
     String scope =
         ScreenerListScope.of(wide, ScreenerSort.ISSUER, SortOrder.DESC, PERIOD, false, null);
@@ -1145,6 +1225,10 @@ class ListScreenerBondsTest {
         Set.of(),
         false,
         PriceRange.WHOLE,
-        false);
+        false,
+        Set.of(),
+        false,
+        Set.of(),
+        Set.of());
   }
 }

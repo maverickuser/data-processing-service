@@ -77,6 +77,12 @@ class ScreenerBondTest {
         IssuerType.NOT_KNOWN,
         false,
         false,
-        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 }

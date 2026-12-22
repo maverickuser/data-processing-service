@@ -19,7 +19,9 @@ import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
@@ -395,6 +397,12 @@ class GetScreenerBondDetailTest {
         bond.issuerType(),
         bond.defaultOnRecord(),
         bond.creditEnhanced(),
-        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED));
+        YieldFigure.absent(YieldReason.NOT_YET_COMPUTED),
+        null,
+        null,
+        List.of(),
+        null,
+        TaxTreatment.NOT_KNOWN,
+        SharesListed.NOT_KNOWN);
   }
 }

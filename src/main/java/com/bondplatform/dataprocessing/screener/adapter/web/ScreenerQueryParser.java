@@ -355,7 +355,12 @@ public final class ScreenerQueryParser {
         enums(query, "structure", Structure.values()),
         flag(query, "hideDefaults"),
         priceRange(query),
-        flag(query, "creditEnhanced"));
+        flag(query, "creditEnhanced"),
+        // Decision 0024's parameters are parsed from D-4b3; until then they are never set.
+        Set.of(),
+        false,
+        Set.of(),
+        Set.of());
   }
 
   private static @Nullable String searchText(Map<String, List<String>> query) {

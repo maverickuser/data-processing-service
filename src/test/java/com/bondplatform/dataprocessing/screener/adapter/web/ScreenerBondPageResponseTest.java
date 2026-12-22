@@ -9,7 +9,9 @@ import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -114,7 +116,13 @@ class ScreenerBondPageResponseTest {
             IssuerType.NOT_KNOWN,
             false,
             false,
-            figure);
+            figure,
+            null,
+            null,
+            List.of(),
+            null,
+            TaxTreatment.NOT_KNOWN,
+            SharesListed.NOT_KNOWN);
     return ResponseJson.tree(
             ScreenerBondPageResponse.of(
                 new ScreenerBondList(

@@ -217,6 +217,13 @@ class JdbcScreenerSourceTest {
     assertThat(row.isin()).isEqualTo(Isin.of(ISIN));
     assertThat(row.issuerName()).isEqualTo("ABHFL");
     assertThat(row.bseScripCode()).isEqualTo("975321");
+    // Decision 0024's fields are read from D-4b1; until then the row carries none of them.
+    assertThat(row.bondName()).isNull();
+    assertThat(row.bseShortName()).isNull();
+    assertThat(row.formerIssuerNames()).isEmpty();
+    assertThat(row.industry()).isNull();
+    assertThat(row.taxFree()).isNull();
+    assertThat(row.issuerCin()).isNull();
     assertThat(row.couponRate()).isEqualTo(new BigDecimal("8.9400"));
     assertThat(row.redemptionDate()).isEqualTo(LocalDate.parse("2029-06-08"));
     assertThat(row.issuerOwnershipType()).isEqualTo("Non PSU");

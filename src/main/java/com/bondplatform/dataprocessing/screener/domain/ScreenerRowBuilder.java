@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -37,7 +38,9 @@ public final class ScreenerRowBuilder {
    * InterestSchedule#frequency}, the structure {@link Structure#of}, and the issuer type, backing
    * and repayment priority come from their stored values. The income per ₹1 lakh face value a year
    * is the coupon times 1,000, exactly, and {@code null} without a coupon or for {@link
-   * Structure#PART_REPAYMENT}.
+   * Structure#PART_REPAYMENT}. Since decision 0024 the bond name, BSE short name, former issuer
+   * names and industry are kept trimmed (blank is {@code null}), and the tax treatment and listed
+   * shares are derived from the stored {@code tax_free} text and CIN.
    *
    * @param security the security's loaded scalar values, latest trade, volumes and cash-flow inputs
    * @param currentRatings each agency's current rating of the security, in any order
@@ -75,7 +78,25 @@ public final class ScreenerRowBuilder {
         IssuerType.forOwnershipType(security.issuerOwnershipType()),
         ratings.stream().anyMatch(rating -> rating.notch() == Notch.D),
         CreditEnhancement.anyMarked(ratings),
-        stored == null ? YieldFigure.absent(YieldReason.NOT_YET_COMPUTED) : stored);
+        stored == null ? YieldFigure.absent(YieldReason.NOT_YET_COMPUTED) : stored,
+        trimmed(security.bondName()),
+        trimmed(security.bseShortName()),
+        security.formerIssuerNames().stream()
+            .map(ScreenerRowBuilder::trimmed)
+            .filter(Objects::nonNull)
+            .toList(),
+        trimmed(security.industry()),
+        TaxTreatment.ofTaxFree(security.taxFree()),
+        SharesListed.ofCin(security.issuerCin()));
+  }
+
+  /** Returns a stored text trimmed, or {@code null} when it is {@code null} or blank. */
+  private static @Nullable String trimmed(@Nullable String text) {
+    if (text == null) {
+      return null;
+    }
+    String value = text.strip();
+    return value.isEmpty() ? null : value;
   }
 
   private static @Nullable BigDecimal incomePerLakhFaceValuePerYear(

@@ -306,6 +306,132 @@ class ScreenerBondMatcherTest {
   }
 
   @Test
+  void queryWordsMatchBondNameShortNameAndFormerNamesIgnoringCase() {
+    ScreenerBond row =
+        bond("INE000000031")
+            .issuer("Issuer Ltd")
+            .bondName("9.25% Secured Redeemable NCD Series IV")
+            .shortName("ABHFL26")
+            .formerNames("Old Housing Finance", "Older Name")
+            .build();
+    ScreenerBond plain = bond("INE000000032").issuer("Other Ltd").build();
+
+    for (String query :
+        List.of(
+            "redeemable",
+            "SERIES iv",
+            "abhfl",
+            "old housing",
+            "OLDER",
+            "series ABHFL26",
+            "issuer older",
+            "ine000000031 abhfl26 redeemable")) {
+      assertThat(matching(filters(b -> b.query = query), row, plain))
+          .as(query)
+          .containsExactly(row);
+    }
+    assertThat(matching(filters(b -> b.query = "redeemable tata"), row, plain)).isEmpty();
+    assertThat(matching(filters(b -> b.query = "9.25% [a]"), row, plain)).isEmpty();
+  }
+
+  @Test
+  void nullNameShortNameOrIndustryNeverMatchesAndNeverThrows() {
+    ScreenerBond nothing = bond("INE000000033").issuer(null).scripCode(null).build();
+    ScreenerBond blankName = bond("INE000000034").bondName("x").shortName("y").build();
+
+    assertThat(matching(filters(b -> b.query = "x"), nothing, blankName))
+        .containsExactly(blankName);
+    assertThat(matching(filters(b -> b.query = "null"), nothing, blankName)).isEmpty();
+    assertThat(matching(filters(b -> b.industries = Set.of("null")), nothing)).isEmpty();
+    assertThat(matching(filters(b -> b.industryNotKnown = true), nothing)).containsExactly(nothing);
+  }
+
+  @Test
+  void queryWordLongerThanEveryNewFieldDoesNotMatch() {
+    ScreenerBond row =
+        bond("INE000000035").bondName("ab").shortName("cd").formerNames("ef").build();
+
+    assertThat(matching(filters(b -> b.query = "abc"), row)).isEmpty();
+    assertThat(matching(filters(b -> b.query = "cde"), row)).isEmpty();
+    assertThat(matching(filters(b -> b.query = "efg"), row)).isEmpty();
+  }
+
+  @Test
+  void industryGroupMatchesSelectedNameExactlyOrMissingIndustryWhenAsked() {
+    ScreenerBond finance = bond("INE000000036").industry("Housing Finance Company").build();
+    ScreenerBond bank = bond("INE000000037").industry("Banking").build();
+    ScreenerBond unknown = bond("INE000000038").build();
+
+    assertThat(
+            matching(
+                filters(b -> b.industries = Set.of("Banking", "Housing Finance Company")),
+                finance,
+                bank,
+                unknown))
+        .containsExactly(finance, bank);
+    assertThat(matching(filters(b -> b.industries = Set.of("banking")), finance, bank, unknown))
+        .isEmpty();
+    assertThat(matching(filters(b -> b.industryNotKnown = true), finance, bank, unknown))
+        .containsExactly(unknown);
+    assertThat(
+            matching(
+                filters(
+                    b -> {
+                      b.industries = Set.of("Banking");
+                      b.industryNotKnown = true;
+                    }),
+                finance,
+                bank,
+                unknown))
+        .containsExactly(bank, unknown);
+  }
+
+  @Test
+  void taxTreatmentAndSharesListedAreChipGroupsOrWithinAndAcrossGroups() {
+    ScreenerBond freeListed =
+        bond("INE000000039").tax(TaxTreatment.TAX_FREE).listed(SharesListed.LISTED).build();
+    ScreenerBond taxableListed =
+        bond("INE000000040").tax(TaxTreatment.TAXABLE).listed(SharesListed.LISTED).build();
+    ScreenerBond taxableUnlisted =
+        bond("INE000000041").tax(TaxTreatment.TAXABLE).listed(SharesListed.NOT_LISTED).build();
+    ScreenerBond unknown = bond("INE000000042").build();
+    ScreenerBond[] rows = {freeListed, taxableListed, taxableUnlisted, unknown};
+
+    assertThat(
+            matching(
+                filters(
+                    b -> b.taxTreatments = Set.of(TaxTreatment.TAX_FREE, TaxTreatment.NOT_KNOWN)),
+                rows))
+        .containsExactly(freeListed, unknown);
+    assertThat(matching(filters(b -> b.sharesListed = Set.of(SharesListed.NOT_LISTED)), rows))
+        .containsExactly(taxableUnlisted);
+    assertThat(
+            matching(
+                filters(
+                    b -> {
+                      b.taxTreatments = Set.of(TaxTreatment.TAXABLE);
+                      b.sharesListed = Set.of(SharesListed.LISTED);
+                    }),
+                rows))
+        .containsExactly(taxableListed);
+  }
+
+  @Test
+  void newGroupsLeftUnsetKeepEveryRowWhateverItsNewFieldsHold() {
+    ScreenerBond plain = bond("INE000000043").build();
+    ScreenerBond full =
+        bond("INE000000044")
+            .industry("Banking")
+            .tax(TaxTreatment.TAXABLE)
+            .listed(SharesListed.LISTED)
+            .build();
+    ScreenerBondMatcher matcher = new ScreenerBondMatcher(ScreenerFilters.NONE, AS_OF);
+
+    assertThat(matcher.failedFacetGroups(plain)).isZero();
+    assertThat(matcher.failedFacetGroups(full)).isZero();
+  }
+
+  @Test
   void failedFacetGroupsNamesEachLeftOutGroupTheRowFails() {
     ScreenerBond row =
         bond("INE000000009")
@@ -330,6 +456,9 @@ class ScreenerBondMatcherTest {
               b.maturity = new MaturityRange(BigDecimal.ZERO, BigDecimal.ONE);
               b.price = new PriceRange(null, new BigDecimal("1000"));
               b.creditEnhancedOnly = true;
+              b.industries = Set.of("Banking");
+              b.taxTreatments = Set.of(TaxTreatment.TAX_FREE);
+              b.sharesListed = Set.of(SharesListed.LISTED);
             });
     int allGroups = 0;
     for (FacetGroup group : FacetGroup.values()) {
@@ -345,6 +474,20 @@ class ScreenerBondMatcherTest {
             new ScreenerBondMatcher(filters(b -> b.grades = Set.of(RatingGrade.AA)), AS_OF)
                 .failedFacetGroups(row))
         .isEqualTo(FacetGroup.RATING_GRADE.bit());
+    assertThat(
+            new ScreenerBondMatcher(filters(b -> b.industryNotKnown = true), AS_OF)
+                .failedFacetGroups(bond("INE000000045").industry("Banking").build()))
+        .isEqualTo(FacetGroup.INDUSTRY.bit());
+    assertThat(
+            new ScreenerBondMatcher(
+                    filters(b -> b.taxTreatments = Set.of(TaxTreatment.TAXABLE)), AS_OF)
+                .failedFacetGroups(row))
+        .isEqualTo(FacetGroup.TAX_TREATMENT.bit());
+    assertThat(
+            new ScreenerBondMatcher(
+                    filters(b -> b.sharesListed = Set.of(SharesListed.LISTED)), AS_OF)
+                .failedFacetGroups(row))
+        .isEqualTo(FacetGroup.SHARES_LISTED.bit());
   }
 
   @Test

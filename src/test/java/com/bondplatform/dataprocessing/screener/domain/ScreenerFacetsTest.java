@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.CouponBin;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.IndustryCount;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.IssuerCount;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.MaturityBin;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.ValueCount;
@@ -115,6 +116,126 @@ class ScreenerFacetsTest {
     assertThat(count(facets.security(), Backing.SECURED)).isEqualTo(1);
     assertThat(count(facets.security(), Backing.UNSECURED)).isZero();
     assertThat(count(facets.issuerType(), IssuerType.NOT_KNOWN)).isEqualTo(1);
+    assertThat(facets.totals().matching()).isEqualTo(1);
+  }
+
+  @Test
+  void rowsWithoutDecision0024ValuesLeaveTheNewPartsEmptyAndTheOldPartsAsTheyWere() {
+    List<ScreenerBond> rows = new ArrayList<>();
+    for (int i = 0; i < 7; i++) {
+      rows.add(bond("INE00000010" + i).issuer("X" + i % 3).rated("CRISIL", "CRISIL AA").build());
+    }
+
+    ScreenerFacets facets = ScreenerFacets.of(rows, ScreenerFilters.NONE, AS_OF, null);
+
+    assertThat(facets.totals()).isEqualTo(new ScreenerFacets.Totals(7, 7, 3));
+    assertThat(facets.industries()).isEmpty();
+    assertThat(facets.industryNotKnownCount()).isEqualTo(7);
+    assertThat(values(facets.taxTreatment())).containsExactly(TaxTreatment.values());
+    assertThat(values(facets.sharesListed())).containsExactly(SharesListed.values());
+    assertThat(count(facets.taxTreatment(), TaxTreatment.NOT_KNOWN)).isEqualTo(7);
+    assertThat(count(facets.sharesListed(), SharesListed.NOT_KNOWN)).isEqualTo(7);
+    assertThat(count(facets.taxTreatment(), TaxTreatment.TAX_FREE)).isZero();
+  }
+
+  @Test
+  void industriesKeepTheTopFortyByCountThenNameAndCountRowsWithoutOne() {
+    List<ScreenerBond> rows = new ArrayList<>();
+    for (int i = 0; i < 45; i++) {
+      String name = String.format("Ind%02d", i);
+      int copies = i >= 40 ? 3 : 1;
+      for (int copy = 0; copy < copies; copy++) {
+        rows.add(bond(String.format("INE0%02d%05d", i, copy)).industry(name).build());
+      }
+    }
+    rows.add(bond("INE999999991").build());
+    rows.add(bond("INE999999992").industry("Zulu").build());
+
+    ScreenerFacets facets = ScreenerFacets.of(rows, ScreenerFilters.NONE, AS_OF, null);
+
+    assertThat(facets.industries()).hasSize(40);
+    assertThat(facets.industries().subList(0, 6))
+        .containsExactly(
+            new IndustryCount("Ind40", 3),
+            new IndustryCount("Ind41", 3),
+            new IndustryCount("Ind42", 3),
+            new IndustryCount("Ind43", 3),
+            new IndustryCount("Ind44", 3),
+            new IndustryCount("Ind00", 1));
+    assertThat(facets.industries().getLast()).isEqualTo(new IndustryCount("Ind34", 1));
+    assertThat(facets.industryNotKnownCount()).isEqualTo(1);
+  }
+
+  @Test
+  void selectedIndustriesAreAddedWithTheirCountsAndTheGroupLeavesItselfOut() {
+    ScreenerBond banking = bond("INE000000201").industry("Banking").issuer("A").build();
+    ScreenerBond finance = bond("INE000000202").industry("Finance").issuer("A").build();
+    ScreenerBond unknown = bond("INE000000203").issuer("B").build();
+    ScreenerBond otherIssuer = bond("INE000000204").industry("Finance").issuer("C").build();
+    ScreenerFilters filters =
+        filters(
+            b -> {
+              b.industries = Set.of("Banking", "Not In The Copy");
+              b.issuers = Set.of("A");
+            });
+
+    ScreenerFacets facets =
+        ScreenerFacets.of(List.of(banking, finance, unknown, otherIssuer), filters, AS_OF, null);
+
+    assertThat(facets.industries())
+        .containsExactly(
+            new IndustryCount("Banking", 1),
+            new IndustryCount("Finance", 1),
+            new IndustryCount("Not In The Copy", 0));
+    assertThat(facets.industryNotKnownCount()).isZero();
+    assertThat(facets.totals().matching()).isEqualTo(1);
+    assertThat(facets.issuers()).containsExactly(new IssuerCount("A", 1));
+  }
+
+  @Test
+  void industryNotKnownSelectionKeepsTheNotKnownCountOverTheOtherFilters() {
+    ScreenerBond known = bond("INE000000211").industry("Banking").build();
+    ScreenerBond unknownCare = bond("INE000000212").rated("CARE", "CARE A").build();
+    ScreenerBond unknownCrisil = bond("INE000000213").rated("CRISIL", "CRISIL AAA").build();
+    ScreenerFilters filters =
+        filters(
+            b -> {
+              b.industryNotKnown = true;
+              b.grades = Set.of(RatingGrade.A);
+            });
+
+    ScreenerFacets facets =
+        ScreenerFacets.of(List.of(known, unknownCare, unknownCrisil), filters, AS_OF, null);
+
+    assertThat(facets.industryNotKnownCount()).isEqualTo(1);
+    assertThat(facets.industries()).isEmpty();
+    assertThat(facets.totals().matching()).isEqualTo(1);
+  }
+
+  @Test
+  void taxTreatmentAndSharesListedChipsCountOverEveryFilterExceptTheirOwn() {
+    ScreenerBond freeListed =
+        bond("INE000000221").tax(TaxTreatment.TAX_FREE).listed(SharesListed.LISTED).build();
+    ScreenerBond taxableListed =
+        bond("INE000000222").tax(TaxTreatment.TAXABLE).listed(SharesListed.LISTED).build();
+    ScreenerBond taxableUnlisted =
+        bond("INE000000223").tax(TaxTreatment.TAXABLE).listed(SharesListed.NOT_LISTED).build();
+    ScreenerFilters filters =
+        filters(
+            b -> {
+              b.taxTreatments = Set.of(TaxTreatment.TAXABLE);
+              b.sharesListed = Set.of(SharesListed.LISTED);
+            });
+
+    ScreenerFacets facets =
+        ScreenerFacets.of(
+            List.of(freeListed, taxableListed, taxableUnlisted), filters, AS_OF, null);
+
+    assertThat(count(facets.taxTreatment(), TaxTreatment.TAX_FREE)).isEqualTo(1);
+    assertThat(count(facets.taxTreatment(), TaxTreatment.TAXABLE)).isEqualTo(1);
+    assertThat(count(facets.taxTreatment(), TaxTreatment.NOT_KNOWN)).isZero();
+    assertThat(count(facets.sharesListed(), SharesListed.LISTED)).isEqualTo(1);
+    assertThat(count(facets.sharesListed(), SharesListed.NOT_LISTED)).isEqualTo(1);
     assertThat(facets.totals().matching()).isEqualTo(1);
   }
 
