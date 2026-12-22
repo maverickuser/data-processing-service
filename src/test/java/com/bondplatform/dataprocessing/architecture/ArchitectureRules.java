@@ -168,7 +168,7 @@ final class ArchitectureRules {
    * {@code bondyield} (LLD section 24.1); {@code bondyield} may depend on the screener's domain.
    */
   static ArchRule screenerDoesNotDependOnBondYield(String basePackage) {
-    return doesNotDependOnBondYield(basePackage, "screener");
+    return featureDoesNotDependOn(basePackage, "screener", "bondyield");
   }
 
   /**
@@ -177,16 +177,25 @@ final class ArchitectureRules {
    * no {@code bondyield} type (LLD sections 24.1 and 26.5).
    */
   static ArchRule publicationDoesNotDependOnBondYield(String basePackage) {
-    return doesNotDependOnBondYield(basePackage, "publication");
+    return featureDoesNotDependOn(basePackage, "publication", "bondyield");
   }
 
-  private static ArchRule doesNotDependOnBondYield(String basePackage, String feature) {
+  /**
+   * U-ARCH-02: {@code publication} holds the price-basis counts as text, so it names no {@code
+   * screener} type, the price-basis enums included (LLD section 26.5).
+   */
+  static ArchRule publicationDoesNotDependOnScreener(String basePackage) {
+    return featureDoesNotDependOn(basePackage, "publication", "screener");
+  }
+
+  private static ArchRule featureDoesNotDependOn(
+      String basePackage, String feature, String forbidden) {
     return noClasses()
         .that()
         .resideInAPackage(basePackage + "." + feature + "..")
         .should()
         .dependOnClassesThat()
-        .resideInAPackage(basePackage + ".bondyield..")
+        .resideInAPackage(basePackage + "." + forbidden + "..")
         .allowEmptyShould(true);
   }
 

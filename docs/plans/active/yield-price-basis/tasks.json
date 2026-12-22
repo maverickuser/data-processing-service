@@ -43,6 +43,7 @@
       "repo": "data-processing-service",
       "order": [
         "D-1b1",
+        "D-1b2a",
         "D-1b2"
       ]
     },
@@ -273,33 +274,29 @@
       "notes": "No existing contract changes (new URN, new contracts), so no queue condition. Not admitted yet: InputRules.BSE_ICDM_TRADES comes with the handler in D-1b2, so the new contracts are loaded but unused. Estimate counts the contract YAML. May merge in parallel with D-1a; touches check_contracts.rb and AGENTS.md, so rebase onto bond-page-data's D-1b and D-2 if they merged first."
     },
     {
-      "id": "D-1b2",
-      "title": "Reported-trades dataset end to end: InputRules.BSE_ICDM_TRADES (admission), ReportedTradesHandler, PublishReportedTrades with JdbcReportedTradeRepository, ReportedTradeSummary and PriceBasisCounts, PriceBasisReviewer port with a no-op bean until D-2b2, submission OpenAPI 1.1.0, Dataset dimension on JobOutcome and RunDuration, log 'Reported trades published', AGENTS.md (purpose, six contracts)",
+      "id": "D-1b2a",
+      "title": "Reported-trades publication layer, built but not wired: ReportedTradeSummary, PriceBasisCounts, PriceBasisReviewer and ReportedTradeRepository ports, PublishReportedTrades, JdbcReportedTradeRepository, ReportedTradeSummaryMapper, the no-op reviewer bean, DatasetUrns",
       "repo": "data-processing-service",
       "type": "code",
       "stack": "S-DPS-ICDM",
-      "branch": "feat/yield-price-basis-icdm-dataset",
+      "branch": "feat/yield-price-basis-icdm-publication",
       "depends_on": [
         "D-1b1",
         "D-1a"
       ],
-      "estimated_prod_lines": 320,
+      "estimated_prod_lines": 400,
       "design_refs": [
         "docs/specs/structured-file-processing-lld.md 26.1, 26.5, 26.8, 25.2, 23.8",
         "docs/specs/yield-price-basis-hld.md 4.2, 6.1, 8 step 3"
       ],
       "acceptance": [
-        "AC-1: a daily-icdm submission is admitted, replays and conflicts on a changed payload; tracked ISINs' rows are published, untracked rows skipped and counted, no security or outbox event created",
-        "Failure mode: a database failure rolls the reported trades back and the job retries (failure injection)",
-        "Failure mode: a missing or footer-ended icdm file fails only its own job"
+        "Publication part of U-YLD-24: ISIN-ordered locks, untracked rows skipped and counted, against the no-op reviewer",
+        "Failure mode: a database failure rolls the reported trades back (trigger on security_reported_trade_summaries, repository level)"
       ],
       "test_ids": [
-        "U-ADM-10",
-        "I-CSV-11",
-        "I-ADM-09",
         "U-YLD-24",
-        "U-YLD-25",
-        "U-ARCH-02"
+        "U-ARCH-02",
+        "I-CSV-11"
       ],
       "nfr": [
         "logging",
@@ -311,7 +308,47 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Deploys the ingest; nothing sends icdm until R-FETCH. TEST SPLIT with D-2b2: here I-CSV-11 with the failure-injection trigger on security_reported_trade_summaries, and the publication part of U-YLD-24 (ISIN-ordered locks, untracked rows skipped and counted, reviews only bonds with a BSE summary, against the no-op reviewer); D-2b2 takes I-CSV-11's run with the trigger on security_price_bases and the review part of U-YLD-24. U-ARCH-02: the PriceBasisReviewer port and its publication to bondyield edge are here, the screener.domain enums are in D-2a1. The reprocess dataset filter is not here: it is D-1c. U-YLD-25 here covers only the 'Reported trades published' line and the Dataset dimension; D-2b2 completes it."
+      "notes": "SPLIT 2026-12-22 from D-1b2 (production code ~2.6x the 320 estimate). Deploys no behaviour: nothing calls PublishReportedTrades until D-1b2. 'Reviews only bonds with a BSE summary' moves to D-2b2 (the reviewer owns that check; not observable with a no-op reviewer). LLD 26.5 corrections: publish(ClaimedJob, accepted, outcome) with the Clock; ReportedTradeSummaryMapper added; log change fields as LLD 26.8 'Yields recorded'. Size: about 400 raw production lines each with Javadoc (about 250 code lines each); the 400 cap is a recorded estimate after the split."
+    },
+    {
+      "id": "D-1b2",
+      "title": "Reported-trades dataset goes live: InputRules.BSE_ICDM_TRADES (admission), application.yaml pair, ReportedTradesHandler and bean, submission OpenAPI 1.1.0, Dataset dimension shown on JobOutcome and RunDuration, log 'Reported trades published', AGENTS.md (ten contracts)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-ICDM",
+      "branch": "feat/yield-price-basis-icdm-dataset",
+      "depends_on": [
+        "D-1a",
+        "D-1b1",
+        "D-1b2a"
+      ],
+      "estimated_prod_lines": 400,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.1, 26.5, 26.8, 25.2, 23.8",
+        "docs/specs/yield-price-basis-hld.md 4.2, 6.1, 8 step 3"
+      ],
+      "acceptance": [
+        "AC-1: a daily-icdm submission is admitted, replays and conflicts on a changed payload; tracked ISINs' rows are published, untracked rows skipped and counted, no security or outbox event created",
+        "Failure mode: a database failure rolls the reported trades back and the job retries (failure injection)",
+        "Failure mode: a missing or footer-ended icdm file fails only its own job"
+      ],
+      "test_ids": [
+        "U-ADM-10",
+        "I-ADM-09",
+        "I-CSV-11",
+        "U-YLD-25"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "reliability",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "SPLIT 2026-12-22: second half of the original D-1b2, stacked on D-1b2a. Deploys the ingest; nothing sends icdm until R-FETCH. TEST SPLIT with D-2b2: here I-CSV-11 with the failure-injection trigger on security_reported_trade_summaries, and the publication part of U-YLD-24 (ISIN-ordered locks, untracked rows skipped and counted, reviews only bonds with a BSE summary, against the no-op reviewer); D-2b2 takes I-CSV-11's run with the trigger on security_price_bases and the review part of U-YLD-24. U-ARCH-02: the PriceBasisReviewer port and its publication to bondyield edge are here, the screener.domain enums are in D-2a1. The reprocess dataset filter is not here: it is D-1c. U-YLD-25 here covers only the 'Reported trades published' line and the Dataset dimension; D-2b2 completes it. Size: about 400 raw production lines each with Javadoc (about 250 code lines each); the 400 cap is a recorded estimate after the split."
     },
     {
       "id": "D-1c",

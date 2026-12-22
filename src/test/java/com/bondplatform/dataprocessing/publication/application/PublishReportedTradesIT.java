@@ -111,35 +111,60 @@ class PublishReportedTradesIT extends PostgresIntegrationTest {
     assertThat(createdAt()).isEqualTo(created);
   }
 
-  // I-CSV-11, failure injection on security_reported_trade_summaries
+  // I-CSV-11, failure injection on security_reported_trade_summaries: the second row of the batch
+  // fails after the first was written, so the first must be rolled back with it
   @Test
   void databaseFailureRollsTheReportedTradesBackAndTheRetryStoresThem() {
-    track(TRACKED);
+    track(TRACKED, OTHER_TRACKED);
     ClaimedJob job = start("run_icdm_4");
-    injectFailure();
+    List<ReportedTradeSummary> rows =
+        List.of(row(job, OTHER_TRACKED, "99.99"), row(job, TRACKED, "97.99"));
+    injectFailure(OTHER_TRACKED);
 
-    assertThatThrownBy(() -> publish.publish(job, List.of(row(job, TRACKED, "97.99")), outcome()))
+    assertThatThrownBy(() -> publish.publish(job, rows, outcome()))
         .isInstanceOf(DataAccessException.class);
 
     assertThat(count("securities_data.security_reported_trade_summaries")).isZero();
     assertThat(jobStatus(job)).isEqualTo("PROCESSING");
     removeTheInjectedFailure();
 
-    publish.publish(job, List.of(row(job, TRACKED, "97.99")), outcome());
+    publish.publish(job, rows, outcome());
 
-    assertThat(count("securities_data.security_reported_trade_summaries")).isOne();
+    assertThat(count("securities_data.security_reported_trade_summaries")).isEqualTo(2);
     assertThat(jobStatus(job)).isEqualTo("COMPLETED");
   }
 
-  private void injectFailure() {
+  // The job is finished last: an attempt that is no longer current rolls back the stored rows
+  @Test
+  void attemptThatIsNoLongerCurrentStoresNothing() {
+    track(TRACKED, OTHER_TRACKED);
+    ClaimedJob job = start("run_icdm_5");
+    ClaimedJob stale = new ClaimedJob(job.job(), UUID.randomUUID(), job.attemptNumber() + 1);
+
+    assertThatThrownBy(
+            () ->
+                publish.publish(
+                    stale,
+                    List.of(row(stale, TRACKED, "97.99"), row(stale, OTHER_TRACKED, "99.99")),
+                    outcome()))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(count("securities_data.security_reported_trade_summaries")).isZero();
+    assertThat(jobStatus(job)).isEqualTo("PROCESSING");
+  }
+
+  /** Makes every write of the given ISIN's row fail, and no other. */
+  private void injectFailure(String isin) {
     jdbc.sql(
             "CREATE FUNCTION securities_data.fail_reported_trade_write() RETURNS trigger"
                 + " LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$")
         .update();
     jdbc.sql(
             "CREATE TRIGGER fail_reported_trade_write BEFORE INSERT OR UPDATE ON"
-                + " securities_data.security_reported_trade_summaries FOR EACH ROW EXECUTE"
-                + " FUNCTION securities_data.fail_reported_trade_write()")
+                + " securities_data.security_reported_trade_summaries FOR EACH ROW"
+                + " WHEN (NEW.isin = '"
+                + isin
+                + "') EXECUTE FUNCTION securities_data.fail_reported_trade_write()")
         .update();
   }
 
