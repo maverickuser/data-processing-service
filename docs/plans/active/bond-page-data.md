@@ -16,7 +16,7 @@ Goal: data-processing-service stores NSDL's bond page fields (names, industry, i
 |---|---|---|
 | G1 | Requirement | approved 2026-12-20 |
 | G2 | HLD, LLD sections, decision records, test IDs, plan | approved 2026-12-22 |
-| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | pending |
+| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | approved 2026-12-22 (owner; with HLD 4.3 gap 2, the `q` window, accepted and the rollout as written) |
 
 ## Scope in this repository
 
@@ -48,7 +48,7 @@ Tracked here until done; each is made on the other feature's branch, never from 
 
 ## Task DAG
 
-Generated from [bond-page-data/tasks.json](bond-page-data/tasks.json) by `dag.py mermaid` and `dag.py waves`; revised after the G3 plan critique, round 1; G3 pending.
+Generated from [bond-page-data/tasks.json](bond-page-data/tasks.json) by `dag.py mermaid` and `dag.py waves`; revised after the G3 plan critique, rounds 1 and 2; G3 approved 2026-12-22.
 
 Task split against the HLD's rollout (section 8), to keep each PR within about 400 production lines and safe to deploy alone: D-1 is D-1a (V16 and the `withholdRawValue` key, unused by any shipped contract) and D-1b (NSDL v5); D-3 is D-3a (selection, admission and the ordinary send after a group's commit), D-3b1 (catch-up delivery and stop reasons), D-3b2 (refetch list, handler, metric and logs) and D-3c (function, role, workflow, script); D-4a is D-4a1 (list domain) and D-4a2 (details and position domain); D-4b is D-4b1 (read plumbing, not exposed), D-4b2 (position route, throttle, alarms, S-08) and D-4b3 (parser, route, responses, read OpenAPI 1.9.0, written once). The web's W-2 is W-2a (bond page fields and the option flag) and W-2b (list filters, rows, search). D-RUN is R-RUN (reprocess) and R-REFETCH (list-refetch and paced forced NSDL runs); D-GATE is R-GATE. Every implementation task updates `docs/plans/implementation-status.md` in its own PR.
 
@@ -203,3 +203,4 @@ What each workflow does when a PR merges:
 - 2026-12-22: G2 approved. Committed and rebased onto `main` at `a67a76d`, where `bond-yield` had merged: V15 deployed, so V16 is next free; read OpenAPI 1.8.0 live, so 1.9.0 is unblocked; decisions 0022 to 0026 and contract versions NSDL v4 to v5 and BSE v2 to v3 verified still current; the holds on D-1, D-4a and D-4b are lifted.
 - 2026-12-22: task DAG written (21 tasks, 14 stacks; `dag.py validate` clean); G3 pending.
 - 2026-12-22: task DAG revised after G3 critique round 1 (C1-C14): D-3b split into D-3b1 and D-3b2, merge conditions and checkpoints, merge triggers; 22 tasks, `dag.py validate` clean.
+- 2026-12-22: G3 plan critique round 2 clean; C15-C17 applied. G3 approved by the owner, accepting the `q` window of HLD 4.3 gap 2 and keeping R-GATE before W-1.
