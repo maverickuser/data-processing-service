@@ -1,8 +1,11 @@
 package com.bondplatform.dataprocessing.screener.adapter.persistence;
 
 import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
+import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondPageFacts;
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
+import com.bondplatform.dataprocessing.screener.domain.Guarantor;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -25,9 +28,12 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Reads one security's bond details (LLD section 20.12, decision 0014) with four statements on its
+ * Reads one security's bond details (LLD section 20.12, decision 0014) with five statements on its
  * primary key and {@code isin} columns, in one read-only {@code REPEATABLE READ} transaction with a
- * 5-second statement timeout. {@code NUMERIC} values keep their stored scale.
+ * 5-second statement timeout: the security, its collateral assets, its scheduled cash flows, its
+ * yield record (decision 0020) and its guarantees (decision 0024). {@code NUMERIC} values keep
+ * their stored scale. Each guarantee becomes a {@link Guarantor} as it is read, so a withheld name,
+ * nature or details never leaves this class.
  */
 @Repository
 public class JdbcBondDetailSource implements BondDetailSource {
@@ -37,7 +43,13 @@ public class JdbcBondDetailSource implements BondDetailSource {
 
   private static final String SECURITY =
       """
-      SELECT allotment_date, original_face_value, asset_coverage_basis, asset_coverage_value
+      SELECT allotment_date, original_face_value, asset_coverage_basis, asset_coverage_value,
+             issuer_cin, issuer_nature, industry_macro, industry_sector, industry, industry_basic,
+             issue_mode, subscription_opening_date, subscription_scheduled_closing_date,
+             subscription_actual_closing_date, income_tax_section, guarantee_status,
+             redemption_type, defaulted_redemption, call_option_dates, call_option_deadline,
+             call_option_notice, call_option_price_basis, put_option_dates, put_option_deadline,
+             put_option_notice, put_option_price_basis
       FROM securities_data.securities
       WHERE isin = :isin
       """;
@@ -65,6 +77,15 @@ public class JdbcBondDetailSource implements BondDetailSource {
              street_yield_reason, vwap_yield, vwap_yield_reason, computed_at
       FROM securities_data.security_yields
       WHERE isin = :isin AND trade_date = :trade_date AND exchange_name = 'BSE'
+      """;
+
+  /** Decision 0024: on the unique index, which leads with {@code isin}; in recording order. */
+  private static final String GUARANTEES =
+      """
+      SELECT guaranteed_by, guarantee_nature, other_details, guarantee_percent
+      FROM securities_data.security_guarantees
+      WHERE isin = :isin
+      ORDER BY first_recorded_at, id
       """;
 
   private final NamedParameterJdbcOperations jdbc;
@@ -112,7 +133,9 @@ public class JdbcBondDetailSource implements BondDetailSource {
                     row.getBigDecimal("asset_coverage_value"),
                     List.of(),
                     List.of(),
-                    null));
+                    null,
+                    page(row),
+                    List.of()));
     List<BondDetailFacts.CollateralAsset> assets =
         jdbc.query(
             COLLATERAL_ASSETS,
@@ -144,9 +167,20 @@ public class JdbcBondDetailSource implements BondDetailSource {
             YIELD_RECORD,
             Map.of("isin", isin.value(), "trade_date", tradeDate),
             (row, rowNumber) -> yieldRecord(row));
+    List<Guarantor> guarantors =
+        jdbc.query(
+            GUARANTEES,
+            parameters,
+            (row, rowNumber) ->
+                Guarantor.of(
+                    row.getString("guaranteed_by"),
+                    row.getString("guarantee_nature"),
+                    row.getString("other_details"),
+                    row.getBigDecimal("guarantee_percent")));
     BondDetailFacts scalars =
         security.isEmpty()
-            ? new BondDetailFacts(null, null, null, null, List.of(), List.of(), null)
+            ? new BondDetailFacts(
+                null, null, null, null, List.of(), List.of(), null, BondPageFacts.NONE, List.of())
             : security.getFirst();
     return new BondDetailFacts(
         scalars.allotmentDate(),
@@ -155,7 +189,41 @@ public class JdbcBondDetailSource implements BondDetailSource {
         scalars.assetCoverage(),
         assets,
         cashFlows,
-        yieldRecords.isEmpty() ? null : yieldRecords.getFirst());
+        yieldRecords.isEmpty() ? null : yieldRecords.getFirst(),
+        scalars.page(),
+        guarantors);
+  }
+
+  /** Reads the stored bond page fields of decision 0022 from the security's row. */
+  private static BondPageFacts page(ResultSet row) throws SQLException {
+    return new BondPageFacts(
+        row.getString("issuer_cin"),
+        row.getString("issuer_nature"),
+        new BondDetail.IndustryLevels(
+            row.getString("industry_macro"),
+            row.getString("industry_sector"),
+            row.getString("industry"),
+            row.getString("industry_basic")),
+        new BondDetail.Issue(
+            row.getString("issue_mode"),
+            row.getObject("subscription_opening_date", LocalDate.class),
+            row.getObject("subscription_scheduled_closing_date", LocalDate.class),
+            row.getObject("subscription_actual_closing_date", LocalDate.class)),
+        row.getString("income_tax_section"),
+        row.getString("guarantee_status"),
+        row.getString("redemption_type"),
+        row.getString("defaulted_redemption"),
+        option(row, "call_option_"),
+        option(row, "put_option_"));
+  }
+
+  private static BondPageFacts.StoredOption option(ResultSet row, String prefix)
+      throws SQLException {
+    return new BondPageFacts.StoredOption(
+        row.getString(prefix + "dates"),
+        row.getString(prefix + "deadline"),
+        row.getString(prefix + "notice"),
+        row.getString(prefix + "price_basis"));
   }
 
   private static BondYield yieldRecord(ResultSet row) throws SQLException {

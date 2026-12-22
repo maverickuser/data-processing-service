@@ -12,10 +12,13 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerRows.Settabl
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondPageFacts;
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.FaceValueBasis;
+import com.bondplatform.dataprocessing.screener.domain.Guarantor;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.OptionTerms;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
@@ -39,6 +42,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.QueryTimeoutException;
 
 /**
@@ -63,7 +68,9 @@ class GetScreenerBondDetailTest {
                   new BigDecimal("1090"),
                   null,
                   Instant.parse("2026-01-01T00:00:00Z"))),
-          null);
+          null,
+          BondPageFacts.NONE,
+          List.of());
 
   private final List<Isin> reads = new ArrayList<>();
 
@@ -103,7 +110,16 @@ class GetScreenerBondDetailTest {
   void unsecuredBondShowsNoCollateralAssetsAndMissingCoverIsNull() {
     ScreenerBond unsecured = withBacking(row(isin(3), "Acme", null, null, null, null, 0));
     BondDetailFacts withoutCover =
-        new BondDetailFacts(null, null, "basis", null, FACTS.collateralAssets(), List.of(), null);
+        new BondDetailFacts(
+            null,
+            null,
+            "basis",
+            null,
+            FACTS.collateralAssets(),
+            List.of(),
+            null,
+            BondPageFacts.NONE,
+            List.of());
     SettableHolder holder = new SettableHolder(copy(List.of(unsecured)));
     GetScreenerBondDetail useCase =
         new GetScreenerBondDetail(holder, (isin, tradeDate) -> withoutCover);
@@ -157,7 +173,9 @@ class GetScreenerBondDetailTest {
   @Test
   void lastTradeFaceValueIsUsedWhenNoOtherRuleGivesOne() {
     ScreenerBond bond = withLastTrade(row(isin(1), null, null, null, null, null, 0), "1000.00");
-    BondDetailFacts bare = new BondDetailFacts(null, null, null, null, List.of(), List.of(), null);
+    BondDetailFacts bare =
+        new BondDetailFacts(
+            null, null, null, null, List.of(), List.of(), null, BondPageFacts.NONE, List.of());
     GetScreenerBondDetail useCase =
         new GetScreenerBondDetail(
             new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> bare);
@@ -185,7 +203,9 @@ class GetScreenerBondDetailTest {
             List.of(
                 flow("Partial Redemption", partialOn, "400", "600"),
                 flow("Full Redemption", fullOn, "600", null)),
-            null);
+            null,
+            BondPageFacts.NONE,
+            List.of());
     ScreenerBond live = row(isin(1), null, null, null, null, AS_OF.plusYears(1), 0);
     ScreenerBond matured = row(isin(2), null, null, null, null, AS_OF.minusDays(1), 0);
     GetScreenerBondDetail useCase =
@@ -314,6 +334,166 @@ class GetScreenerBondDetailTest {
         .isInstanceOf(QueryTimeoutException.class);
   }
 
+  /**
+   * Test case U-SCR-36, task D-4b1: the bond page fields come from the details read, listed shares
+   * and tax treatment from the row, so the details and the list agree; the names are the row's.
+   */
+  @Test
+  void pageFieldsComeFromTheReadAndListedSharesAndTaxFromTheRow() {
+    ScreenerBond bond =
+        withPageValues(
+            row(isin(1), "Acme", null, null, null, null, 0),
+            TaxTreatment.TAX_FREE,
+            SharesListed.LISTED,
+            List.of("OLD ACME LIMITED", "OLDER ACME LIMITED"));
+    Guarantor corporate =
+        Guarantor.of("Parent Limited", "Corporate", "Deed", new BigDecimal("100"));
+    Guarantor personal = Guarantor.of("A Person", "Personal", "Deed", new BigDecimal("25"));
+    BondPageFacts page =
+        new BondPageFacts(
+            // The stored CIN starts with U, but the row says LISTED: the row wins.
+            "U65100MH2000PLC000001",
+            "NBFC",
+            new BondDetail.IndustryLevels("Financial Services", "Finance", "NBFC", "Housing"),
+            new BondDetail.Issue(
+                "Public Issue", AS_OF.minusYears(2), AS_OF.minusYears(2).plusDays(10), null),
+            "Under Section 10(15)(iv)(h)",
+            "Guaranteed",
+            "Full Redemption",
+            "Not applicable",
+            new BondPageFacts.StoredOption("16.03.2027", "16.03.2027", "NA", "Par"),
+            new BondPageFacts.StoredOption("NA;NA;NA;As per Term Sheet", "NA", "NA", "Premium"));
+
+    BondDetail detail = detailOf(bond, withPage(page, List.of(corporate, personal)));
+
+    assertThat(detail.issuer())
+        .isEqualTo(
+            new BondDetail.Issuer(
+                "U65100MH2000PLC000001", SharesListed.LISTED, "NBFC", page.industry()));
+    assertThat(detail.issue()).isEqualTo(page.issue());
+    assertThat(detail.tax()).isEqualTo(new BondDetail.Tax(true, "Under Section 10(15)(iv)(h)"));
+    assertThat(detail.guarantee())
+        .isEqualTo(new BondDetail.Guarantee("Guaranteed", List.of(corporate, personal)));
+    assertThat(detail.redemption().type()).isEqualTo("Full Redemption");
+    assertThat(detail.redemption().defaulted()).isEqualTo("Not applicable");
+    assertThat(detail.redemption().callOption())
+        .isEqualTo(
+            new OptionTerms(
+                LocalDate.parse("2027-03-16"), false, "16.03.2027", "16.03.2027", "NA", "Par"));
+    assertThat(detail.redemption().putOption()).as("not on record").isNull();
+    assertThat(detail.bond().formerIssuerNames())
+        .containsExactly("OLD ACME LIMITED", "OLDER ACME LIMITED");
+  }
+
+  /** Task D-4b1: whether a first option date passed is judged on the copy's as-of date. */
+  @Test
+  void optionFirstDatePassedIsJudgedOnTheCopysAsOfDate() {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, null, null, 0);
+    BondPageFacts.StoredOption dayBefore =
+        new BondPageFacts.StoredOption(null, AS_OF.minusDays(1).toString(), null, null);
+    BondPageFacts.StoredOption onTheDay =
+        new BondPageFacts.StoredOption(null, AS_OF.toString(), null, null);
+    BondPageFacts page =
+        new BondPageFacts(
+            null,
+            null,
+            BondDetail.IndustryLevels.NONE,
+            BondDetail.Issue.NONE,
+            null,
+            null,
+            null,
+            null,
+            dayBefore,
+            onTheDay);
+
+    BondDetail.Redemption redemption = detailOf(bond, withPage(page, List.of())).redemption();
+
+    assertThat(redemption.callOption())
+        .extracting(OptionTerms::firstDate, OptionTerms::firstDatePassed)
+        .containsExactly(AS_OF.minusDays(1), true);
+    assertThat(redemption.putOption())
+        .extracting(OptionTerms::firstDate, OptionTerms::firstDatePassed)
+        .containsExactly(AS_OF, false);
+  }
+
+  /** Task D-4b1: the details' tax-free flag follows the row's tax treatment. */
+  @ParameterizedTest
+  @CsvSource(
+      value = {"TAX_FREE, true", "TAXABLE, false", "NOT_KNOWN, null"},
+      nullValues = "null")
+  void taxFreeFollowsTheRowsTaxTreatment(TaxTreatment treatment, @Nullable Boolean taxFree) {
+    ScreenerBond bond =
+        withPageValues(
+            row(isin(1), "Acme", null, null, null, null, 0),
+            treatment,
+            SharesListed.NOT_KNOWN,
+            List.of());
+
+    BondDetail detail = detailOf(bond, withPage(BondPageFacts.NONE, List.of()));
+
+    assertThat(detail.tax()).isEqualTo(new BondDetail.Tax(taxFree, null));
+    assertThat(detail.issuer())
+        .isEqualTo(
+            new BondDetail.Issuer(
+                null, SharesListed.NOT_KNOWN, null, BondDetail.IndustryLevels.NONE));
+    assertThat(detail.guarantee()).isEqualTo(new BondDetail.Guarantee(null, List.of()));
+    assertThat(detail.redemption()).isEqualTo(new BondDetail.Redemption(null, null, null, null));
+  }
+
+  private static BondDetail detailOf(ScreenerBond bond, BondDetailFacts facts) {
+    return new GetScreenerBondDetail(
+            new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts)
+        .find(bond.isin(), 1)
+        .orElseThrow();
+  }
+
+  private static BondDetailFacts withPage(BondPageFacts page, List<Guarantor> guarantors) {
+    return new BondDetailFacts(
+        FACTS.allotmentDate(),
+        FACTS.originalFaceValue(),
+        FACTS.assetCoverageBasis(),
+        FACTS.assetCoverage(),
+        FACTS.collateralAssets(),
+        FACTS.scheduledCashFlows(),
+        null,
+        page,
+        guarantors);
+  }
+
+  private static ScreenerBond withPageValues(
+      ScreenerBond bond,
+      TaxTreatment taxTreatment,
+      SharesListed sharesListed,
+      List<String> formerIssuerNames) {
+    return new ScreenerBond(
+        bond.isin(),
+        bond.issuerName(),
+        bond.bseScripCode(),
+        bond.rating(),
+        bond.ratings(),
+        bond.ratedBy(),
+        bond.couponRate(),
+        bond.incomePerLakhFaceValuePerYear(),
+        bond.interestFrequency(),
+        bond.structure(),
+        bond.redemptionDate(),
+        bond.matured(),
+        bond.lastTrade(),
+        bond.tradedVolumes(),
+        bond.backing(),
+        bond.repaymentPriority(),
+        bond.issuerType(),
+        bond.defaultOnRecord(),
+        bond.creditEnhanced(),
+        bond.yieldToMaturity(),
+        "ACME 9.4 NCD 12JL28",
+        "ACME9.4",
+        formerIssuerNames,
+        "Housing",
+        taxTreatment,
+        sharesListed);
+  }
+
   private static BondDetailFacts withRecord(BondYield record) {
     return new BondDetailFacts(
         FACTS.allotmentDate(),
@@ -322,7 +502,9 @@ class GetScreenerBondDetailTest {
         FACTS.assetCoverage(),
         FACTS.collateralAssets(),
         FACTS.scheduledCashFlows(),
-        record);
+        record,
+        BondPageFacts.NONE,
+        List.of());
   }
 
   private BondYield yieldOf(BondDetailFacts facts) {

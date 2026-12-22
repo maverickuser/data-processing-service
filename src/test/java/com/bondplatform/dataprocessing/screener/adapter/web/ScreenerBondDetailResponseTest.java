@@ -338,7 +338,13 @@ class ScreenerBondDetailResponseTest {
             thinlyTraded,
             faceValue,
             purchase,
-            yield));
+            yield,
+            new BondDetail.Issuer(
+                null, SharesListed.NOT_KNOWN, null, BondDetail.IndustryLevels.NONE),
+            BondDetail.Issue.NONE,
+            new BondDetail.Tax(null, null),
+            new BondDetail.Guarantee(null, List.of()),
+            new BondDetail.Redemption(null, null, null, null)));
   }
 
   private static ScreenerBond bond() {

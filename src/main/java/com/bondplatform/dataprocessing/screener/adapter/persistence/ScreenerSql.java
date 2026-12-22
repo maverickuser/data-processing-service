@@ -56,7 +56,10 @@ final class ScreenerSql {
    * index: grouping the whole window at once lets the planner scan the table sequentially (LLD
    * section 20.9, I-SCR-15a). A null volume adds nothing. Since decision 0020 a {@code LEFT JOIN}
    * on {@code security_yields}' primary key with the latest summary's key reads its XIRR and that
-   * figure's reason, one probe per security; no row leaves both {@code null}.
+   * figure's reason, one probe per security; no row leaves both {@code null}. Since decision 0024
+   * it also reads the bond name, the former issuer names, the finest industry level, the tax-free
+   * text and the CIN from {@code securities}, and the latest summary's BSE short name, which the
+   * index does not cover: one heap fetch of that one summary per security.
    */
   static final String UNIVERSE =
       """
@@ -64,6 +67,9 @@ final class ScreenerSql {
              s.issuer_ownership_type, s.collateral_status, s.seniority_repayment,
              latest.trade_date, latest.close_price, latest.face_value, latest.traded_volume,
              latest.security_code, y.xirr, y.xirr_reason,
+             s.security_name, latest.security_short_name, s.former_issuer_name_1,
+             s.former_issuer_name_2, s.former_issuer_name_3, s.industry_basic, s.tax_free,
+             s.issuer_cin,
              %s
       FROM securities_data.securities s
       CROSS JOIN LATERAL (
@@ -74,7 +80,8 @@ final class ScreenerSql {
           AND d.trade_date > :universe_start AND d.trade_date <= :anchor_date
       ) volumes
       CROSS JOIN LATERAL (
-        SELECT l.trade_date, l.close_price, l.face_value, l.traded_volume, l.security_code
+        SELECT l.trade_date, l.close_price, l.face_value, l.traded_volume, l.security_code,
+               l.security_short_name
         FROM securities_data.security_daily_market_summaries l
         WHERE l.isin = s.isin AND l.exchange_name = 'BSE' AND l.trade_date <= :anchor_date
         ORDER BY l.trade_date DESC

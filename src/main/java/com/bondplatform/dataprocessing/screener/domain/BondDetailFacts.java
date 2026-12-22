@@ -17,6 +17,9 @@ import org.jspecify.annotations.Nullable;
  * @param scheduledCashFlows the cash flows of NSDL's scheduled list, in any order
  * @param yieldRecord the stored yield record of the bond's last trade date, or {@code null} when
  *     none is stored (decision 0020)
+ * @param page the stored bond page fields (decision 0024); {@link BondPageFacts#NONE} when the
+ *     security is no longer stored
+ * @param guarantors the stored guarantees as guarantors, in recording order (decision 0024)
  */
 public record BondDetailFacts(
     @Nullable LocalDate allotmentDate,
@@ -25,12 +28,15 @@ public record BondDetailFacts(
     @Nullable BigDecimal assetCoverage,
     List<CollateralAsset> collateralAssets,
     List<StoredCashFlow> scheduledCashFlows,
-    @Nullable BondYield yieldRecord) {
+    @Nullable BondYield yieldRecord,
+    BondPageFacts page,
+    List<Guarantor> guarantors) {
 
   /** Keeps unmodifiable copies of the lists. */
   public BondDetailFacts {
     collateralAssets = List.copyOf(collateralAssets);
     scheduledCashFlows = List.copyOf(scheduledCashFlows);
+    guarantors = List.copyOf(guarantors);
   }
 
   /**

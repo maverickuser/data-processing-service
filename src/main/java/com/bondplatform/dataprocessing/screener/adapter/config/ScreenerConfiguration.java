@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.adapter.config;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser;
 import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondPosition;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
@@ -69,6 +70,12 @@ public class ScreenerConfiguration {
   public GetScreenerBondDetail getScreenerBondDetail(
       ScreenerCopyHolder holder, BondDetailSource source) {
     return new GetScreenerBondDetail(holder, source);
+  }
+
+  /** Answers a bond's position in the list over the environment's copy (decision 0025). */
+  @Bean
+  public GetScreenerBondPosition getScreenerBondPosition(ScreenerCopyHolder holder) {
+    return new GetScreenerBondPosition(holder);
   }
 
   /** Answers volume series from the serving copy and a per-window read (decision 0015). */

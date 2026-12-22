@@ -159,7 +159,7 @@ An option is `null` unless its deadline or notice text is meaningful or one of t
 - Failure handling (LLD 25.3): a failed send stops the batch (`SEND_FAILED`); the job and any live job admitted behind it in its group stay queued until the next invocation with the label delivers them. If the 22:00 IST sweep comes first, it fails all of them as stuck before delivering their events; the runbook finds them in the sweeper's `Stuck job failed` lines and resubmits live jobs with a fetch-service rerun and reprocess jobs with a new label. A connection lost at commit is caught the same way: on resume the committed job is queued, so step 4 skips its group (`SKIPPED`), and the catch-up at the start of the invocation, which finds the label's pending events by the `reprocess:{label}:` key prefix, sends its event. A lock wait past 5 seconds (`LOCK_TIMEOUT`) or another temporary database failure (`DATABASE_ERROR`) rolls back that group only and returns `nextGroup` for the script to resume after 30 seconds.
 - Expired files fail a job with `SOURCE_NOT_FOUND` and change nothing; deadline about 2027-01-18 with the 29-day guard.
 - Ordering with live jobs: reprocess jobs join the FIFO group's tail; jobs for one ISIN or trade date stay sequential.
-- Details read: four statements in one transaction, 5-second statement timeout. Position: no database, bounded by the copy.
+- Details read: five statements in one transaction (the yield record and the guarantees; corrected at D-4b1), 5-second statement timeout. Position: no database, bounded by the copy.
 
 ### 6.3 Performance and capacity
 

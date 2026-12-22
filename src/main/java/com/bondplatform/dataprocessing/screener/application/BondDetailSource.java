@@ -8,8 +8,9 @@ import java.time.LocalDate;
 public interface BondDetailSource {
 
   /**
-   * Reads one security's details, collateral assets and scheduled cash flows in one read-only
-   * transaction, so they show one moment.
+   * Reads one security's details, collateral assets, scheduled cash flows, yield record and, since
+   * decision 0024, bond page fields and guarantees in one read-only transaction, so they show one
+   * moment.
    *
    * @param isin the security, which is in the screener copy
    * @param tradeDate the bond's last trade date in the copy, whose BSE yield record is read

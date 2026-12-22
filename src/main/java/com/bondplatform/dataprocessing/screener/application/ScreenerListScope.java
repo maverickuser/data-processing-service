@@ -20,9 +20,9 @@ import org.jspecify.annotations.Nullable;
  * The page-token scope of a screener list request (LLD section 20.7): the canonical form of every
  * parameter except {@code pageToken}, hashed. Parameter names are sorted, each set's values are in
  * one fixed order, decimals lose trailing zeros, {@code q} is its case-folded search words and
- * defaults are written out (the price bounds and {@code creditEnhanced} only when set), so two
- * requests for the same list share a scope. The hash keeps the token's length independent of the
- * parameters, which may hold 20 issuer names of 256 characters.
+ * defaults are written out (the price bounds, {@code creditEnhanced} and the filters of decision
+ * 0024 only when set), so two requests for the same list share a scope. The hash keeps the token's
+ * length independent of the parameters, which may hold 20 issuer names of 256 characters.
  */
 final class ScreenerListScope {
 
@@ -91,6 +91,19 @@ final class ScreenerListScope {
     }
     if (filters.creditEnhancedOnly()) {
       parameters.put("creditEnhanced", List.of("true"));
+    }
+    // Decision 0024: likewise written only when set, so earlier tokens stay valid
+    if (!filters.industries().isEmpty()) {
+      parameters.put("industry", filters.industries().stream().sorted().toList());
+    }
+    if (filters.industryNotKnown()) {
+      parameters.put("industryNotKnown", List.of("true"));
+    }
+    if (!filters.taxTreatments().isEmpty()) {
+      parameters.put("taxTreatment", names(filters.taxTreatments()));
+    }
+    if (!filters.sharesListed().isEmpty()) {
+      parameters.put("sharesListed", names(filters.sharesListed()));
     }
     parameters.put("sort", List.of(sort.wireName()));
     parameters.put("order", List.of(order.wireName()));

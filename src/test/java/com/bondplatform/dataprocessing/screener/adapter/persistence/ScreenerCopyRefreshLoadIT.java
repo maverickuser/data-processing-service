@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.adapter.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
@@ -52,11 +53,12 @@ import tools.jackson.databind.json.JsonMapper;
  * volume, as a gate before the code that serves from the copy.
  *
  * <p>It seeds 10,000 securities, 250 BSE trade days of summaries for each (2.5 million rows), one
- * to three current ratings and 10 to 40 interest cash flows per security into its own PostgreSQL 16
- * container, limited to 2 CPUs and 1 GiB with {@code shared_buffers} at 256 MB. It never reads the
- * application's datasource settings, so it cannot reach any other database. After the seed the
- * tables are vacuumed and analysed, as autovacuum keeps them in production, so the plans are those
- * of a settled table.
+ * to three current ratings and 10 to 40 interest cash flows per security, with decision 0024's
+ * names, industry, tax-free text, CIN and short names at their worst-case lengths, into its own
+ * PostgreSQL 16 container, limited to 2 CPUs and 1 GiB with {@code shared_buffers} at 256 MB. It
+ * never reads the application's datasource settings, so it cannot reach any other database. After
+ * the seed the tables are vacuumed and analysed, as autovacuum keeps them in production, so the
+ * plans are those of a settled table.
  *
  * <p>The loads run as {@code processing_reader} on one connection, as a read function does. For
  * each load it records the wall time, the container's cgroup CPU time over the load, and the heap
@@ -187,6 +189,7 @@ class ScreenerCopyRefreshLoadIT {
       assertThat(copy.rows()).hasSize(SECURITIES);
       assertThat(copy.anchor()).contains(ANCHOR);
       measurements.add(new Measurement(load, wallTime, cpuMicros, retainedBytes));
+      assertWorstCaseFields(copy);
     }
     Gate gate = report(measurements);
 
@@ -355,6 +358,18 @@ class ScreenerCopyRefreshLoadIT {
             Objects.requireNonNullElse(docker.getMemTotal(), 0L) / MIB,
             docker.getArchitecture(),
             Runtime.getRuntime().maxMemory() / MIB);
+  }
+
+  /** Decision 0024: the copy holds every new field at its worst-case length. */
+  private static void assertWorstCaseFields(ScreenerCopy copy) {
+    ScreenerBond first = copy.rows().getFirst();
+    assertThat(first.bondName()).hasSize(LoadSeed.BOND_NAME_LENGTH);
+    assertThat(first.bseShortName()).hasSize(LoadSeed.SHORT_NAME_LENGTH);
+    assertThat(first.formerIssuerNames())
+        .hasSize(3)
+        .allSatisfy(name -> assertThat(name).hasSize(LoadSeed.FORMER_NAME_LENGTH));
+    assertThat(copy.rows().stream().map(ScreenerBond::industry).distinct())
+        .hasSize(LoadSeed.INDUSTRY_LEVELS);
   }
 
   /** The used heap after full collections, so only reachable objects count. */
