@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.application;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondPageFacts;
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
@@ -25,7 +26,9 @@ import java.util.Optional;
  * Only a bond of the copy has details, so the page and the list always agree. The values of
  * decision 0016 come from the same row and read: no statement is added. The yield record of
  * decision 0020 is the fourth statement of that read, for the row's last trade date, and its
- * absence is a value, never a missing property.
+ * absence is a value, never a missing property. The bond page fields of decision 0024 come from the
+ * same read; listed shares and tax treatment are the row's, so the details and the list agree, and
+ * option terms are worked out on the copy's as-of date.
  */
 public class GetScreenerBondDetail {
 
@@ -61,6 +64,7 @@ public class GetScreenerBondDetail {
     boolean unsecured = bond.backing() == Backing.UNSECURED;
     LastTrade lastTrade = bond.lastTrade();
     BondYield stored = facts.yieldRecord();
+    BondPageFacts page = facts.page();
     CashFlowTable table =
         CashFlowScheduler.schedule(
             facts.scheduledCashFlows(), facts.originalFaceValue(), copy.asOfDate(), quantity);
@@ -81,6 +85,16 @@ public class GetScreenerBondDetail {
             facts.originalFaceValue(),
             lastTrade.faceValue()),
         PurchaseSums.of(bond.closePrice(), table),
-        stored == null ? BondYield.notYetComputed() : stored);
+        stored == null ? BondYield.notYetComputed() : stored,
+        new BondDetail.Issuer(
+            page.issuerCin(), bond.sharesListed(), page.issuerNature(), page.industry()),
+        page.issue(),
+        BondDetail.Tax.of(bond.taxTreatment(), page.incomeTaxSection()),
+        new BondDetail.Guarantee(page.guaranteeStatus(), facts.guarantors()),
+        new BondDetail.Redemption(
+            page.redemptionType(),
+            page.defaultedRedemption(),
+            page.callOption().terms(copy.asOfDate()),
+            page.putOption().terms(copy.asOfDate())));
   }
 }

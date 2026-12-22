@@ -36,10 +36,10 @@ import tools.jackson.databind.JsonNode;
 class ScreenerDerivedValuesIT extends ScreenerHttpTest {
 
   /**
-   * LLD 20.12: the statement time limit and the four per-ISIN reads (the yield record since
-   * decision 0020).
+   * LLD 20.12: the statement time limit and the five per-ISIN reads (the yield record since
+   * decision 0020, the guarantees since decision 0024).
    */
-  private static final int DETAIL_STATEMENTS = 5;
+  private static final int DETAIL_STATEMENTS = 6;
 
   /** LLD 20.13: the statement time limit, the market days and the units per day. */
   private static final int VOLUMES_STATEMENTS = 3;

@@ -46,6 +46,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Repository
 public class JdbcScreenerSource implements ScreenerSource {
 
+  /** The stored former issuer names, in their order (decision 0024). */
+  private static final List<String> FORMER_ISSUER_NAME_COLUMNS =
+      List.of("former_issuer_name_1", "former_issuer_name_2", "former_issuer_name_3");
+
   private final NamedParameterJdbcOperations jdbc;
   private final TransactionTemplate readOnlySnapshot;
 
@@ -147,13 +151,24 @@ public class JdbcScreenerSource implements ScreenerSource {
         cashFlows.schedule(),
         yieldFigure(row),
         cashFlows.hasPartialRedemption(),
-        // Decision 0024's columns are read from D-4b1; until then the row carries none of them.
-        null,
-        null,
-        List.of(),
-        null,
-        null,
-        null);
+        row.getString("security_name"),
+        row.getString("security_short_name"),
+        formerIssuerNames(row),
+        row.getString("industry_basic"),
+        row.getString("tax_free"),
+        row.getString("issuer_cin"));
+  }
+
+  /** The former issuer names that are set, first to third (decision 0024). */
+  private static List<String> formerIssuerNames(ResultSet row) throws SQLException {
+    List<String> names = new ArrayList<>(FORMER_ISSUER_NAME_COLUMNS.size());
+    for (String column : FORMER_ISSUER_NAME_COLUMNS) {
+      String name = row.getString(column);
+      if (name != null) {
+        names.add(name);
+      }
+    }
+    return names;
   }
 
   /**

@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
+import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondPageFacts;
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
+import com.bondplatform.dataprocessing.screener.domain.Guarantor;
+import com.bondplatform.dataprocessing.screener.domain.GuarantorKind;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -125,7 +129,7 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
     assertThat(facts)
         .isEqualTo(
             new BondDetailFacts(
-                null, null, null, null, java.util.List.of(), java.util.List.of(), null));
+                null, null, null, null, List.of(), List.of(), null, BondPageFacts.NONE, List.of()));
     assertThat(source.read(Isin.of("INE000000Z01"), TRADE_DATE).scheduledCashFlows()).isEmpty();
   }
 
@@ -269,6 +273,125 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
                   + check.get("definition"))
           .update();
     }
+  }
+
+  /**
+   * I-SCR-20, task D-4b1 (decision 0024): the first statement reads the fields of LLD 15.3 as
+   * stored, and the fifth the security's guarantees in recording order, each a {@link Guarantor}
+   * whose personal guarantor holds no name, nature text or details; another security's guarantees
+   * are not read.
+   */
+  @Test
+  void readsTheBondPageFieldsAndTheGuaranteesInRecordingOrder() {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.securities
+              (isin, issuer_cin, issuer_nature, industry_macro, industry_sector, industry,
+               industry_basic, issue_mode, subscription_opening_date,
+               subscription_scheduled_closing_date, subscription_actual_closing_date,
+               income_tax_section, guarantee_status, redemption_type, defaulted_redemption,
+               call_option_dates, call_option_deadline, call_option_notice,
+               call_option_price_basis, put_option_dates, put_option_deadline, put_option_notice,
+               put_option_price_basis, tax_free, created_at, updated_at)
+            VALUES (:isin, 'U65922MH2008PLC000001', 'NBFC', 'Financial Services',
+                    'Financial Services', 'Finance', 'Housing Finance Company', 'Public Issue',
+                    DATE '2024-03-01', DATE '2024-03-15', DATE '2024-03-12',
+                    'Under Section 10(15)(iv)(h)', 'Guaranteed', 'Full Redemption',
+                    'Not applicable', '16.03.2027', '16.03.2027', 'NA', 'Par',
+                    'NA;NA;NA;As per Term Sheet', 'NA', 'NA', 'Premium', 'No', now(), now())
+            """)
+        .param("isin", BOND)
+        .update();
+    security(OTHER);
+    guarantee(BOND, "A Person", "Personal", "Personal deed", "25", "2026-03-01T00:00:00Z");
+    guarantee(BOND, "Parent Limited", "Corporate", "Deed", "100", "2026-02-01T00:00:00Z");
+    guarantee(BOND, "Govt of India", "Goverment ", null, "50", "2026-04-01T00:00:00Z");
+    guarantee(OTHER, "Other Limited", "Corporate", null, "100", "2026-01-01T00:00:00Z");
+
+    BondDetailFacts facts = source.read(Isin.of(BOND), TRADE_DATE);
+
+    assertThat(facts.page())
+        .isEqualTo(
+            new BondPageFacts(
+                "U65922MH2008PLC000001",
+                "NBFC",
+                new BondDetail.IndustryLevels(
+                    "Financial Services",
+                    "Financial Services",
+                    "Finance",
+                    "Housing Finance Company"),
+                new BondDetail.Issue(
+                    "Public Issue",
+                    LocalDate.parse("2024-03-01"),
+                    LocalDate.parse("2024-03-15"),
+                    LocalDate.parse("2024-03-12")),
+                "Under Section 10(15)(iv)(h)",
+                "Guaranteed",
+                "Full Redemption",
+                "Not applicable",
+                new BondPageFacts.StoredOption("16.03.2027", "16.03.2027", "NA", "Par"),
+                new BondPageFacts.StoredOption(
+                    "NA;NA;NA;As per Term Sheet", "NA", "NA", "Premium")));
+    assertThat(facts.guarantors())
+        .containsExactly(
+            new Guarantor(
+                GuarantorKind.CORPORATE,
+                "Parent Limited",
+                "Corporate",
+                new BigDecimal("100"),
+                "Deed"),
+            new Guarantor(GuarantorKind.PERSONAL, null, null, new BigDecimal("25"), null),
+            new Guarantor(
+                GuarantorKind.GOVERNMENT,
+                "Govt of India",
+                "Goverment ",
+                new BigDecimal("50"),
+                null));
+    assertThat(source.read(Isin.of(OTHER), TRADE_DATE).page()).isEqualTo(BondPageFacts.NONE);
+  }
+
+  /** Task D-4b1: the guarantee read is bounded by the same 5-second statement timeout. */
+  @Test
+  void guaranteeReadOverTheTimeoutFailsAsATimeout() throws SQLException {
+    security(OTHER);
+    try (Connection locker =
+        new DriverManagerDataSource(databaseUrl, databaseUser, databasePassword).getConnection()) {
+      locker.setAutoCommit(false);
+      try (Statement lock = locker.createStatement()) {
+        lock.execute("LOCK TABLE securities_data.security_guarantees IN ACCESS EXCLUSIVE MODE");
+      }
+
+      assertThatThrownBy(() -> source.read(Isin.of(OTHER), TRADE_DATE))
+          .isInstanceOf(QueryTimeoutException.class);
+      locker.rollback();
+    }
+    assertThat(source.read(Isin.of(OTHER), TRADE_DATE).guarantors()).isEmpty();
+  }
+
+  private void guarantee(
+      String isin,
+      String guaranteedBy,
+      String nature,
+      @Nullable String details,
+      String percent,
+      String recordedAt) {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_guarantees
+              (id, isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent,
+               source_request_id, source_file, source_location, first_recorded_at)
+            VALUES (:id, :isin, :by, :nature, :details, CAST(:percent AS NUMERIC), :request,
+                    'a.json', '$.g', CAST(:recordedAt AS TIMESTAMPTZ))
+            """)
+        .param("id", UUID.randomUUID())
+        .param("isin", isin)
+        .param("by", guaranteedBy)
+        .param("nature", nature)
+        .param("details", details)
+        .param("percent", percent)
+        .param("request", UUID.randomUUID())
+        .param("recordedAt", recordedAt)
+        .update();
   }
 
   private void summary(String isin, String tradeDate, String exchange) {

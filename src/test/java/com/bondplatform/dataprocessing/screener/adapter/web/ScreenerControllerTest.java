@@ -214,7 +214,13 @@ class ScreenerControllerTest {
             OutstandingFaceValue.resolve(
                 table.faceValueAtAsOf(), false, new BigDecimal("1000000"), null),
             PurchaseSums.of(bond.closePrice(), table),
-            BondYield.notYetComputed());
+            BondYield.notYetComputed(),
+            new BondDetail.Issuer(
+                null, SharesListed.NOT_KNOWN, null, BondDetail.IndustryLevels.NONE),
+            BondDetail.Issue.NONE,
+            new BondDetail.Tax(null, null),
+            new BondDetail.Guarantee(null, List.of()),
+            new BondDetail.Redemption(null, null, null, null));
     when(getBondDetail.find(Isin.of("INE831R08076"), 3)).thenReturn(Optional.of(detail));
 
     MockHttpServletResponse response = send(get("/v1/screener/bonds/ine831r08076?quantity=3"));

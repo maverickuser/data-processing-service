@@ -8,12 +8,27 @@ import java.util.List;
  * generate_series}, so millions of rows take one statement each. Every BSE summary has a yield
  * record (decision 0020), as after the recompute. Every value is derived from the security's number
  * and the day, so a run is repeatable. Summaries are inserted in trade-date order, as daily
- * bhavcopy files write them. After the inserts the tables are vacuumed and analysed, as autovacuum
- * keeps them in production, and a checkpoint is taken so no write-back runs during the loads.
+ * bhavcopy files write them. Since decision 0024 every security has a bond name, three former
+ * issuer names, an industry level, a tax-free text and a CIN, and every summary a short name, at
+ * the worst-case lengths of LLD section 20.9. After the inserts the tables are vacuumed and
+ * analysed, as autovacuum keeps them in production, and a checkpoint is taken so no write-back runs
+ * during the loads.
  */
 final class LoadSeed {
 
   private static final String REQUEST = "'00000000-0000-4000-8000-000000000001'";
+
+  /** Decision 0024's worst-case lengths (LLD section 20.9): the longest profiled bond name. */
+  static final int BOND_NAME_LENGTH = 95;
+
+  /** Each of the three former issuer names, longer than any profiled one. */
+  static final int FORMER_NAME_LENGTH = 100;
+
+  /** The BSE short name, as long as BSE's {@code sc_name}. */
+  static final int SHORT_NAME_LENGTH = 12;
+
+  /** The distinct finest industry levels, more than the 26 profiled. */
+  static final int INDUSTRY_LEVELS = 30;
 
   private LoadSeed() {}
 
@@ -29,7 +44,9 @@ final class LoadSeed {
         """
         INSERT INTO securities_data.securities
           (isin, issuer_name, issuer_ownership_type, redemption_date, collateral_status,
-           coupon_rate_value, coupon_rate_unit, seniority_repayment, created_at, updated_at)
+           coupon_rate_value, coupon_rate_unit, seniority_repayment, security_name,
+           former_issuer_name_1, former_issuer_name_2, former_issuer_name_3, industry_basic,
+           tax_free, issuer_cin, created_at, updated_at)
         SELECT 'INE' || lpad(n::text, 7, '0') || '01',
                'Issuer ' || (n %% 1500),
                CASE WHEN n %% 7 = 0 THEN 'PSU' ELSE 'Private' END,
@@ -37,20 +54,29 @@ final class LoadSeed {
                CASE WHEN n %% 3 = 0 THEN 'Unsecured' ELSE 'Secured' END,
                6 + (n %% 600) / 100.0, 'PERCENT',
                CASE WHEN n %% 2 = 0 THEN 'Senior' ELSE 'Subordinated' END,
+               rpad('BOND ' || n || ' ', %3$d, 'N'),
+               rpad('FIRST FORMER ' || n || ' ', %4$d, 'F'),
+               rpad('SECOND FORMER ' || n || ' ', %4$d, 'F'),
+               rpad('THIRD FORMER ' || n || ' ', %4$d, 'F'),
+               'Industry level ' || (n %% %5$d),
+               (ARRAY['Yes', 'No', 'Not known'])[1 + n %% 3],
+               (ARRAY['L', 'U', 'F'])[1 + n %% 3] || lpad(n::text, 20, '0'),
                now(), now()
         FROM generate_series(1, %1$d) n
         """
-            .formatted(securities, anchor),
+            .formatted(securities, anchor, BOND_NAME_LENGTH, FORMER_NAME_LENGTH, INDUSTRY_LEVELS),
         """
         INSERT INTO securities_data.security_daily_market_summaries
           (isin, trade_date, exchange_name, security_code, close_price, traded_volume,
-           face_value, source_request_id, source_file, source_location, created_at, updated_at)
+           face_value, security_short_name, source_request_id, source_file, source_location,
+           created_at, updated_at)
         SELECT 'INE' || lpad(s.n::text, 7, '0') || '01', d.trade_date, 'BSE',
                (900000 + s.n)::text,
                95 + ((s.n * 7 + d.day) %% 1000) / 100.0,
                CASE WHEN (s.n + d.day) %% 50 = 0 THEN NULL
                     ELSE 10 + (s.n * 31 + d.day * 17) %% 5000 END,
                CASE WHEN s.n %% 5 = 0 THEN 100000 ELSE 1000 END,
+               rpad('S' || s.n || '-' || d.day, %5$d, 'Z'),
                %3$s, 'load.csv', '1', now(), now()
         FROM (
           SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS day
@@ -64,7 +90,7 @@ final class LoadSeed {
         CROSS JOIN generate_series(1, %4$d) AS s(n)
         ORDER BY d.trade_date, s.n
         """
-            .formatted(tradeDays, anchor, REQUEST, securities),
+            .formatted(tradeDays, anchor, REQUEST, securities, SHORT_NAME_LENGTH),
         """
         INSERT INTO securities_data.security_ratings
           (id, isin, source_category, rating_agency_name, rating, outlook, rating_date,

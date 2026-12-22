@@ -217,13 +217,13 @@ class JdbcScreenerSourceTest {
     assertThat(row.isin()).isEqualTo(Isin.of(ISIN));
     assertThat(row.issuerName()).isEqualTo("ABHFL");
     assertThat(row.bseScripCode()).isEqualTo("975321");
-    // Decision 0024's fields are read from D-4b1; until then the row carries none of them.
-    assertThat(row.bondName()).isNull();
-    assertThat(row.bseShortName()).isNull();
-    assertThat(row.formerIssuerNames()).isEmpty();
-    assertThat(row.industry()).isNull();
-    assertThat(row.taxFree()).isNull();
-    assertThat(row.issuerCin()).isNull();
+    // Decision 0024 (task D-4b1): the texts as stored; former names set, in order, without nulls
+    assertThat(row.bondName()).isEqualTo("ABHFL 8.94 NCD 08JN29");
+    assertThat(row.bseShortName()).isEqualTo("ABHFL8.94");
+    assertThat(row.formerIssuerNames()).containsExactly("FIRST NAME", " THIRD NAME ");
+    assertThat(row.industry()).isEqualTo("Housing Finance Company");
+    assertThat(row.taxFree()).isEqualTo("No");
+    assertThat(row.issuerCin()).isEqualTo("U65922MH2008PLC000001");
     assertThat(row.couponRate()).isEqualTo(new BigDecimal("8.9400"));
     assertThat(row.redemptionDate()).isEqualTo(LocalDate.parse("2029-06-08"));
     assertThat(row.issuerOwnershipType()).isEqualTo("Non PSU");
@@ -489,6 +489,13 @@ class JdbcScreenerSourceTest {
         .thenReturn(LocalDate.parse("2029-06-08"));
     when(universeRow.getString("issuer_ownership_type")).thenReturn("Non PSU");
     when(universeRow.getString("collateral_status")).thenReturn("Secured");
+    when(universeRow.getString("security_name")).thenReturn("ABHFL 8.94 NCD 08JN29");
+    when(universeRow.getString("security_short_name")).thenReturn("ABHFL8.94");
+    when(universeRow.getString("former_issuer_name_1")).thenReturn("FIRST NAME");
+    when(universeRow.getString("former_issuer_name_3")).thenReturn(" THIRD NAME ");
+    when(universeRow.getString("industry_basic")).thenReturn("Housing Finance Company");
+    when(universeRow.getString("tax_free")).thenReturn("No");
+    when(universeRow.getString("issuer_cin")).thenReturn("U65922MH2008PLC000001");
     when(universeRow.getObject("trade_date", LocalDate.class)).thenReturn(ANCHOR);
     when(universeRow.getBigDecimal("face_value")).thenReturn(new BigDecimal("1000.00"));
     when(universeRow.getBigDecimal("traded_volume"))

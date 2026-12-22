@@ -20,7 +20,9 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
@@ -283,6 +285,75 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
     assertThat(row.seniorityRepayment()).isEqualTo("Senior");
     assertThat(row.interestSchedule()).isEqualTo(InterestSchedule.NONE);
     assertThat(row.hasPartialRedemption()).isFalse();
+  }
+
+  /**
+   * I-SCR-20, task D-4b1 (decision 0024): statement 1 reads the bond name, the former issuer names
+   * in order without nulls, the finest industry level, the tax-free text, the CIN and the latest
+   * BSE summary's short name, never an earlier or another exchange's; the copy derives the tax
+   * treatment and listed shares from them.
+   */
+  @Test
+  void universeStatementReadsTheBondPageFieldsAndTheLatestShortName() {
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.securities
+              (isin, security_name, former_issuer_name_1, former_issuer_name_2,
+               former_issuer_name_3, industry_macro, industry, industry_basic, tax_free,
+               issuer_cin, created_at, updated_at)
+            VALUES (:isin, 'SHRIRAM FINANCE LIMITED TR-I SR-V 9.4 NCD 12JL28', NULL,
+                    'SHRIRAM TRANSPORT FINANCE COMPANY LIMITED', 'SHRIRAM CITY UNION FINANCE',
+                    'Financial Services', 'Finance', 'Non Banking Financial Company (NBFC)',
+                    'Yes', 'L65191TN1979PLC007874', now(), now())
+            """)
+        .param("isin", A)
+        .update();
+    security(B);
+    summary(A, "2026-06-10", "BSE", "1");
+    summary(A, "2026-06-12", "BSE", "1");
+    // Review R1: B's BSE summary makes 06-13 the anchor, so A's later NSE row is inside it
+    summary(A, "2026-06-13", "NSE", "1");
+    summary(B, "2026-06-13", "BSE", "1");
+    jdbc.sql(
+            """
+            UPDATE securities_data.security_daily_market_summaries
+            SET security_short_name = CASE
+              WHEN trade_date = DATE '2026-06-10' THEN 'SFL-OLD'
+              WHEN exchange_name = 'NSE' THEN 'SFL-NSE'
+              ELSE 'SFL-9.4-28' END
+            WHERE isin = :isin
+            """)
+        .param("isin", A)
+        .update();
+
+    ScreenerLoad load = source.load(AS_OF);
+    List<ScreenerSecurityRow> rows = load.securities();
+
+    assertThat(load.anchorDate()).isEqualTo(LocalDate.parse("2026-06-13"));
+    ScreenerSecurityRow row = rows.getFirst();
+    assertThat(row.lastTrade().tradeDate()).isEqualTo(LocalDate.parse("2026-06-12"));
+    assertThat(row.bondName()).isEqualTo("SHRIRAM FINANCE LIMITED TR-I SR-V 9.4 NCD 12JL28");
+    assertThat(row.bseShortName()).isEqualTo("SFL-9.4-28");
+    assertThat(row.formerIssuerNames())
+        .containsExactly("SHRIRAM TRANSPORT FINANCE COMPANY LIMITED", "SHRIRAM CITY UNION FINANCE");
+    assertThat(row.industry()).isEqualTo("Non Banking Financial Company (NBFC)");
+    assertThat(row.taxFree()).isEqualTo("Yes");
+    assertThat(row.issuerCin()).isEqualTo("L65191TN1979PLC007874");
+    ScreenerSecurityRow bare = rows.get(1);
+    assertThat(bare.bondName()).isNull();
+    assertThat(bare.bseShortName()).isNull();
+    assertThat(bare.formerIssuerNames()).isEmpty();
+    assertThat(bare.industry()).isNull();
+    assertThat(bare.taxFree()).isNull();
+    assertThat(bare.issuerCin()).isNull();
+    ScreenerBond bond =
+        loader(Instant.parse("2026-06-15T06:00:00Z")).load().rows().stream()
+            .filter(candidate -> candidate.isin().value().equals(A))
+            .findFirst()
+            .orElseThrow();
+    assertThat(bond.bseShortName()).isEqualTo("SFL-9.4-28");
+    assertThat(bond.taxTreatment()).isEqualTo(TaxTreatment.TAX_FREE);
+    assertThat(bond.sharesListed()).isEqualTo(SharesListed.LISTED);
   }
 
   /** I-SCR-08: the interest windows and the partial-redemption flag from the database. */
