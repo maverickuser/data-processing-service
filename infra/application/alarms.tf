@@ -129,9 +129,10 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
 }
 
 # The screener's alarms, two per route and one on CPU credits (LLD section 20.10, which holds their runbook). They notify the same
-# topic, which has no subscriber while alert_email is unset: an accepted risk for the pilot.
+# topic, which has no subscriber while alert_email is unset: an accepted risk for the pilot. Decision 0025 adds the position
+# route's two.
 locals {
-  screener_route_names = toset(["bond", "bonds", "facets", "volumes"])
+  screener_route_names = toset(["bond", "bonds", "facets", "position", "volumes"])
 }
 
 # Requests that loaded the copy (Refreshed=true) are left out: the latency target covers requests
