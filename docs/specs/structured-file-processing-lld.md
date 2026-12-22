@@ -3186,4 +3186,4 @@ Runbook (owner):
 
 ### 25.8 Tests
 
-U-ADM-05 to U-ADM-08, I-ADM-07e, I-ADM-08, I-DB-08 and I-OPS-07 (`docs/engineering/testing-strategy.md`).
+U-ADM-05 to U-ADM-09, I-ADM-07e, I-ADM-08, I-DB-08 and I-OPS-07 (`docs/engineering/testing-strategy.md`).

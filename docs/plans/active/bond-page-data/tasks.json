@@ -27,7 +27,8 @@
         "D-1a",
         "D-1b",
         "D-3a",
-        "D-3b",
+        "D-3b1",
+        "D-3b2",
         "D-3c"
       ]
     },
@@ -181,7 +182,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Touches db/migration, so load.yml runs. Additive: the previous release ignores every new object. Must deploy before D-1b, D-2 and D-4b1. Critical path for the 2027-01-18 file expiry."
+      "notes": "MERGE CONDITION (owner confirms before the merge; migrations run without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Touches db/migration, so load.yml runs. Additive: the previous release ignores every new object. Must deploy before D-1b, D-2 and D-4b1. Critical path for the 2027-01-18 file expiry."
     },
     {
       "id": "D-1b",
@@ -223,18 +224,17 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "MERGE CONDITION (owner confirms): no NSDL job queued at merge time (jobs pinned to v4 would fail after deploy). Line count includes the full v5 YAML files (copies of v4 plus new paths). SLIP RULE: if not merged and deployed by 2027-01-08, the owner decides that day on the full NSDL refetch (HLD section 8)."
+      "notes": "MERGE CONDITION (owner confirms before the merge; migrations run without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. In particular no NSDL job queued (jobs pinned to v4 would fail after deploy). Line count includes the full v5 YAML files (copies of v4 plus new paths). SLIP RULE: if not merged and deployed by 2027-01-08, the owner decides that day on the full NSDL refetch (HLD section 8)."
     },
     {
       "id": "D-3a",
-      "title": "ReadmitStoredJobs selection and admission, not yet invoked: per ordering group under the admission lock, latest completed candidate, SKIPPED rules (current version, older than 29 days, newer non-failed job), reprocess identity (key reprocess:{label}:{jobId}, event id urn:bond-platform:reprocess:..., copied event), payload hash, pinned current contracts, FILE_PROCESSING outbox event; admission repository reads",
+      "title": "ReadmitStoredJobs selection and admission, not yet invoked: per ordering group under the admission lock, latest completed candidate, SKIPPED rules (current version, older than 29 days, newer non-failed job), reprocess identity (key reprocess:{label}:{jobId}, event id urn:bond-platform:reprocess:..., copied event), payload hash, pinned current contracts, FILE_PROCESSING outbox event and the ordinary send of that event after the group's commit through the existing dispatcher; admission repository reads",
       "repo": "data-processing-service",
       "type": "code",
       "stack": "S-DPS",
       "branch": "feat/bond-page-data-readmit",
       "depends_on": [
-        "D-1b",
-        "D-2"
+        "D-1b"
       ],
       "estimated_prod_lines": 360,
       "design_refs": [
@@ -258,34 +258,66 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "I-ADM-08 here covers the readmission, identity, rerun, newer-job and expired-manifest cases (needs v5 and v3 merged); D-3b completes its failure-injection cases. Unused by any entry point: deploys no behaviour."
+      "notes": "Holds the ordinary send after a group's commit; D-3b1 adds what happens when it fails. I-ADM-08 here covers the NSDL v4->v5 readmission, identity, rerun, newer-job and expired-manifest cases; D-3b1 adds the BSE v2->v3 readmission and the failure-injection cases. Unused by any entry point: deploys no behaviour."
     },
     {
-      "id": "D-3b",
-      "title": "Catch-up delivery and failure handling (SEND_FAILED, LOCK_TIMEOUT, DATABASE_ERROR, CATCH_UP_LIMIT, TIME_BUDGET; unsent, delivered counts), refetch list (JdbcRefetchList), SourceReprocessHandler with strict payload validation, ReadmittedJobs metric and the three log lines, check_lambda_package.sh handler list, AGENTS.md lambda/ map line",
+      "id": "D-3b1",
+      "title": "ReadmitStoredJobs catch-up delivery and stop reasons, not yet invoked: catch-up of the label's pending FILE_PROCESSING events per group (500 sends or 60 s cap, delivered count), SEND_FAILED on a failed send after commit (unsent count, nextGroup), LOCK_TIMEOUT and DATABASE_ERROR roll back one group, CATCH_UP_LIMIT, TIME_BUDGET from an injected deadline",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-reprocess-failures",
+      "depends_on": [
+        "D-3a",
+        "D-2"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 6.2",
+        "docs/specs/structured-file-processing-lld.md 25.3",
+        "decision 0026"
+      ],
+      "acceptance": [
+        "AC-10: rerunnable and resumable by afterGroup; each group admitted once",
+        "FM failed send after commit: batch stops SEND_FAILED; the next invocation with the label delivers the group's pending events (live ones behind included) before admitting",
+        "FM lock timeout and database failure mid-batch: group rolled back, nextGroup returned; resume admits it once; a commit whose connection is lost resumes ALREADY_ADMITTED and catch-up sends its event"
+      ],
+      "test_ids": [
+        "U-ADM-07",
+        "I-ADM-08"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "U-ADM-07 here covers the use case's stop reasons; D-3b2 adds the handler's input cases. I-ADM-08 here adds the BSE v2->v3 readmission (needs D-2 merged) and every failure-injection case. Deploys no behaviour."
+    },
+    {
+      "id": "D-3b2",
+      "title": "JdbcRefetchList (one read-only statement, 10 s timeout), SourceReprocessHandler (both payloads, strict validation, 4-minute budget passed to the use case), ReadmittedJobs metric and the log lines Stored job readmitted, Reprocess event not sent, Reprocess batch; check_lambda_package.sh handler list; AGENTS.md lambda/ map line",
       "repo": "data-processing-service",
       "type": "code",
       "stack": "S-DPS",
       "branch": "feat/bond-page-data-reprocess-handler",
       "depends_on": [
-        "D-3a"
+        "D-3b1"
       ],
-      "estimated_prod_lines": 340,
+      "estimated_prod_lines": 200,
       "design_refs": [
-        "docs/specs/bond-page-data-hld.md 4.3, 6.1, 6.2",
-        "docs/specs/structured-file-processing-lld.md 23.8, 25.3-25.6",
+        "docs/specs/bond-page-data-hld.md 4.3, 6.1",
+        "docs/specs/structured-file-processing-lld.md 23.8, 25.4-25.6",
         "decision 0026"
       ],
       "acceptance": [
-        "AC-10: rerunnable and resumable by afterGroup; invoked only as a Lambda payload, never an HTTP route",
-        "FM failed send after commit: batch stops SEND_FAILED; the next invocation with the label delivers the group's pending events (live ones behind included) before admitting",
-        "FM lock timeout and database failure mid-batch: group rolled back, nextGroup returned; resume admits it once",
-        "Refetch list: universe ISINs without a completed current-version NSDL job, or without bond name and industry, 1,000 per page"
+        "AC-10: invoked only as a Lambda payload, never an HTTP route; a payload outside the shapes fails naming the member, never a value",
+        "Refetch list: universe ISINs without a completed current-version NSDL job, or without bond name and industry, 1,000 per page",
+        "Both payloads succeed logged in as processing_reprocess with that role's privileges alone"
       ],
       "test_ids": [
         "U-ADM-07",
         "U-ADM-08",
-        "I-ADM-08",
         "I-OPS-07"
       ],
       "nfr": [
@@ -308,7 +340,7 @@
       "stack": "S-DPS",
       "branch": "feat/bond-page-data-reprocess-function",
       "depends_on": [
-        "D-3b"
+        "D-3b2"
       ],
       "estimated_prod_lines": 230,
       "design_refs": [
@@ -321,7 +353,8 @@
         "FM: the script never retries an invocation itself, fails on SEND_FAILED, a failed invocation or three temporary failures in a row, printing the last nextGroup"
       ],
       "test_ids": [
-        "I-ADM-07e"
+        "I-ADM-07e",
+        "U-ADM-09"
       ],
       "nfr": [
         "config",
@@ -332,7 +365,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Deploy adds the function without a trigger. The script's own tests go in scripts/test_release_scripts.py like recompute_yields.sh (no separate test ID exists in testing-strategy for them). After this deploys, R-RUN may start."
+      "notes": "Deploy adds the function without a trigger. U-ADM-09: the script's tests in scripts/test_release_scripts.py with a fake aws. CHECKPOINT: deployed by about 2027-01-13. After this deploys, R-RUN may start."
     },
     {
       "id": "D-2",
@@ -367,7 +400,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "MERGE CONDITION (owner confirms): no BSE job queued, and not between 20:00 IST and the day's bhavcopy processing. Parallel with D-1b once D-1a has merged."
+      "notes": "MERGE CONDITION (owner confirms before the merge; migrations run without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. In particular no BSE job queued (jobs pinned to v2 would fail after deploy). Parallel with D-1b once D-1a has merged."
     },
     {
       "id": "D-4a1",
@@ -403,7 +436,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Rebases onto main with bond-yield's ytm on the same row types. Touches screener/**, so load.yml runs. Parallel with D-4a2 and with the whole ingest stack."
+      "notes": "Not dormant: ScreenerBondMatcher and ScreenerFacets run on every live list and facets request from this deploy, with the new row fields null until D-4b1. The reviewer confirms the null handling (a null name, short name or industry never matches and never throws) and that the facets response is unchanged (new groups computed but not serialised). Rebases onto main with bond-yield's ytm on the same row types. Touches screener/**, so load.yml runs. Parallel with D-4a2 and with the whole ingest stack."
     },
     {
       "id": "D-4a2",
@@ -479,7 +512,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Needs V16 deployed (D-1a merged) because statement 1 reads the new columns. Parser still refuses the new parameters; responses unchanged. load.yml runs I-SCR-15a; reviewer checks it (Maven Central 429s can fail it spuriously: rerun)."
+      "notes": "OPERATIONAL EFFECT (for owner approval at G3, HLD 4.3 gap 2): from this deploy until D-4b3's, q also matches bond names, BSE short names and former names while the deployed 1.8.0 document describes the old matching; response shapes unchanged, old tokens valid. Needs V16 deployed (D-1a merged) because statement 1 reads the new columns. Parser still refuses the new parameters; responses unchanged. load.yml runs I-SCR-15a; reviewer checks it (Maven Central 429s can fail it spuriously: rerun)."
     },
     {
       "id": "D-4b2",
@@ -564,7 +597,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Estimate excludes the OpenAPI documents (counted as contract docs, as for bond-yield's D-4b). Additive 1.9.0; may merge before R-RUN (fields null / NOT_KNOWN until reprocessed). load.yml runs; reviewer checks I-SCR-15a/15b. If the diff exceeds ~400 production lines in implementation, split the details response sections into a preceding PR and stop to ask (the HLD wants the OpenAPI document to change once)."
+      "notes": "Estimate excludes the OpenAPI documents (counted as contract docs, as for bond-yield's D-4b). Additive 1.9.0; may merge before R-RUN (fields null / NOT_KNOWN until reprocessed). load.yml runs; reviewer checks I-SCR-15a/15b. If the diff exceeds about 400 production lines, stop and ask."
     },
     {
       "id": "R-RUN",
@@ -591,7 +624,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "D-1b, D-2 (via D-3a) and D-3c must be deployed. Watch JobOutcome, the FAILED alarm and database-cpu-credits."
+      "notes": "D-1b, D-2 and D-3c must be deployed. CHECKPOINT: first pass (BSE and NSDL) by 2027-01-15 at the latest (D-3c deployed by about 2027-01-13). If missed: the full NSDL refetch is the fallback (forced NSDL runs for every universe ISIN after the files expire), and BSE short names come only from bhavcopies processed after D-2. Watch JobOutcome, the FAILED alarm and database-cpu-credits."
     },
     {
       "id": "R-REFETCH",
@@ -663,7 +696,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Docs only; may merge any time (redeploys the unchanged site).",
+      "notes": "Docs only; may merge any time (redeploys the unchanged site). Rebase after web PR #56 (YTM column ticked by default) merges; rerun make check-docs.",
       "actual_branch": "docs/bond-page-data"
     },
     {
@@ -767,7 +800,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Touches the Essentials column set and row cells that the parallel show-ytm-column change also edits: rebase onto whichever merges first."
+      "notes": "No conflict with web PR #56 and no bs-prefs v3 needed: W-2b adds no column and does not change the default column set (the industry is the Bond cell's second line). Any change to the default column set needs a bs-prefs version bump (web plan)."
     },
     {
       "id": "W-3",
@@ -807,7 +840,7 @@
     },
     {
       "id": "D-5",
-      "title": "Close the plan: move docs/plans/active/bond-page-data(.md) to docs/plans/completed/, update implementation-status.md and tech-debt.md",
+      "title": "Close the plan: move docs/plans/active/bond-page-data(.md) to docs/plans/completed/, update implementation-status.md (recording R-REFETCH and any previouslyFailed retries as open owner operations) and tech-debt.md",
       "repo": "data-processing-service",
       "type": "docs",
       "stack": "S-CLOSE",
