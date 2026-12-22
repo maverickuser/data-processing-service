@@ -1,7 +1,7 @@
 # 0021 — How a bond's yield is computed
 
 Date: 2026-12-20
-Status: accepted (G2 approved 2026-12-21; [design](../specs/bond-yield-hld.md))
+Status: accepted (G2 approved 2026-12-21; [design](../specs/bond-yield-hld.md)). Its price convention (every `fgroup` close taken as clean) is revised by [0028](0028-bond-price-basis.md), and its "paid at maturity" rule by [0029](0029-yield-calculation-version-2.md)
 
 ## Context
 

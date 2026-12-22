@@ -32,6 +32,9 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0024 — The screener sends the bond page fields, filters by industry, tax treatment and listed shares, and searches bond names](0024-screener-bond-page-fields.md)
 - [0025 — The screener answers a bond's position in a list, for Previous and Next](0025-screener-bond-position.md)
 - [0026 — Process stored source files again under the current contracts](0026-reprocess-stored-source-files.md)
+- [0027 — Ingest BSE's reported trades (`icdm`) as a dataset](0027-bse-reported-trades-dataset.md)
+- [0028 — Decide each bond's price basis](0028-bond-price-basis.md)
+- [0029 — Yield calculation version 2: price basis, cumulative rule and validation](0029-yield-calculation-version-2.md)
 
 ## Template
 
