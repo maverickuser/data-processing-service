@@ -339,10 +339,10 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
+      "status": "blocked",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "BLOCKED until bond-page-data's D-3a has merged (ReadmitStoredJobs does not exist on main before it; D-3a is planned, behind its D-1b). The orchestrator checks origin/main when D-3a merges: if D-3a shipped the dataset_urn filter and the two-dataset cases of U-ADM-07 and I-ADM-08, D-1c is SKIPPED (record the merged D-3a SHA in the plan and set D-1c merged-by-D-3a); otherwise D-1c adds them. D-3a's implementer is also told to build the filter from LLD 25.2 as amended in D-0.",
+      "notes": "BLOCKED until bond-page-data's D-3a has merged (ReadmitStoredJobs does not exist on main before it; D-3a is planned, behind its D-1b). The orchestrator checks origin/main when D-3a merges: if D-3a shipped the dataset_urn filter and the two-dataset cases of U-ADM-07 and I-ADM-08, D-1c is SKIPPED: the orchestrator sets D-1c status merged with pr = D-3a's PR URL and a note that D-3a shipped the filter, so R-FETCH's dependency resolves; otherwise D-1c adds them. D-3a's implementer is also told to build the filter from LLD 25.2 as amended in D-0.",
       "blocked_reason": "waits for bond-page-data D-3a to merge (cross-feature, not a DAG edge)"
     },
     {
@@ -419,7 +419,7 @@
     },
     {
       "id": "D-2a3",
-      "title": "PriceBasisDecider (reported-price votes, price-path inference, decision order), BasisEvidenceDay, evidenceFor on BondYieldInputs with its JDBC adapter (the one bounded history read), not called by any write; I-YLD-07 extended: history read of 450 bonds x 250 days and the decisions; cost of two basis changes printed",
+      "title": "PriceBasisDecider (reported-price votes, price-path inference, decision order), BasisEvidenceDay, evidenceFor on BondYieldInputs with its JDBC adapter (the one bounded history read), not called by any write; I-YLD-07 extended: history read of 450 bonds x 250 days and the decisions",
       "repo": "data-processing-service",
       "type": "code",
       "stack": "S-DPS-YIELD",
@@ -453,7 +453,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "No call site: deploys no behaviour. I-YLD-07 here: the 450-bond file run includes the history read and the decisions (not the review); record its result in the plan's progress log in this PR. The review's part of I-YLD-07 and the fit-cap fallback are D-2b1's. FIXTURES owned here: the decider histories (13 Oct-18 Dec bhavcopies and NSDL schedules) of INE532F07GZ4, INE733E07JI1, INE787H07420 and INE423A07534, with their decided basis added to real-bonds.json (U-YLD-06 extended). Touches bondyield/**, so load.yml runs. Thresholds are free to change until D-2b2 (no version cost)."
+      "notes": "No call site: deploys no behaviour. I-YLD-07 here: the 450-bond file run includes the history read and the decisions (not the review); record its result in the plan's progress log in this PR. If this run misses its 3 s gate, apply the fit-cap fallback of LLD 26.6 (fit at most 120 days) in this PR, since this PR cannot merge otherwise. The review's part of I-YLD-07 is D-2b1's. FIXTURES owned here: the decider histories (13 Oct-18 Dec bhavcopies and NSDL schedules) of INE532F07GZ4, INE733E07JI1, INE787H07420 and INE423A07534, with their decided basis added to real-bonds.json (U-YLD-06 extended). Touches bondyield/**, so load.yml runs. Thresholds are free to change until D-2b2 (no version cost)."
     },
     {
       "id": "D-3",
@@ -544,7 +544,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Not wired: deploys no behaviour and stores no decision, so the thresholds stay free; it need not wait for R-VALIDATE. I-YLD-07 here: the 250-summary run includes the review, the cost of one basis change (two changes) is printed, and the result is recorded in the plan's progress log; if either I-YLD-07 result (this one or D-2a3's) misses its gate, the fit-cap fallback of LLD 26.6 (fit at most 120 days) is applied here. Touches bondyield/**, so load.yml runs."
+      "notes": "Not wired: deploys no behaviour and stores no decision, so the thresholds stay free; it need not wait for R-VALIDATE. I-YLD-07 here: the 250-summary run includes the review, the cost of one basis change (two changes) is printed, and the result is recorded in the plan's progress log; the fit-cap fallback of LLD 26.6 (fit at most 120 days) is applied here only if this PR's own 250-summary run with the review misses its gate. Touches bondyield/**, so load.yml runs."
     },
     {
       "id": "D-2b2",
@@ -589,7 +589,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "From this merge the thresholds are frozen (a change is a new calculation version). PRECONDITIONS: both I-YLD-07 results (D-2a3's and D-2b1's) are recorded in the progress log. TEST SPLIT with D-1b2: here I-CSV-11's run with the failure trigger on security_price_bases and the review part of U-YLD-24; U-YLD-13 (the existing events keep their fields) is delivered here. The R-VALIDATE record goes into the progress log of the first PR after it: D-2a4 if the orchestrator inserted one, else this PR. MERGE: outside about 18:00-22:00 IST, no Deploy running or pending on main; no recompute-running condition is needed (the version 2 upsert is idempotent). Waits for R-VALIDATE (target met, Q3 settled, any threshold change merged first) and R-ICDM-BACKFILL, so the first decisions are NEW and recompute nothing. If Q3 (B) is chosen, the range step is added here (about 60 lines; split into a follow-up PR merged before this one if the estimate passes 400). Merge, then run R-RECOMPUTE promptly. Touches bondyield/**, so load.yml runs. No new alarm (requirement); the runbook entry is LLD 26.8, merged in D-0."
+      "notes": "From this merge the thresholds are frozen (a change is a new calculation version). PRECONDITIONS: both I-YLD-07 results (D-2a3's and D-2b1's) are recorded in the progress log. TEST SPLIT with D-1b2: here I-CSV-11's run with the failure trigger on security_price_bases and the review part of U-YLD-24; U-YLD-13 (the existing events keep their fields) is delivered here. The R-VALIDATE record goes into the progress log of the first PR after it: D-2a4 if the orchestrator inserted one, else this PR. MERGE: outside about 18:00-22:00 IST, no Deploy running or pending on main; no recompute-running condition is needed (recompute-yields and deploy share the deploy concurrency group, so a recompute and a deploy cannot overlap). Waits for R-VALIDATE (target met, Q3 settled, any threshold change merged first) and R-ICDM-BACKFILL, so the first decisions are NEW and recompute nothing. If Q3 (B) is chosen, the range step is added here (about 60 lines; split into a follow-up PR merged before this one if the estimate passes 400). Merge, then run R-RECOMPUTE promptly. Touches bondyield/**, so load.yml runs. No new alarm (requirement); the runbook entry is LLD 26.8, merged in D-0."
     },
     {
       "id": "D-4",
