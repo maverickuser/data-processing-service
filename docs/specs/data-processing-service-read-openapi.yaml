@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.8.0
+  version: 1.9.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -147,6 +147,10 @@ paths:
         - $ref: '#/components/parameters/ScreenerPriceMin'
         - $ref: '#/components/parameters/ScreenerPriceMax'
         - $ref: '#/components/parameters/ScreenerCreditEnhanced'
+        - $ref: '#/components/parameters/ScreenerIndustry'
+        - $ref: '#/components/parameters/ScreenerIndustryNotKnown'
+        - $ref: '#/components/parameters/ScreenerTaxTreatment'
+        - $ref: '#/components/parameters/ScreenerSharesListed'
         - name: sort
           in: query
           schema: { type: string, enum: [rating, coupon, maturity, price, issuer, volume, ytm], default: rating }
@@ -271,6 +275,68 @@ paths:
         '404': { $ref: '#/components/responses/ScreenerNotFound' }
         '500': { $ref: '#/components/responses/ScreenerServerError' }
         '503': { $ref: '#/components/responses/ScreenerUnavailable' }
+  /v1/screener/bonds/{isin}/position:
+    get:
+      operationId: getScreenerBondPosition
+      summary: Where a bond stands in the flat list for given filters and sort, with its neighbours
+      description: >-
+        Since 1.9.0 (decision 0025): for the site's Previous and Next. Takes the list's filters,
+        sort, order and volumePeriod with the list's rules and defaults; groupBy, group, pageToken
+        and any other parameter are 400. total is the list's matching count, equal to the facets'
+        totals.matching for the same filters and copy. A bond outside the list for these filters
+        has a null position and null neighbours. Computed in memory from the serving copy.
+      parameters:
+        - name: isin
+          in: path
+          required: true
+          description: 12 letters or digits, either case.
+          schema: { type: string, pattern: '^[A-Za-z0-9]{12}$' }
+        - $ref: '#/components/parameters/ScreenerQ'
+        - $ref: '#/components/parameters/ScreenerIssuer'
+        - $ref: '#/components/parameters/ScreenerRatingGrade'
+        - $ref: '#/components/parameters/ScreenerRatingAgency'
+        - $ref: '#/components/parameters/ScreenerCouponMin'
+        - $ref: '#/components/parameters/ScreenerCouponMax'
+        - $ref: '#/components/parameters/ScreenerMaturityMinYears'
+        - $ref: '#/components/parameters/ScreenerMaturityMaxYears'
+        - $ref: '#/components/parameters/ScreenerIncludeMatured'
+        - $ref: '#/components/parameters/ScreenerIssuerType'
+        - $ref: '#/components/parameters/ScreenerSecurity'
+        - $ref: '#/components/parameters/ScreenerSeniority'
+        - $ref: '#/components/parameters/ScreenerInterestFrequency'
+        - $ref: '#/components/parameters/ScreenerStructure'
+        - $ref: '#/components/parameters/ScreenerHideDefaults'
+        - $ref: '#/components/parameters/ScreenerPriceMin'
+        - $ref: '#/components/parameters/ScreenerPriceMax'
+        - $ref: '#/components/parameters/ScreenerCreditEnhanced'
+        - $ref: '#/components/parameters/ScreenerIndustry'
+        - $ref: '#/components/parameters/ScreenerIndustryNotKnown'
+        - $ref: '#/components/parameters/ScreenerTaxTreatment'
+        - $ref: '#/components/parameters/ScreenerSharesListed'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [rating, coupon, maturity, price, issuer, volume, ytm], default: rating }
+        - name: order
+          in: query
+          description: Default per sort, as for listScreenerBonds.
+          schema: { type: string, enum: [asc, desc] }
+        - name: volumePeriod
+          in: query
+          description: The window the volume sort reads, as for listScreenerBonds.
+          schema: { $ref: '#/components/schemas/ScreenerVolumePeriod', default: 1M }
+      responses:
+        '200':
+          description: The bond's position, the matching total and its neighbours
+          headers:
+            Cache-Control: { $ref: '#/components/headers/ScreenerCacheControl' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScreenerBondPosition' }
+        '400': { $ref: '#/components/responses/ScreenerBadRequest' }
+        '403': { $ref: '#/components/responses/ScreenerForbidden' }
+        '404': { $ref: '#/components/responses/ScreenerNotFound' }
+        '500': { $ref: '#/components/responses/ScreenerServerError' }
+        '503': { $ref: '#/components/responses/ScreenerUnavailable' }
   /v1/screener/facets:
     get:
       operationId: getScreenerFacets
@@ -298,6 +364,10 @@ paths:
         - $ref: '#/components/parameters/ScreenerPriceMin'
         - $ref: '#/components/parameters/ScreenerPriceMax'
         - $ref: '#/components/parameters/ScreenerCreditEnhanced'
+        - $ref: '#/components/parameters/ScreenerIndustry'
+        - $ref: '#/components/parameters/ScreenerIndustryNotKnown'
+        - $ref: '#/components/parameters/ScreenerTaxTreatment'
+        - $ref: '#/components/parameters/ScreenerSharesListed'
         - name: issuerSearch
           in: query
           description: Limits the issuers list to names containing this text, ignoring case. At most 64 characters, counted in UTF-16 code units.
@@ -342,7 +412,7 @@ components:
     ScreenerQ:
       name: q
       in: query
-      description: Words that must all occur, ignoring case, in the issuer name, ISIN or BSE scrip code. At most 64 characters after trimming, counted in UTF-16 code units.
+      description: Words that must all occur, ignoring case, in the issuer name, ISIN or BSE scrip code, or since 1.9.0 the bond name, the latest BSE short name or a former issuer name. At most 64 characters after trimming, counted in UTF-16 code units.
       schema: { type: string, maxLength: 64 }
     ScreenerIssuer:
       name: issuer
@@ -440,6 +510,35 @@ components:
       in: query
       description: Keeps only credit-enhanced bonds (creditEnhanced true) when true; false does not restrict (since 1.2.0).
       schema: { type: boolean, default: false }
+    ScreenerIndustry:
+      name: industry
+      in: query
+      description: >-
+        Exact finest industry levels; any of them matches, and with industryNotKnown=true so does a
+        bond without one (one filter group, since 1.9.0). At most 20 distinct values, each 1 to 256
+        characters, counted in UTF-16 code units.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 } }
+    ScreenerIndustryNotKnown:
+      name: industryNotKnown
+      in: query
+      description: Matches bonds without an industry, in the industry group (since 1.9.0).
+      schema: { type: boolean, default: false }
+    ScreenerTaxTreatment:
+      name: taxTreatment
+      in: query
+      description: Tax treatments; any of them matches (since 1.9.0).
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerTaxTreatment' } }
+    ScreenerSharesListed:
+      name: sharesListed
+      in: query
+      description: "Whether the issuer's shares are listed, read from its CIN; any value matches (since 1.9.0)."
+      style: form
+      explode: true
+      schema: { type: array, items: { $ref: '#/components/schemas/ScreenerSharesListed' } }
   responses:
     BadRequest:
       description: Malformed parameter or invalid page token
@@ -476,7 +575,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     ScreenerNotFound:
-      description: The ISIN is not in the screener's universe (since 1.3.0), or, for an ISSUER volume series, the bond has no issuer name (since 1.4.0).
+      description: The ISIN is not in the screener's universe (since 1.3.0; for a position, not a row of the serving copy, since 1.9.0), or, for an ISSUER volume series, the bond has no issuer name (since 1.4.0).
       headers:
         Cache-Control: { $ref: '#/components/headers/ScreenerNoStore' }
       content:
@@ -546,7 +645,7 @@ components:
         recordNumber: { type: [integer, 'null'], description: 'One-based CSV record number; the header is 1.' }
         field: { type: [string, 'null'] }
         path: { type: [string, 'null'], description: JSONPath for JSON sources. }
-        rawValue: { description: 'Original value before normalization, at most 1,000 characters; omitted when no source value exists.' }
+        rawValue: { description: 'Original value before normalization, at most 1,000 characters; omitted when no source value exists or withheld by its contract (since 1.9.0, for the guarantee fields).' }
         rawValueTruncated: { type: boolean }
         message: { type: string }
         actionTaken: { type: [string, 'null'] }
@@ -803,6 +902,55 @@ components:
     ScreenerStructure:
       type: string
       enum: [REGULAR, ZERO_COUPON, PART_REPAYMENT, NOT_KNOWN]
+    ScreenerTaxTreatment:
+      type: string
+      description: From the stored tax_free text (since 1.9.0).
+      enum: [TAX_FREE, TAXABLE, NOT_KNOWN]
+    ScreenerSharesListed:
+      type: string
+      description: "From the issuer's CIN: L is LISTED, U is NOT_LISTED, anything else NOT_KNOWN (since 1.9.0)."
+      enum: [LISTED, NOT_LISTED, NOT_KNOWN]
+    ScreenerOptionTerms:
+      type: object
+      description: "A call or put option on record (since 1.9.0): its four texts as stored and the one date its deadline states."
+      required: [firstDate, firstDatePassed, dates, deadline, notice, priceBasis]
+      properties:
+        firstDate: { type: [string, 'null'], format: date, description: The one date the deadline text states; null when it states none or several. }
+        firstDatePassed: { type: [boolean, 'null'], description: firstDate is before asOfDate; null without firstDate. }
+        dates: { type: [string, 'null'] }
+        deadline: { type: [string, 'null'] }
+        notice: { type: [string, 'null'] }
+        priceBasis: { type: [string, 'null'] }
+    ScreenerGuarantor:
+      type: object
+      description: >-
+        One stored guarantee (since 1.9.0). name, nature and details are sent only for CORPORATE and
+        GOVERNMENT; for PERSONAL and OTHER all three are null, since they may name a person.
+      required: [kind, name, nature, percent, details]
+      properties:
+        kind: { type: string, enum: [CORPORATE, GOVERNMENT, PERSONAL, OTHER] }
+        name: { type: [string, 'null'] }
+        nature: { type: [string, 'null'] }
+        percent: { type: [number, 'null'] }
+        details: { type: [string, 'null'] }
+    ScreenerNeighbour:
+      type: object
+      required: [isin, issuerName]
+      properties:
+        isin: { type: string }
+        issuerName: { type: [string, 'null'] }
+    ScreenerBondPosition:
+      type: object
+      description: A bond's place in the flat list (since 1.9.0, decision 0025).
+      required: [latestTradeDate, asOfDate, isin, position, total, previous, next]
+      properties:
+        latestTradeDate: { type: [string, 'null'], format: date }
+        asOfDate: { type: string, format: date }
+        isin: { type: string }
+        position: { type: [integer, 'null'], minimum: 1, description: 1-based place among the matching bonds; null when the bond does not match. }
+        total: { type: integer, minimum: 0, description: 'The matching bonds: the facets'' totals.matching for the same filters.' }
+        previous: { oneOf: [{ $ref: '#/components/schemas/ScreenerNeighbour' }, { type: 'null' }], description: Null at position 1 or without a position. }
+        next: { oneOf: [{ $ref: '#/components/schemas/ScreenerNeighbour' }, { type: 'null' }], description: Null at the last position or without a position. }
     ScreenerNotch:
       type: string
       enum: [AAA, AA+, AA, AA-, A+, A, A-, BBB+, BBB, BBB-, BB+, BB, BB-, B+, B, B-, C, D]
@@ -838,7 +986,7 @@ components:
         unit: { type: string, enum: [DAYS, MONTHS, YEARS] }
     ScreenerBond:
       type: object
-      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm]
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm, bseShortName, industry, taxTreatment, sharesListed]
       properties:
         isin: { type: string }
         issuerName: { type: [string, 'null'] }
@@ -866,6 +1014,10 @@ components:
         backing: { $ref: '#/components/schemas/ScreenerBacking' }
         repaymentPriority: { $ref: '#/components/schemas/ScreenerRepaymentPriority' }
         issuerType: { $ref: '#/components/schemas/ScreenerIssuerType' }
+        bseShortName: { type: [string, 'null'], description: "The latest BSE summary's short name (since 1.9.0)." }
+        industry: { type: [string, 'null'], description: The finest industry level as stored (since 1.9.0). }
+        taxTreatment: { $ref: '#/components/schemas/ScreenerTaxTreatment' }
+        sharesListed: { $ref: '#/components/schemas/ScreenerSharesListed' }
         defaultOnRecord: { type: boolean, description: "True when any agency's current rating has notch D, whatever the lead rating is." }
         creditEnhanced: { type: boolean, description: "True when any agency's current rating is marked (CE) or (SO): the rating rests on a guarantee or other credit enhancement (since 1.2.0)." }
         ytm:
@@ -949,7 +1101,7 @@ components:
     ScreenerBondDetail:
       type: object
       description: One bond's details (since 1.3.0, decision 0014).
-      required: [latestTradeDate, asOfDate, volumePeriod, bond, lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue, issueDate, securityCover, collateralAssets, trading, cashFlows, yieldToMaturity]
+      required: [latestTradeDate, asOfDate, volumePeriod, bond, lastTradeAgeDays, priceStale, thinlyTraded, outstandingFaceValue, issueDate, securityCover, collateralAssets, trading, cashFlows, yieldToMaturity, names, issuer, issue, tax, guarantee, redemption]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date, description: Latest BSE trade date held. }
         asOfDate: { type: string, format: date, description: "The serving copy's as-of date; payments due after it are listed." }
@@ -972,6 +1124,62 @@ components:
         yieldToMaturity:
           description: "The bond's yield record for its last trade date; never null (since 1.8.0)."
           $ref: '#/components/schemas/ScreenerBondYield'
+        names:
+          type: object
+          description: The bond's names (since 1.9.0).
+          required: [bondName, bseShortName, formerIssuerNames]
+          properties:
+            bondName: { type: [string, 'null'] }
+            bseShortName: { type: [string, 'null'] }
+            formerIssuerNames: { type: array, items: { type: string } }
+        issuer:
+          type: object
+          description: The issuer (since 1.9.0); sharesListed is the list row's.
+          required: [cin, sharesListed, nature, industry]
+          properties:
+            cin: { type: [string, 'null'] }
+            sharesListed: { $ref: '#/components/schemas/ScreenerSharesListed' }
+            nature: { type: [string, 'null'] }
+            industry:
+              type: object
+              required: [macro, sector, industry, basicIndustry]
+              properties:
+                macro: { type: [string, 'null'] }
+                sector: { type: [string, 'null'] }
+                industry: { type: [string, 'null'] }
+                basicIndustry: { type: [string, 'null'] }
+        issue:
+          type: object
+          description: The issue mode and subscription dates (since 1.9.0).
+          required: [mode, scheduledOpeningDate, scheduledClosingDate, actualClosingDate]
+          properties:
+            mode: { type: [string, 'null'] }
+            scheduledOpeningDate: { type: [string, 'null'], format: date }
+            scheduledClosingDate: { type: [string, 'null'], format: date }
+            actualClosingDate: { type: [string, 'null'], format: date }
+        tax:
+          type: object
+          description: "taxFree follows bond.taxTreatment: true for TAX_FREE, false for TAXABLE, null for NOT_KNOWN (since 1.9.0)."
+          required: [taxFree, incomeTaxSection]
+          properties:
+            taxFree: { type: [boolean, 'null'] }
+            incomeTaxSection: { type: [string, 'null'] }
+        guarantee:
+          type: object
+          description: The guarantee status and the guarantors in recording order (since 1.9.0).
+          required: [status, guarantors]
+          properties:
+            status: { type: [string, 'null'] }
+            guarantors: { type: array, items: { $ref: '#/components/schemas/ScreenerGuarantor' } }
+        redemption:
+          type: object
+          description: The redemption type and option terms; an option not on record is null (since 1.9.0).
+          required: [type, defaulted, callOption, putOption]
+          properties:
+            type: { type: [string, 'null'] }
+            defaulted: { type: [string, 'null'] }
+            callOption: { oneOf: [{ $ref: '#/components/schemas/ScreenerOptionTerms' }, { type: 'null' }] }
+            putOption: { oneOf: [{ $ref: '#/components/schemas/ScreenerOptionTerms' }, { type: 'null' }] }
         securityCover:
           description: The asset cover and what it is measured on; null when not recorded.
           oneOf:
@@ -1100,7 +1308,7 @@ components:
         count: { type: integer, minimum: 0 }
     ScreenerFacets:
       type: object
-      required: [latestTradeDate, asOfDate, latestTradeAgeDays, stale, totals, groups, issuers, couponHistogram, maturityHistogram, priceHistogram, creditEnhancedCount]
+      required: [latestTradeDate, asOfDate, latestTradeAgeDays, stale, totals, groups, issuers, industries, industryNotKnownCount, couponHistogram, maturityHistogram, priceHistogram, creditEnhancedCount]
       properties:
         latestTradeDate: { type: [string, 'null'], format: date }
         asOfDate: { type: string, format: date, description: "The Asia/Kolkata date when the serving copy was loaded; all 'today' rules use it (it may lag the calendar date by up to the copy's 60-minute lifetime)." }
@@ -1115,7 +1323,7 @@ components:
             issuers: { type: integer, minimum: 0, description: Distinct issuer names among matching bonds. }
         groups:
           type: object
-          required: [ratingGrade, ratingAgency, issuerType, security, seniority, interestFrequency, structure]
+          required: [ratingGrade, ratingAgency, issuerType, security, seniority, interestFrequency, structure, taxTreatment, sharesListed]
           properties:
             ratingGrade: { type: array, minItems: 7, maxItems: 7, items: { $ref: '#/components/schemas/ScreenerCount' } }
             ratingAgency: { type: array, minItems: 5, maxItems: 5, items: { $ref: '#/components/schemas/ScreenerCount' } }
@@ -1124,6 +1332,8 @@ components:
             seniority: { type: array, minItems: 3, maxItems: 3, items: { $ref: '#/components/schemas/ScreenerCount' } }
             interestFrequency: { type: array, minItems: 6, maxItems: 6, items: { $ref: '#/components/schemas/ScreenerCount' } }
             structure: { type: array, minItems: 4, maxItems: 4, items: { $ref: '#/components/schemas/ScreenerCount' } }
+            taxTreatment: { type: array, minItems: 3, maxItems: 3, description: Since 1.9.0., items: { $ref: '#/components/schemas/ScreenerCount' } }
+            sharesListed: { type: array, minItems: 3, maxItems: 3, description: Since 1.9.0., items: { $ref: '#/components/schemas/ScreenerCount' } }
         issuers:
           type: array
           maxItems: 60
@@ -1134,6 +1344,17 @@ components:
             properties:
               name: { type: string }
               count: { type: integer, minimum: 0 }
+        industries:
+          type: array
+          maxItems: 60
+          description: "Top 40 finest industry levels by count, plus every selected industry, over every filter except the industry group (since 1.9.0)."
+          items:
+            type: object
+            required: [name, count]
+            properties:
+              name: { type: string }
+              count: { type: integer, minimum: 0 }
+        industryNotKnownCount: { type: integer, minimum: 0, description: "Bonds without an industry over every filter except the industry group (since 1.9.0)." }
         couponHistogram:
           type: object
           required: [bins, unknownCount]

@@ -9,9 +9,11 @@ import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.FaceValueBasis;
+import com.bondplatform.dataprocessing.screener.domain.Guarantor;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.OptionTerms;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
@@ -267,6 +269,156 @@ class ScreenerBondDetailResponseTest {
 
     assertThat(body.at("/yieldToMaturity/priceAgeDays").isNull()).isTrue();
     assertThat(body.at("/yieldToMaturity/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
+  }
+
+  /**
+   * U-SCR-35 (serialised body) and U-SCR-36 (decision 0024): every bond page part is written with
+   * every property; a corporate guarantor is named, and the stored name, nature text and details of
+   * a personal one appear nowhere in the body.
+   */
+  @Test
+  void writesEveryBondPagePartAndNoPersonalGuarantorText() {
+    BondDetail detail =
+        pageDetail(
+            new BondDetail.Issuer(
+                "L65922MH2009PLC191071",
+                SharesListed.LISTED,
+                "Housing Finance Company",
+                new BondDetail.IndustryLevels(
+                    "Financial Services", "Finance", "Finance", "Housing Finance Company")),
+            new BondDetail.Issue(
+                "Private Placement",
+                LocalDate.parse("2019-06-01"),
+                LocalDate.parse("2019-06-05"),
+                LocalDate.parse("2019-06-06")),
+            BondDetail.Tax.of(TaxTreatment.TAX_FREE, "10(15)(iv)(h)"),
+            new BondDetail.Guarantee(
+                "Guaranteed",
+                List.of(
+                    Guarantor.of(
+                        "ACME HOLDINGS LIMITED",
+                        "Corporate",
+                        "Unconditional",
+                        new BigDecimal("100")),
+                    Guarantor.of(
+                        "ZQXPERSONNAME",
+                        "Personal ZQXNATURE",
+                        "ZQXDETAILS",
+                        new BigDecimal("50")))),
+            new BondDetail.Redemption(
+                "Full Redemption",
+                "Not applicable",
+                OptionTerms.of("NA;NA;NA", "16.03.2027", "30 days", "Par", AS_OF),
+                OptionTerms.of(null, "At the end of 36 Months", null, null, AS_OF)));
+
+    JsonNode body = ResponseJson.tree(ScreenerBondDetailResponse.of(detail));
+    String text = ResponseJson.text(ScreenerBondDetailResponse.of(detail));
+
+    assertThat(body.get("names").propertyNames())
+        .containsExactly("bondName", "bseShortName", "formerIssuerNames");
+    assertThat(body.at("/names/bondName").isNull()).isTrue();
+    assertThat(body.at("/names/formerIssuerNames").isEmpty()).isTrue();
+    assertThat(body.at("/issuer/cin").asString()).isEqualTo("L65922MH2009PLC191071");
+    assertThat(body.at("/issuer/sharesListed").asString()).isEqualTo("LISTED");
+    assertThat(body.at("/issuer/nature").asString()).isEqualTo("Housing Finance Company");
+    assertThat(body.at("/issuer/industry/macro").asString()).isEqualTo("Financial Services");
+    assertThat(body.at("/issuer/industry/basicIndustry").asString())
+        .isEqualTo("Housing Finance Company");
+    assertThat(body.at("/issue/mode").asString()).isEqualTo("Private Placement");
+    assertThat(body.at("/issue/scheduledOpeningDate").asString()).isEqualTo("2019-06-01");
+    assertThat(body.at("/issue/scheduledClosingDate").asString()).isEqualTo("2019-06-05");
+    assertThat(body.at("/issue/actualClosingDate").asString()).isEqualTo("2019-06-06");
+    assertThat(body.at("/tax/taxFree").asBoolean()).isTrue();
+    assertThat(body.at("/tax/incomeTaxSection").asString()).isEqualTo("10(15)(iv)(h)");
+    assertThat(body.at("/guarantee/status").asString()).isEqualTo("Guaranteed");
+    JsonNode corporate = body.at("/guarantee/guarantors/0");
+    assertThat(corporate.propertyNames())
+        .containsExactly("kind", "name", "nature", "percent", "details");
+    assertThat(corporate.get("kind").asString()).isEqualTo("CORPORATE");
+    assertThat(corporate.get("name").asString()).isEqualTo("ACME HOLDINGS LIMITED");
+    assertThat(corporate.get("nature").asString()).isEqualTo("Corporate");
+    assertThat(corporate.get("details").asString()).isEqualTo("Unconditional");
+    assertThat(corporate.get("percent").decimalValue()).isEqualByComparingTo("100");
+    JsonNode personal = body.at("/guarantee/guarantors/1");
+    assertThat(personal.propertyNames())
+        .containsExactly("kind", "name", "nature", "percent", "details");
+    assertThat(personal.get("kind").asString()).isEqualTo("OTHER");
+    assertThat(personal.get("name").isNull()).isTrue();
+    assertThat(personal.get("nature").isNull()).isTrue();
+    assertThat(personal.get("details").isNull()).isTrue();
+    assertThat(personal.get("percent").decimalValue()).isEqualByComparingTo("50");
+    assertThat(text.toUpperCase(java.util.Locale.ROOT))
+        .doesNotContain("ZQXPERSONNAME")
+        .doesNotContain("ZQXNATURE")
+        .doesNotContain("ZQXDETAILS");
+    assertThat(body.at("/redemption/type").asString()).isEqualTo("Full Redemption");
+    assertThat(body.at("/redemption/defaulted").asString()).isEqualTo("Not applicable");
+    JsonNode call = body.at("/redemption/callOption");
+    assertThat(call.propertyNames())
+        .containsExactly(
+            "firstDate", "firstDatePassed", "dates", "deadline", "notice", "priceBasis");
+    assertThat(call.get("firstDate").asString()).isEqualTo("2027-03-16");
+    assertThat(call.get("firstDatePassed").asBoolean()).isFalse();
+    assertThat(call.get("dates").asString()).isEqualTo("NA;NA;NA");
+    assertThat(call.get("notice").asString()).isEqualTo("30 days");
+    assertThat(call.get("priceBasis").asString()).isEqualTo("Par");
+    JsonNode put = body.at("/redemption/putOption");
+    assertThat(put.get("firstDate").isNull()).isTrue();
+    assertThat(put.get("firstDatePassed").isNull()).isTrue();
+    assertThat(put.get("deadline").asString()).isEqualTo("At the end of 36 Months");
+    assertThat(put.get("dates").isNull()).isTrue();
+  }
+
+  /** U-SCR-35: a guarantor with a personal nature is written as PERSONAL with nothing named. */
+  @Test
+  void writesPersonalGuarantorWithoutItsTexts() {
+    BondDetail detail =
+        pageDetail(
+            new BondDetail.Issuer(
+                null, SharesListed.NOT_KNOWN, null, BondDetail.IndustryLevels.NONE),
+            BondDetail.Issue.NONE,
+            BondDetail.Tax.of(TaxTreatment.TAXABLE, null),
+            new BondDetail.Guarantee(
+                null, List.of(Guarantor.of("ZQXPERSONNAME", " personal ", "ZQXDETAILS", null))),
+            new BondDetail.Redemption(null, null, null, null));
+
+    JsonNode body = ResponseJson.tree(ScreenerBondDetailResponse.of(detail));
+
+    assertThat(body.at("/guarantee/guarantors/0/kind").asString()).isEqualTo("PERSONAL");
+    assertThat(body.at("/tax/taxFree").asBoolean()).isFalse();
+    assertThat(body.at("/redemption/putOption").isNull()).isTrue();
+    assertThat(ResponseJson.text(ScreenerBondDetailResponse.of(detail)))
+        .doesNotContain("ZQXPERSONNAME")
+        .doesNotContain("personal")
+        .doesNotContain("ZQXDETAILS");
+  }
+
+  private static BondDetail pageDetail(
+      BondDetail.Issuer issuer,
+      BondDetail.Issue issue,
+      BondDetail.Tax tax,
+      BondDetail.Guarantee guarantee,
+      BondDetail.Redemption redemption) {
+    ScreenerBond bond = bond();
+    return new BondDetail(
+        AS_OF.minusDays(1),
+        AS_OF,
+        bond,
+        null,
+        null,
+        List.of(),
+        TradingSummary.of(bond, List.of(bond)),
+        CashFlowScheduler.schedule(List.of(), null, AS_OF, 1),
+        null,
+        false,
+        null,
+        new PurchaseSums(null, null, null, null),
+        BondYield.notYetComputed(),
+        issuer,
+        issue,
+        tax,
+        guarantee,
+        redemption);
   }
 
   private static JsonNode yieldOf(BondYield stored) {

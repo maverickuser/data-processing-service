@@ -5,6 +5,7 @@ import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.PriceHistogram;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.CouponHistogram;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.IndustryCount;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.IssuerCount;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.MaturityHistogram;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets.ValueCount;
@@ -16,8 +17,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The body of {@code GET /v1/screener/facets} (LLD section 20.8): the counts with the serving
  * copy's dates. Each chip is its value's constant name with its count; the histograms and issuers
- * are written as the domain holds them. {@code latestTradeAgeDays} and {@code stale} are the data
- * age of {@code latestTradeDate} (decision 0016), {@code null} with it.
+ * and, since decision 0024, the industries are written as the domain holds them. {@code
+ * latestTradeAgeDays} and {@code stale} are the data age of {@code latestTradeDate} (decision
+ * 0016), {@code null} with it.
  */
 record ScreenerFacetsResponse(
     @Nullable LocalDate latestTradeDate,
@@ -27,6 +29,8 @@ record ScreenerFacetsResponse(
     Totals totals,
     Groups groups,
     List<IssuerCount> issuers,
+    List<IndustryCount> industries,
+    int industryNotKnownCount,
     CouponHistogram couponHistogram,
     MaturityHistogram maturityHistogram,
     PriceHistogram priceHistogram,
@@ -50,8 +54,12 @@ record ScreenerFacetsResponse(
             chips(facets.security()),
             chips(facets.seniority()),
             chips(facets.interestFrequency()),
-            chips(facets.structure())),
+            chips(facets.structure()),
+            chips(facets.taxTreatment()),
+            chips(facets.sharesListed())),
         facets.issuers(),
+        facets.industries(),
+        facets.industryNotKnownCount(),
         facets.couponHistogram(),
         facets.maturityHistogram(),
         facets.priceHistogram(),
@@ -73,7 +81,9 @@ record ScreenerFacetsResponse(
       List<Chip> security,
       List<Chip> seniority,
       List<Chip> interestFrequency,
-      List<Chip> structure) {}
+      List<Chip> structure,
+      List<Chip> taxTreatment,
+      List<Chip> sharesListed) {}
 
   /** One chip: a filter value and the rows the list would hold with it as its group's choice. */
   record Chip(String value, int count) {}

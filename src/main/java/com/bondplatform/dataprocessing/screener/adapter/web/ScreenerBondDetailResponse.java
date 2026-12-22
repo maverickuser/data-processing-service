@@ -23,7 +23,9 @@ import org.jspecify.annotations.Nullable;
  * out here, so the site only renders. Its only yields are {@code bond.ytm} and {@code
  * yieldToMaturity} (decision 0020); it never holds an outstanding principal, a field source, a
  * storage location or a source URL. The values of decision 0016 follow {@code bond}; the
- * outstanding face value is written as the domain holds it, its rule named {@code basis}.
+ * outstanding face value is written as the domain holds it, its rule named {@code basis}. The bond
+ * page fields of decision 0024 follow the yield, written as the domain holds them: a guarantor
+ * other than a company or a government has no name, nature or details to write.
  */
 record ScreenerBondDetailResponse(
     @Nullable LocalDate latestTradeDate,
@@ -39,7 +41,13 @@ record ScreenerBondDetailResponse(
     List<CollateralAsset> collateralAssets,
     Trading trading,
     CashFlows cashFlows,
-    BondYieldResponse yieldToMaturity) {
+    BondYieldResponse yieldToMaturity,
+    Names names,
+    BondDetail.Issuer issuer,
+    BondDetail.Issue issue,
+    BondDetail.Tax tax,
+    BondDetail.Guarantee guarantee,
+    BondDetail.Redemption redemption) {
 
   /** The volume period of {@code bond.tradedVolume}: one month, as the list's default. */
   static final VolumePeriod BOND_VOLUME_PERIOD = VolumePeriod.ONE_MONTH;
@@ -95,8 +103,21 @@ record ScreenerBondDetailResponse(
         BondYieldResponse.of(
             detail.yieldToMaturity(),
             detail.bond().lastTrade().tradeDate(),
-            age == null ? null : age.days()));
+            age == null ? null : age.days()),
+        new Names(
+            detail.bond().bondName(),
+            detail.bond().bseShortName(),
+            detail.bond().formerIssuerNames()),
+        detail.issuer(),
+        detail.issue(),
+        detail.tax(),
+        detail.guarantee(),
+        detail.redemption());
   }
+
+  /** The bond's names (decision 0024): its own, the BSE short name and the issuer's former ones. */
+  record Names(
+      @Nullable String bondName, @Nullable String bseShortName, List<String> formerIssuerNames) {}
 
   /** The asset cover: a percentage and what it is measured on. */
   record SecurityCover(@Nullable Percent value, @Nullable String basis) {}

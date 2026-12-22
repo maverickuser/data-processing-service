@@ -13,8 +13,10 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.bondplatform.dataprocessing.screener.application.DatedBondPosition;
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondPosition;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.InvalidPageTokenException;
@@ -25,6 +27,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerCopyUnavaila
 import com.bondplatform.dataprocessing.screener.domain.Backing;
 import com.bondplatform.dataprocessing.screener.domain.BondDetail;
 import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
+import com.bondplatform.dataprocessing.screener.domain.BondPosition;
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
@@ -116,6 +119,7 @@ class ScreenerControllerTest {
           "isin",
           "issuerName",
           "bseScripCode",
+          "bseShortName",
           "rating",
           "ratings",
           "couponRate",
@@ -130,6 +134,9 @@ class ScreenerControllerTest {
           "backing",
           "repaymentPriority",
           "issuerType",
+          "industry",
+          "taxTreatment",
+          "sharesListed",
           "defaultOnRecord",
           "creditEnhanced",
           "ytm");
@@ -170,10 +177,16 @@ class ScreenerControllerTest {
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
   private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);
   private final GetScreenerVolumes getVolumes = mock(GetScreenerVolumes.class);
+  private final GetScreenerBondPosition getPosition = mock(GetScreenerBondPosition.class);
   private final MockMvc http =
       MockMvcBuilders.standaloneSetup(
               new ScreenerController(
-                  new ScreenerQueryParser(), listBonds, getFacets, getBondDetail, getVolumes))
+                  new ScreenerQueryParser(),
+                  listBonds,
+                  getFacets,
+                  getBondDetail,
+                  getVolumes,
+                  getPosition))
           .setControllerAdvice(
               new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID)))
           .addFilters(new SecurityHeadersFilter(), originFilter())
@@ -244,8 +257,35 @@ class ScreenerControllerTest {
             "collateralAssets",
             "trading",
             "cashFlows",
-            "yieldToMaturity");
+            "yieldToMaturity",
+            "names",
+            "issuer",
+            "issue",
+            "tax",
+            "guarantee",
+            "redemption");
     assertThat(body.get("bond").propertyNames()).containsExactlyElementsOf(BOND_PROPERTIES);
+    // Decision 0024: every part present with every property, null or empty without a source
+    assertThat(body.get("names").propertyNames())
+        .containsExactly("bondName", "bseShortName", "formerIssuerNames");
+    assertThat(body.at("/names/bondName").asString()).isEqualTo("ABHFL 8.94% 2029");
+    assertThat(body.at("/names/bseShortName").asString()).isEqualTo("ABHFL8.94");
+    assertThat(body.at("/names/formerIssuerNames/0").asString()).isEqualTo("ABHFL OLD NAME");
+    assertThat(body.get("issuer").propertyNames())
+        .containsExactly("cin", "sharesListed", "nature", "industry");
+    assertThat(body.at("/issuer/industry").propertyNames())
+        .containsExactly("macro", "sector", "industry", "basicIndustry");
+    assertThat(body.at("/issuer/sharesListed").asString()).isEqualTo("NOT_KNOWN");
+    assertThat(body.get("issue").propertyNames())
+        .containsExactly(
+            "mode", "scheduledOpeningDate", "scheduledClosingDate", "actualClosingDate");
+    assertThat(body.get("tax").propertyNames()).containsExactly("taxFree", "incomeTaxSection");
+    assertThat(body.at("/tax/taxFree").isNull()).isTrue();
+    assertThat(body.get("guarantee").propertyNames()).containsExactly("status", "guarantors");
+    assertThat(body.at("/guarantee/guarantors").isEmpty()).isTrue();
+    assertThat(body.get("redemption").propertyNames())
+        .containsExactly("type", "defaulted", "callOption", "putOption");
+    assertThat(body.at("/redemption/callOption").isNull()).isTrue();
     assertThat(body.get("volumePeriod").asString()).isEqualTo("1M");
     assertThat(body.at("/securityCover/value/value").decimalValue()).isEqualByComparingTo("100");
     assertThat(body.at("/securityCover/basis").asString()).isEqualTo("Principal");
@@ -513,6 +553,11 @@ class ScreenerControllerTest {
     assertThat(full.get("repaymentPriority").asString()).isEqualTo("SUBORDINATED");
     assertThat(full.get("issuerType").asString()).isEqualTo("NON_PSU");
     assertThat(full.get("defaultOnRecord").asBoolean()).isFalse();
+    // Decision 0024: the row's four bond page values, and no other
+    assertThat(full.get("bseShortName").asString()).isEqualTo("ABHFL8.94");
+    assertThat(full.get("industry").asString()).isEqualTo("Housing Finance Company");
+    assertThat(full.get("taxTreatment").asString()).isEqualTo("TAXABLE");
+    assertThat(full.get("sharesListed").asString()).isEqualTo("NOT_LISTED");
 
     JsonNode bare = body.at("/items/1");
     assertThat(bare.propertyNames()).containsExactlyElementsOf(BOND_PROPERTIES);
@@ -523,9 +568,13 @@ class ScreenerControllerTest {
             "rating",
             "couponRate",
             "incomePerLakhFaceValuePerYear",
-            "redemptionDate")) {
+            "redemptionDate",
+            "bseShortName",
+            "industry")) {
       assertThat(bare.get(name).isNull()).as(name).isTrue();
     }
+    assertThat(bare.get("taxTreatment").asString()).isEqualTo("NOT_KNOWN");
+    assertThat(bare.get("sharesListed").asString()).isEqualTo("NOT_KNOWN");
     assertThat(bare.get("ratings")).hasSize(1);
     assertThat(bare.at("/ratings/0").propertyNames()).containsExactlyElementsOf(RATING_PROPERTIES);
     assertThat(bare.at("/ratings/0/notch").isNull()).isTrue();
@@ -638,6 +687,8 @@ class ScreenerControllerTest {
             "totals",
             "groups",
             "issuers",
+            "industries",
+            "industryNotKnownCount",
             "couponHistogram",
             "maturityHistogram",
             "priceHistogram",
@@ -658,7 +709,21 @@ class ScreenerControllerTest {
             "security",
             "seniority",
             "interestFrequency",
-            "structure");
+            "structure",
+            "taxTreatment",
+            "sharesListed");
+    assertThat(body.at("/groups/taxTreatment"))
+        .extracting(chip -> chip.get("value").asString())
+        .containsExactly("TAX_FREE", "TAXABLE", "NOT_KNOWN");
+    assertThat(body.at("/groups/taxTreatment/1/count").asInt()).isEqualTo(1);
+    assertThat(body.at("/groups/sharesListed"))
+        .extracting(chip -> chip.get("value").asString())
+        .containsExactly("LISTED", "NOT_LISTED", "NOT_KNOWN");
+    assertThat(body.at("/groups/sharesListed/1/count").asInt()).isEqualTo(1);
+    assertThat(body.at("/industries/0").propertyNames()).containsExactly("name", "count");
+    assertThat(body.at("/industries/0/name").asString()).isEqualTo("Housing Finance Company");
+    assertThat(body.at("/industries/0/count").asInt()).isEqualTo(1);
+    assertThat(body.at("/industryNotKnownCount").asInt()).isEqualTo(1);
     assertThat(body.at("/groups/ratingGrade"))
         .extracting(chip -> chip.get("value").asString())
         .containsExactly("AAA", "AA", "A", "BBB", "BELOW_BBB", "DEFAULT", "UNRATED");
@@ -719,7 +784,117 @@ class ScreenerControllerTest {
     MockHttpServletResponse response = send(request);
 
     assertProblem(response, status, code);
-    verifyNoInteractions(listBonds, getFacets);
+    verifyNoInteractions(listBonds, getFacets, getPosition);
+  }
+
+  /**
+   * U-SCR-39 (decision 0025): a position is public for 60 seconds with every property, and the
+   * filters and sort reach the use case parsed as the list parses them.
+   */
+  @Test
+  void positionIsPublicForSixtySecondsWithEveryPropertyAndParsedQuery() throws Exception {
+    ScreenerBond previous = bond("INE020B08BU9", null);
+    when(getPosition.find(
+            Isin.of("INE831R08076"),
+            new ScreenerQueryParser()
+                .parseBondList(
+                    Map.of("industry", List.of("Housing Finance Company"), "q", List.of("abhfl")))
+                .filters(),
+            ScreenerSort.ISSUER,
+            SortOrder.DESC,
+            VolumePeriod.THREE_MONTHS))
+        .thenReturn(
+            Optional.of(
+                new DatedBondPosition(ANCHOR, AS_OF, new BondPosition(2, 2, previous, null))));
+
+    MockHttpServletResponse response =
+        send(
+            get(
+                "/v1/screener/bonds/ine831r08076/position?sort=issuer&order=desc"
+                    + "&volumePeriod=3M&industry=Housing Finance Company&q=abhfl"));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(response.getHeaders("Cache-Control")).containsExactly("public, max-age=60");
+    assertNoCorsHeader(response);
+    JsonNode body = JSON.readTree(response.getContentAsString());
+    assertThat(body.propertyNames())
+        .containsExactly(
+            "latestTradeDate", "asOfDate", "isin", "position", "total", "previous", "next");
+    assertThat(body.get("latestTradeDate").asString()).isEqualTo("2026-11-27");
+    assertThat(body.get("asOfDate").asString()).isEqualTo("2026-11-28");
+    assertThat(body.get("isin").asString()).isEqualTo("INE831R08076");
+    assertThat(body.get("position").asInt()).isEqualTo(2);
+    assertThat(body.get("total").asInt()).isEqualTo(2);
+    assertThat(body.get("previous").propertyNames()).containsExactly("isin", "issuerName");
+    assertThat(body.at("/previous/isin").asString()).isEqualTo("INE020B08BU9");
+    assertThat(body.at("/previous/issuerName").asString())
+        .isEqualTo("ADITYA BIRLA HOUSING FINANCE LIMITED");
+    assertThat(body.get("next").isNull()).isTrue();
+  }
+
+  /** U-SCR-39: a bond outside the list has a null position and neighbours, and the total. */
+  @Test
+  void positionOutsideTheListIsNullWithTheTotal() throws Exception {
+    when(getPosition.find(any(), any(), any(), any(), any()))
+        .thenReturn(
+            Optional.of(new DatedBondPosition(null, AS_OF, new BondPosition(null, 7, null, null))));
+
+    MockHttpServletResponse response = send(get("/v1/screener/bonds/INE831R08076/position"));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    JsonNode body = JSON.readTree(response.getContentAsString());
+    assertThat(body.get("latestTradeDate").isNull()).isTrue();
+    assertThat(body.get("position").isNull()).isTrue();
+    assertThat(body.get("total").asInt()).isEqualTo(7);
+    assertThat(body.get("previous").isNull()).isTrue();
+    assertThat(body.get("next").isNull()).isTrue();
+    verify(getPosition)
+        .find(
+            Isin.of("INE831R08076"),
+            ScreenerFilters.NONE,
+            ScreenerSort.RATING,
+            SortOrder.ASC,
+            VolumePeriod.ONE_MONTH);
+  }
+
+  /** U-SCR-39: an ISIN outside the copy is a no-store 404 problem. */
+  @Test
+  void positionOutsideTheCopyIsNotFound() throws Exception {
+    when(getPosition.find(any(), any(), any(), any(), any())).thenReturn(Optional.empty());
+
+    MockHttpServletResponse response = send(get("/v1/screener/bonds/INE000000000/position"));
+
+    JsonNode problem = assertProblem(response, 404, "NOT_FOUND");
+    assertThat(problem.get("detail").asString()).isEqualTo("No screener bond has this ISIN.");
+  }
+
+  /**
+   * U-SCR-39: the list's paging and grouping parameters, the details' quantity, an unknown name and
+   * a bad ISIN are 400 problems before the use case runs.
+   */
+  @ParameterizedTest
+  @MethodSource("refusedPositionQueries")
+  void positionWithRefusedParameterIsBadRequest(String query, String detail) throws Exception {
+    MockHttpServletResponse response = send(get("/v1/screener/bonds/" + query));
+
+    JsonNode problem = assertProblem(response, 400, "INVALID_REQUEST");
+    assertThat(problem.get("detail").asString()).isEqualTo(detail);
+    verifyNoInteractions(getPosition);
+  }
+
+  static Stream<Arguments> refusedPositionQueries() {
+    String position = "INE831R08076/position?";
+    return Stream.of(
+        Arguments.of(
+            position + "groupBy=issuer", "The groupBy parameter is not accepted by this route."),
+        Arguments.of(position + "group=n", "The group parameter is not accepted by this route."),
+        Arguments.of(
+            position + "pageToken=x", "The pageToken parameter is not accepted by this route."),
+        Arguments.of(
+            position + "quantity=2", "The quantity parameter is not accepted by this route."),
+        Arguments.of(position + MARKER + "=1", "The query has an unknown parameter."),
+        Arguments.of(position + "sort=" + MARKER, "The sort parameter is not valid."),
+        Arguments.of("INE831R0807/position", "The isin path segment is not valid."));
   }
 
   @Test
@@ -903,12 +1078,12 @@ class ScreenerControllerTest {
         false,
         false,
         YieldFigure.shown(new BigDecimal("0.076949999999")),
-        null,
-        null,
-        List.of(),
-        null,
-        TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        "ABHFL 8.94% 2029",
+        "ABHFL8.94",
+        List.of("ABHFL OLD NAME"),
+        "Housing Finance Company",
+        TaxTreatment.TAXABLE,
+        SharesListed.NOT_LISTED);
   }
 
   private static ScreenerBond bond(String isin, @Nullable String scripCode) {

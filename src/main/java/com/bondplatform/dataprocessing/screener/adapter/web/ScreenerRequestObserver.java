@@ -29,8 +29,9 @@ import org.springframework.web.servlet.DispatcherServlet;
 
 /**
  * Writes the request log line {@code Screener request served} and records {@code ScreenerRequest}
- * and {@code ScreenerLatency} for each request of {@code /v1/screener/bonds} and {@code
- * /v1/screener/facets}, once its response is complete (LLD sections 20.10 and 23.8).
+ * and {@code ScreenerLatency} for each request of the five screener routes ({@code
+ * /v1/screener/bonds}, {@code /v1/screener/facets}, a bond, its volumes and its position), once its
+ * response is complete (LLD sections 20.10 and 23.8).
  *
  * <p>It runs before the origin check, so a refused request is timed and counted too. It gives the
  * request a {@code correlationId} in the logging context, so every line the request logs carries
@@ -59,6 +60,9 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
 
   /** The last segment of {@code /v1/screener/bonds/{isin}/volumes} (decision 0015). */
   private static final String VOLUMES = "/volumes";
+
+  /** The last segment of {@code /v1/screener/bonds/{isin}/position} (decision 0025). */
+  private static final String POSITION = "/position";
 
   private final ScreenerCopyHolder holder;
   private final Metrics metrics;
@@ -187,8 +191,9 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
 
   /**
    * Returns {@code bonds}, {@code facets}, for {@code /v1/screener/bonds/{isin}} (decision 0014)
-   * {@code bond}, or for {@code /v1/screener/bonds/{isin}/volumes} (decision 0015) {@code volumes}
-   * for a screener route, otherwise {@code null}.
+   * {@code bond}, for {@code /v1/screener/bonds/{isin}/volumes} (decision 0015) {@code volumes}, or
+   * for {@code /v1/screener/bonds/{isin}/position} (decision 0025) {@code position} for a screener
+   * route, otherwise {@code null}.
    */
   static @Nullable String routeOf(HttpServletRequest request) {
     String uri = request.getRequestURI();
@@ -210,9 +215,18 @@ public class ScreenerRequestObserver extends OncePerRequestFilter {
     if (slashes == BOND_PATH_SLASHES) {
       return "bond";
     }
-    boolean volumes =
-        path.endsWith(VOLUMES) && path.length() > BONDS.length() + 1 + VOLUMES.length();
-    return volumes && slashes == BOND_PATH_SLASHES + 1 ? "volumes" : null;
+    if (slashes != BOND_PATH_SLASHES + 1) {
+      return null;
+    }
+    if (endsWithSegment(path, VOLUMES)) {
+      return "volumes";
+    }
+    return endsWithSegment(path, POSITION) ? "position" : null;
+  }
+
+  /** Whether a bond path ends with a segment after a non-empty ISIN segment. */
+  private static boolean endsWithSegment(String path, String segment) {
+    return path.endsWith(segment) && path.length() > BONDS.length() + 1 + segment.length();
   }
 
   /**

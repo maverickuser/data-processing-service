@@ -13,7 +13,9 @@ import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.TimeToMaturity;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import java.math.BigDecimal;
@@ -24,11 +26,13 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The body of {@code GET /v1/screener/bonds} (LLD section 20.7): every property present, a value
- * without a source {@code null}. Its only yield is {@code ytm} (decision 0020); it never holds an
- * NSE symbol, a BSE name, an outstanding principal, a field source, a storage location or a source
- * URL (AC-7, AC-8). Enum values are their constant names, except a volume period and a notch, which
- * are written as their wire names ({@code 1M}, {@code AA+}). {@code latestTradeAgeDays} and {@code
- * stale} are the data age of {@code latestTradeDate} (decision 0016), {@code null} with it.
+ * without a source {@code null}. Its only yield is {@code ytm} (decision 0020); since decision 0024
+ * a row carries the latest BSE short name, the industry, the tax treatment and the listed shares,
+ * and no other bond page field. It never holds an NSE symbol, an outstanding principal, a field
+ * source, a storage location or a source URL (AC-7, AC-8). Enum values are their constant names,
+ * except a volume period and a notch, which are written as their wire names ({@code 1M}, {@code
+ * AA+}). {@code latestTradeAgeDays} and {@code stale} are the data age of {@code latestTradeDate}
+ * (decision 0016), {@code null} with it.
  */
 record ScreenerBondPageResponse(
     @Nullable LocalDate latestTradeDate,
@@ -63,6 +67,7 @@ record ScreenerBondPageResponse(
       String isin,
       @Nullable String issuerName,
       @Nullable String bseScripCode,
+      @Nullable String bseShortName,
       @Nullable Rating rating,
       List<Rating> ratings,
       @Nullable Percent couponRate,
@@ -77,6 +82,9 @@ record ScreenerBondPageResponse(
       Backing backing,
       RepaymentPriority repaymentPriority,
       IssuerType issuerType,
+      @Nullable String industry,
+      TaxTreatment taxTreatment,
+      SharesListed sharesListed,
       boolean defaultOnRecord,
       boolean creditEnhanced,
       YieldFigureResponse ytm) {
@@ -88,6 +96,7 @@ record ScreenerBondPageResponse(
           bond.isin().value(),
           bond.issuerName(),
           bond.bseScripCode(),
+          bond.bseShortName(),
           lead == null ? null : Rating.of(lead),
           bond.ratings().stream().map(Rating::of).toList(),
           Percent.of(bond.couponRate()),
@@ -103,6 +112,9 @@ record ScreenerBondPageResponse(
           bond.backing(),
           bond.repaymentPriority(),
           bond.issuerType(),
+          bond.industry(),
+          bond.taxTreatment(),
+          bond.sharesListed(),
           bond.defaultOnRecord(),
           bond.creditEnhanced(),
           YieldFigureResponse.of(bond.yieldToMaturity()));

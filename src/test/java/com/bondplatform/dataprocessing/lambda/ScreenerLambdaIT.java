@@ -165,14 +165,24 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
     LocalDate asOf = LocalDate.ofInstant(clock().instant(), IST);
     seedTradedSecurity(asOf.minusDays(1));
 
-    JsonNode bonds =
+    final JsonNode bonds =
         invoke(
             HttpApiEvent.get("/v1/screener/bonds")
                 .query("q=zqxissuer&sort=coupon")
                 .header(ORIGIN_HEADER, SECRET_A)
                 .toStream());
-    JsonNode facets =
+    final JsonNode facets =
         invoke(HttpApiEvent.get("/v1/screener/facets").header(ORIGIN_HEADER, SECRET_B).toStream());
+    // Decision 0025: the position route, whose path holds the ISIN that no line may show
+    JsonNode position =
+        invoke(
+            HttpApiEvent.get("/v1/screener/bonds/" + ISIN + "/position")
+                .query("sort=volume&taxTreatment=NOT_KNOWN")
+                .header(ORIGIN_HEADER, SECRET_A)
+                .toStream());
+    assertThat(position.get("statusCode").asInt()).as(position.toString()).isEqualTo(200);
+    assertOneCacheControl(position, "public, max-age=60");
+    assertThat(JSON.readTree(position.get("body").asString()).get("position").asInt()).isEqualTo(1);
 
     assertThat(bonds.get("statusCode").asInt()).as(bonds.toString()).isEqualTo(200);
     assertThat(facets.get("statusCode").asInt()).as(facets.toString()).isEqualTo(200);
@@ -182,7 +192,7 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
         .isEqualTo(ISIN);
 
     List<JsonNode> lines = JsonLines.logs(output, "Screener request served");
-    assertThat(lines).hasSize(2);
+    assertThat(lines).hasSize(3);
     JsonNode list = lines.get(0);
     assertThat(list.path("level").asString()).isEqualTo("INFO");
     assertThat(list.path("route").asString()).isEqualTo("bonds");
@@ -198,6 +208,12 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
     assertThat(facetsLine.path("route").asString()).isEqualTo("facets");
     assertThat(facetsLine.path("refreshed").asString()).isEqualTo("false");
     assertThat(facetsLine.path("mode").asString()).isEqualTo("facets");
+    JsonNode positionLine = lines.get(2);
+    assertThat(positionLine.path("route").asString()).isEqualTo("position");
+    assertThat(positionLine.path("mode").asString()).isEqualTo("position");
+    assertThat(positionLine.path("sort").asString()).isEqualTo("volume");
+    assertThat(positionLine.path("activeFilterGroups").asInt()).isEqualTo(1);
+    assertThat(positionLine.path("pageSize").asInt()).isZero();
 
     JsonNode loaded = JsonLines.log(output, "Screener copy loaded");
     assertThat(loaded.path("trigger").asString()).isEqualTo("request");
@@ -210,6 +226,8 @@ class ScreenerLambdaIT extends PostgresIntegrationTest {
     assertMetric(output, "ScreenerRequest", 1, Map.of("Route", "facets", "Outcome", "SUCCESS"));
     assertMetric(output, "ScreenerLatency", 0, Map.of("Route", "bonds", "Refreshed", "true"));
     assertMetric(output, "ScreenerLatency", 1, Map.of("Route", "facets", "Refreshed", "false"));
+    assertMetric(output, "ScreenerRequest", 2, Map.of("Route", "position", "Outcome", "SUCCESS"));
+    assertMetric(output, "ScreenerLatency", 2, Map.of("Route", "position", "Refreshed", "false"));
     assertMetric(output, "ScreenerCopyLoad", 0, Map.of("Trigger", "request"));
     assertThat(
             JsonLines.metric(output, "ScreenerRequest")

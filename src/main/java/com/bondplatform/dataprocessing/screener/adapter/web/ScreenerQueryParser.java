@@ -15,8 +15,10 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerFacets;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
@@ -43,16 +45,16 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Turns the raw query of the two screener routes into validated values (LLD sections 20.7, 20.8).
- * Repeated values are de-duplicated; a single-valued parameter repeated with different values is
- * refused. Every refusal is a {@code 400} {@link ProblemType#INVALID_REQUEST} problem whose detail
- * names at most the parameters of this API involved, never a value and never an unknown name.
- * Lengths are counted in UTF-16 code units ({@link String#length()}), as {@link ScreenerFilters}
- * and {@link ScreenerFacets} count them. Stateless.
+ * Turns the raw query of the screener routes into validated values (LLD sections 20.7, 20.8, 20.12
+ * to 20.14). Repeated values are de-duplicated; a single-valued parameter repeated with different
+ * values is refused. Every refusal is a {@code 400} {@link ProblemType#INVALID_REQUEST} problem
+ * whose detail names at most the parameters of this API involved, never a value and never an
+ * unknown name. Lengths are counted in UTF-16 code units ({@link String#length()}), as {@link
+ * ScreenerFilters} and {@link ScreenerFacets} count them. Stateless.
  */
 public final class ScreenerQueryParser {
 
-  /** The filter parameters both routes accept. */
+  /** The filter parameters the list, the facets and the position route accept. */
   private static final Set<String> FILTER_NAMES =
       Set.of(
           "q",
@@ -72,11 +74,18 @@ public final class ScreenerQueryParser {
           "hideDefaults",
           "priceMin",
           "priceMax",
-          "creditEnhanced");
+          "creditEnhanced",
+          "industry",
+          "industryNotKnown",
+          "taxTreatment",
+          "sharesListed");
 
   /** The parameters only the bond list accepts. */
   private static final Set<String> LIST_NAMES =
       Set.of("sort", "order", "volumePeriod", "groupBy", "group", "pageToken");
+
+  /** The list parameters the position route accepts (decision 0025). */
+  private static final Set<String> POSITION_NAMES = Set.of("sort", "order", "volumePeriod");
 
   private static final String ISSUER_SEARCH = "issuerSearch";
   private static final String QUANTITY_NAME = "quantity";
@@ -133,6 +142,22 @@ public final class ScreenerQueryParser {
       VolumeBucket bucket,
       @Nullable VolumeRange range) {}
 
+  /**
+   * The validated query of {@code GET /v1/screener/bonds/{isin}/position} (decision 0025).
+   *
+   * @param isin the bond, uppercased
+   * @param filters the list's filters
+   * @param sort the list's sort
+   * @param order the list's order
+   * @param volumePeriod the volume period the {@code volume} sort reads
+   */
+  public record BondPositionQuery(
+      Isin isin,
+      ScreenerFilters filters,
+      ScreenerSort sort,
+      SortOrder order,
+      VolumePeriod volumePeriod) {}
+
   /** The validated query of {@code GET /v1/screener/bonds}. */
   public record BondListQuery(ScreenerFilters filters, ScreenerListOptions options) {}
 
@@ -161,10 +186,9 @@ public final class ScreenerQueryParser {
   public BondListQuery parseBondList(Map<String, List<String>> query) {
     requireAccepted(query, LIST_NAMES);
     ScreenerFilters filters = filters(query);
-    ScreenerSort sort = lookUp(query, "sort", ScreenerSort::forWireName, ScreenerSort.RATING);
-    SortOrder order = lookUp(query, "order", SortOrder::forWireName, sort.defaultOrder());
-    VolumePeriod period =
-        lookUp(query, "volumePeriod", VolumePeriod::forWireName, VolumePeriod.ONE_MONTH);
+    ScreenerSort sort = sort(query);
+    SortOrder order = order(query, sort);
+    VolumePeriod period = volumePeriod(query);
     boolean groupByIssuer =
         lookUp(
             query,
@@ -182,6 +206,41 @@ public final class ScreenerQueryParser {
     }
     return new BondListQuery(
         filters, new ScreenerListOptions(sort, order, period, groupByIssuer, group, pageToken));
+  }
+
+  /**
+   * Reads the path ISIN and the query of a bond's position (LLD section 20.14, decision 0025): the
+   * filter parameters and the list's {@code sort}, {@code order} and {@code volumePeriod}, by the
+   * list's rules.
+   *
+   * @param isinText the path segment as routed
+   * @param query each parameter name with its values in the order sent
+   * @return the ISIN, the filters and the sort, defaults applied
+   * @throws ApiProblemException {@code 400} for an ISIN that is not 12 letters or digits, {@code
+   *     groupBy}, {@code group}, {@code pageToken} or any other parameter the route does not take,
+   *     or a value the list would refuse
+   */
+  public BondPositionQuery parseBondPosition(String isinText, Map<String, List<String>> query) {
+    if (!ISIN.matcher(isinText).matches()) {
+      throw problem("The isin path segment is not valid.");
+    }
+    requireAccepted(query, POSITION_NAMES);
+    ScreenerFilters filters = filters(query);
+    ScreenerSort sort = sort(query);
+    return new BondPositionQuery(
+        Isin.of(isinText), filters, sort, order(query, sort), volumePeriod(query));
+  }
+
+  private static ScreenerSort sort(Map<String, List<String>> query) {
+    return lookUp(query, "sort", ScreenerSort::forWireName, ScreenerSort.RATING);
+  }
+
+  private static SortOrder order(Map<String, List<String>> query, ScreenerSort sort) {
+    return lookUp(query, "order", SortOrder::forWireName, sort.defaultOrder());
+  }
+
+  private static VolumePeriod volumePeriod(Map<String, List<String>> query) {
+    return lookUp(query, "volumePeriod", VolumePeriod::forWireName, VolumePeriod.ONE_MONTH);
   }
 
   /**
@@ -332,7 +391,7 @@ public final class ScreenerQueryParser {
         continue;
       }
       // Only a name of this API is shown; any other name is the caller's text
-      if (LIST_NAMES.contains(name) || ISSUER_SEARCH.equals(name)) {
+      if (LIST_NAMES.contains(name) || ISSUER_SEARCH.equals(name) || QUANTITY_NAME.equals(name)) {
         throw problem("The " + name + " parameter is not accepted by this route.");
       }
       throw problem("The query has an unknown parameter.");
@@ -342,7 +401,7 @@ public final class ScreenerQueryParser {
   private static ScreenerFilters filters(Map<String, List<String>> query) {
     return new ScreenerFilters(
         searchText(query),
-        issuers(query),
+        names(query, "issuer", ScreenerFilters.MAX_ISSUERS, ScreenerFilters.MAX_ISSUER_LENGTH),
         enums(query, "ratingGrade", RatingGrade.values()),
         enums(query, "ratingAgency", RatingAgencyGroup.values()),
         couponRange(query),
@@ -356,11 +415,11 @@ public final class ScreenerQueryParser {
         flag(query, "hideDefaults"),
         priceRange(query),
         flag(query, "creditEnhanced"),
-        // Decision 0024's parameters are parsed from D-4b3; until then they are never set.
-        Set.of(),
-        false,
-        Set.of(),
-        Set.of());
+        names(
+            query, "industry", ScreenerFilters.MAX_INDUSTRIES, ScreenerFilters.MAX_INDUSTRY_LENGTH),
+        flag(query, "industryNotKnown"),
+        enums(query, "taxTreatment", TaxTreatment.values()),
+        enums(query, "sharesListed", SharesListed.values()));
   }
 
   private static @Nullable String searchText(Map<String, List<String>> query) {
@@ -378,17 +437,22 @@ public final class ScreenerQueryParser {
     return trimmed;
   }
 
-  private static Set<String> issuers(Map<String, List<String>> query) {
-    List<String> names = distinct(query, "issuer");
-    if (names.size() > ScreenerFilters.MAX_ISSUERS) {
-      throw problem("The issuer parameter has too many values.");
+  /**
+   * The values of a repeated name parameter ({@code issuer}, or {@code industry} since decision
+   * 0024): at most {@code maxValues}, each 1 to {@code maxLength} characters.
+   */
+  private static Set<String> names(
+      Map<String, List<String>> query, String name, int maxValues, int maxLength) {
+    List<String> names = distinct(query, name);
+    if (names.size() > maxValues) {
+      throw problem("The " + name + " parameter has too many values.");
     }
-    for (String name : names) {
-      if (name.isEmpty()) {
-        throw invalid("issuer");
+    for (String value : names) {
+      if (value.isEmpty()) {
+        throw invalid(name);
       }
-      if (name.length() > ScreenerFilters.MAX_ISSUER_LENGTH) {
-        throw tooLong("issuer");
+      if (value.length() > maxLength) {
+        throw tooLong(name);
       }
     }
     return new LinkedHashSet<>(names);

@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 import com.bondplatform.dataprocessing.screener.application.ScreenerBondList;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -12,10 +13,10 @@ import org.jspecify.annotations.Nullable;
  * ScreenerRequestObserver} (LLD section 20.10). Only fixed wire names and counts: never a parameter
  * value.
  *
- * @param mode {@code list}, {@code groups}, {@code group}, {@code facets}, {@code bond} or {@code
- *     volumes}
- * @param sort the sort's wire name, or {@code null} for the facets
- * @param activeFilterGroups how many filter rows are set to other than their default, 0 to 15
+ * @param mode {@code list}, {@code groups}, {@code group}, {@code facets}, {@code bond}, {@code
+ *     volumes} or {@code position}
+ * @param sort the sort's wire name, or {@code null} for the facets, a bond and a volume series
+ * @param activeFilterGroups how many filter rows are set to other than their default, 0 to 18
  * @param pageSize the rows or groups returned; 0 until the use case has answered
  */
 record ScreenerRequestDetails(
@@ -34,6 +35,14 @@ record ScreenerRequestDetails(
   /** Returns the details of a parsed facets request. */
   static ScreenerRequestDetails ofFacets(ScreenerFilters filters) {
     return new ScreenerRequestDetails("facets", null, filters.activeGroupCount(), 0);
+  }
+
+  /**
+   * Returns the details of a parsed position request (decision 0025): its sort and filter count,
+   * and no page.
+   */
+  static ScreenerRequestDetails ofPosition(ScreenerFilters filters, ScreenerSort sort) {
+    return new ScreenerRequestDetails("position", sort.wireName(), filters.activeGroupCount(), 0);
   }
 
   /** Returns the details of a parsed volume series request (decision 0015): no filter, no page. */
