@@ -1,0 +1,170 @@
+package com.bondplatform.dataprocessing.bondyield.domain;
+
+import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
+import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A bond's resolved payments and coupon dates (LLD section 24.3, steps 1 to 3), built once, from
+ * which the accrual of any settlement date follows (section 24.4) without resolving again (LLD
+ * section 26.5); {@link #buildsAt} is the exception: it delegates to {@link YieldCashFlows#build}
+ * and so resolves the payments again on each call. It answers the questions of the price basis
+ * decision (section 26.4) and reaches the same accrued interest as {@link BondYieldCalculator}.
+ * Immutable and pure.
+ */
+public final class AccrualTimeline {
+
+  /** No regular coupon period is longer: {@code InterestFrequency}'s yearly window ends here. */
+  private static final long LONGEST_REGULAR_PERIOD_DAYS = 375;
+
+  /** The upper bound of {@link YieldRange}: no regular coupon is above this a year. */
+  private static final BigDecimal LARGEST_REGULAR_RATE = new BigDecimal("0.50");
+
+  private static final BigDecimal DAYS_IN_YEAR = BigDecimal.valueOf(365);
+
+  private final YieldInputs inputs;
+  private final ResolvedPayments resolved;
+  private final List<StoredCashFlow> coupons;
+
+  private AccrualTimeline(YieldInputs inputs, ResolvedPayments resolved) {
+    this.inputs = inputs;
+    this.resolved = resolved;
+    this.coupons = resolved.coupons();
+  }
+
+  /**
+   * Resolves a bond's payments and coupon dates once. {@link #accruedAt}, {@link #periodOf} and
+   * {@link #cumulativeAt} reuse them; {@link #buildsAt} does not, and D-2a2 may add an overload
+   * taking the resolved payments.
+   *
+   * @param inputs the bond's stored inputs
+   * @return the timeline
+   */
+  public static AccrualTimeline of(YieldInputs inputs) {
+    return new AccrualTimeline(inputs, ResolvedPayments.of(inputs.cashFlows()));
+  }
+
+  /**
+   * Tells whether a settlement date builds: {@link YieldCashFlows#build} gives cash flows (not
+   * {@code NO_CASH_FLOWS}, {@code MATURED}, {@code INCONSISTENT_SCHEDULE} or {@code
+   * MISSING_FUTURE_AMOUNTS}), and then its accrued interest is defined. The price enters only
+   * through the face value, which the amount checks of section 24.3 read. It re-resolves the
+   * payments on each call (it delegates to {@code YieldCashFlows.build}). See {@link #accruedAt}:
+   * call this first.
+   *
+   * @param settlement the settlement date
+   * @param faceValue the summary's face value, or {@code null}
+   * @return whether cash flows exist at that settlement date
+   */
+  public boolean buildsAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    // A placeholder summary: build checks the close only for NO_PRICE, which comes first, so any
+    // positive close passes; the settlement date stands in for the trade date, unread by build.
+    YieldPrices prices =
+        new YieldPrices(
+            Isin.of("INE000000001"), settlement, "BSE", BigDecimal.ONE, faceValue, null, null);
+    return YieldCashFlows.build(inputs, prices, settlement).reason() == null;
+  }
+
+  /**
+   * Returns the accrued interest of section 24.4, rounded half-even to paise: 0 for a bond
+   * cumulative at the settlement date, negative when the seller keeps the next coupon. Empty with
+   * {@link #buildsAt} true means 0; empty also means the day does not build, so callers must check
+   * {@code buildsAt} first.
+   *
+   * @param settlement the settlement date
+   * @return the interest, or empty when no kept payment is a coupon date, the first kept coupon has
+   *     no amount, or no period start exists
+   */
+  public Optional<BigDecimal> accruedAt(LocalDate settlement) {
+    if (cumulativeAt(settlement)) {
+      return Optional.of(BigDecimal.ZERO);
+    }
+    return period(settlement)
+        .filter(found -> found.amount() != null)
+        .map(found -> found.at(settlement));
+  }
+
+  /**
+   * Returns {@code N}, the first kept coupon date of a settlement date (section 24.4).
+   *
+   * @param settlement the settlement date
+   * @return the date, or empty when no kept payment is a coupon date or the period has no start
+   */
+  public Optional<LocalDate> periodOf(LocalDate settlement) {
+    return period(settlement).map(AccruedInterest::next);
+  }
+
+  /**
+   * Tells whether the bond is cumulative at a settlement date (section 24.3, step 3, decision
+   * 0029): every coupon date after it, ex-interest ones included, is the due date of the latest
+   * full redemption, there is at least one, and the final interest period is not a regular coupon
+   * period: no earlier coupon date, or the latest one more than 375 days before, or a final
+   * interest above 0.50 a year of the kept redemptions. Coupons dated after the latest full
+   * redemption are not considered a regular period's coupon: any coupon after it makes the bond not
+   * cumulative.
+   *
+   * @param settlement the settlement date
+   * @return whether the bond accrues nothing there
+   */
+  public boolean cumulativeAt(LocalDate settlement) {
+    LocalDate lastFull = ResolvedPayments.lastFullRedemption(resolved.payments());
+    List<StoredCashFlow> after =
+        coupons.stream()
+            .filter(coupon -> Objects.requireNonNull(coupon.dueDate()).isAfter(settlement))
+            .toList();
+    if (after.isEmpty() || !after.stream().allMatch(coupon -> lastFull.equals(coupon.dueDate()))) {
+      return false;
+    }
+    Optional<LocalDate> previous =
+        coupons.stream()
+            .map(coupon -> Objects.requireNonNull(coupon.dueDate()))
+            .filter(date -> date.isBefore(lastFull))
+            .reduce((earlier, later) -> later);
+    if (previous.isEmpty()) {
+      return true;
+    }
+    long days = ChronoUnit.DAYS.between(previous.get(), lastFull);
+    return days > LONGEST_REGULAR_PERIOD_DAYS
+        || finalInterestIsLarge(after.getFirst().amount(), settlement, previous.get(), lastFull);
+  }
+
+  /** Whether {@code I × 365 ÷ (R × days)} is above 0.50, with {@code R} the kept redemptions. */
+  private boolean finalInterestIsLarge(
+      @Nullable BigDecimal interest, LocalDate settlement, LocalDate previous, LocalDate last) {
+    List<StoredCashFlow> redemptions =
+        resolved.keptAfter(settlement).stream()
+            .filter(flow -> PaymentKind.of(flow.eventType()) != PaymentKind.INTEREST)
+            .filter(flow -> PaymentKind.of(flow.eventType()) != PaymentKind.OTHER)
+            .filter(flow -> !Objects.requireNonNull(flow.dueDate()).isAfter(last))
+            .filter(flow -> Objects.requireNonNull(flow.dueDate()).isAfter(previous))
+            .toList();
+    if (interest == null || redemptions.stream().anyMatch(flow -> flow.amount() == null)) {
+      return false;
+    }
+    BigDecimal redeemed = ResolvedPayments.total(redemptions);
+    if (redeemed.signum() <= 0) {
+      return false;
+    }
+    BigDecimal denominator =
+        redeemed.multiply(BigDecimal.valueOf(ChronoUnit.DAYS.between(previous, last)));
+    return interest
+            .multiply(DAYS_IN_YEAR)
+            .divide(denominator, new MathContext(20, RoundingMode.HALF_EVEN))
+            .compareTo(LARGEST_REGULAR_RATE)
+        > 0;
+  }
+
+  private Optional<AccruedInterest> period(LocalDate settlement) {
+    return AccruedInterest.periodAround(
+        coupons, resolved.keptAfter(settlement), inputs.allotmentDate());
+  }
+}
