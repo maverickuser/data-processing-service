@@ -6,6 +6,7 @@ import com.bondplatform.dataprocessing.admission.SubmissionEvents;
 import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
 import com.bondplatform.dataprocessing.admission.application.ReadmissionBatch;
 import com.bondplatform.dataprocessing.admission.application.ReadmissionCounts;
+import com.bondplatform.dataprocessing.admission.application.ReadmissionTelemetry;
 import com.bondplatform.dataprocessing.admission.application.ReadmitStoredJobs;
 import com.bondplatform.dataprocessing.admission.application.ReprocessCatchUp;
 import com.bondplatform.dataprocessing.admission.domain.ReadmissionOutcome;
@@ -21,6 +22,7 @@ import com.bondplatform.dataprocessing.outbox.adapter.aws.ElasticMq;
 import com.bondplatform.dataprocessing.outbox.adapter.persistence.JdbcOutboxEventStore;
 import com.bondplatform.dataprocessing.outbox.application.OutboxDispatcher;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import com.bondplatform.dataprocessing.shared.domain.CanonicalJson;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
 import com.bondplatform.dataprocessing.source.adapter.aws.S3Mock;
@@ -104,6 +106,7 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DataSource dataSource;
 
+  private final Metrics noMetrics = (metric, value, dimensions) -> {};
   private WorkerPump pump;
 
   @DynamicPropertySource
@@ -381,7 +384,13 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
             requests,
             jdbcOutbox,
             jdbcOutbox,
-            new ReprocessCatchUp(requests, jdbcOutbox, dispatcher, Clock.systemUTC()),
+            new ReprocessCatchUp(
+                requests,
+                jdbcOutbox,
+                dispatcher,
+                new ReadmissionTelemetry(noMetrics),
+                Clock.systemUTC()),
+            new ReadmissionTelemetry(noMetrics),
             readCommitted(),
             Clock.systemUTC(),
             UUID::randomUUID);

@@ -34,6 +34,8 @@ import com.bondplatform.dataprocessing.outbox.application.QueuePublisher;
 import com.bondplatform.dataprocessing.outbox.domain.NewOutboxEvent;
 import com.bondplatform.dataprocessing.outbox.domain.OutboxDestination;
 import com.bondplatform.dataprocessing.outbox.domain.OutboxEvent;
+import com.bondplatform.dataprocessing.shared.application.Metric;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.domain.CanonicalJson;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
 import java.nio.charset.StandardCharsets;
@@ -106,13 +108,16 @@ class ReadmitStoredJobsTest {
   private final RecordingTransactions transactions =
       new RecordingTransactions(calls, () -> dispatcher.deliverCommitted(events.committed()));
   private final AtomicLong nextId = new AtomicLong(1000);
+  private final RecordedMetrics metrics = new RecordedMetrics();
+  private final ReadmissionTelemetry telemetry = new ReadmissionTelemetry(metrics);
   private final ReadmitStoredJobs readmit =
       new ReadmitStoredJobs(
           CONTRACTS,
           jobs,
           events,
           events,
-          new ReprocessCatchUp(jobs, events, dispatcher, clock),
+          new ReprocessCatchUp(jobs, events, dispatcher, telemetry, clock),
+          telemetry,
           transactions,
           clock,
           () -> new UUID(0, nextId.getAndIncrement()));
@@ -648,7 +653,8 @@ class ReadmitStoredJobsTest {
     ReadmissionBatch batch =
         readmit.readmit(ReprocessDataset.NSDL, LABEL, null, NOW.plusSeconds(20));
 
-    assertThat(batch.stopReason()).isEqualTo(ReprocessStopReason.CATCH_UP_LIMIT);
+    // D-3b1 review R1: the invocation's own deadline is its time budget, not the catch-up's cap.
+    assertThat(batch.stopReason()).isEqualTo(ReprocessStopReason.TIME_BUDGET);
     assertThat(batch.delivered()).isEqualTo(1);
   }
 
@@ -759,6 +765,87 @@ class ReadmitStoredJobsTest {
                 ReadmissionCounts.NONE,
                 0,
                 0));
+  }
+
+  // U-ADM-07 (D-3b1 review R2): a database failure after catch-up sends keeps their count
+  @Test
+  void databaseFailureDuringTheCatchUpKeepsTheEventsAlreadyDelivered() {
+    reprocessJobPending("INE000000A01");
+    reprocessJobPending("INE000000B01");
+    reprocessJobPending("INE000000C01");
+    events.deliveriesBeforeFailure = 2;
+
+    ReadmissionBatch batch = readmit.readmit(ReprocessDataset.NSDL, LABEL, null, deadline());
+
+    assertThat(batch.stopReason()).isEqualTo(ReprocessStopReason.DATABASE_ERROR);
+    assertThat(batch.delivered()).isEqualTo(2);
+  }
+
+  // U-ADM-07 (LLD 25.6): ReadmittedJobs per committed group, skipped included
+  @Test
+  void everyCommittedGroupRecordsReadmittedJobs() {
+    fourCompletedGroups();
+    jobs.nsdl("run_e1", "INE000000E01", JobStatus.QUEUED, NSDL_V4, YESTERDAY);
+
+    countsOf(ReprocessDataset.NSDL, LABEL, null);
+
+    assertThat(metrics.of(Metric.READMITTED_JOBS))
+        .extracting(RecordedMetrics.Recorded::dimensions)
+        .containsExactly(
+            readmitted("ADMITTED"),
+            readmitted("ADMITTED"),
+            readmitted("ADMITTED"),
+            readmitted("ADMITTED"),
+            readmitted("SKIPPED"));
+  }
+
+  // U-ADM-07 (LLD 23.8): a metric that cannot be recorded does not stop the batch
+  @Test
+  void metricFailureDoesNotStopTheBatch() {
+    fourCompletedGroups();
+    metrics.failEveryWrite();
+
+    assertThat(countsOf(ReprocessDataset.NSDL, LABEL, null))
+        .isEqualTo(new ReadmissionCounts(4, 0, 0, 0));
+  }
+
+  // U-ADM-07 (LLD 25.6): a send failing after commit, and one failing in the catch-up, each warn
+  // with the job; admitted groups log their jobs; no line holds the label
+  @Test
+  void failedSendsWarnWithTheirJobAndNoLineHoldsTheLabel() {
+    final Row[] originals = fourCompletedGroups();
+    queue.acceptBeforeDown = 0;
+    ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+        new ch.qos.logback.core.read.ListAppender<>();
+    ch.qos.logback.classic.Logger logger =
+        (ch.qos.logback.classic.Logger)
+            org.slf4j.LoggerFactory.getLogger(ReadmissionTelemetry.class);
+    log.start();
+    logger.addAppender(log);
+    try {
+      readmit.readmit(ReprocessDataset.NSDL, LABEL, null, deadline());
+      readmit.readmit(ReprocessDataset.NSDL, LABEL, null, deadline());
+    } finally {
+      logger.detachAppender(log);
+    }
+
+    String job = jobs.reprocessJobOf(originals[0]).id.toString();
+    assertThat(log.list)
+        .extracting(e -> e.getFormattedMessage() + " jobId=" + e.getMDCPropertyMap().get("jobId"))
+        .containsExactly(
+            "Stored job readmitted, originalJobId="
+                + originals[0].id
+                + ", dataset=NSDL, outcome=ADMITTED jobId="
+                + job,
+            "Reprocess event not sent jobId=" + job,
+            "Reprocess event not sent jobId=" + job);
+    assertThat(log.list)
+        .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+        .noneMatch(line -> line.contains(LABEL.value()));
+  }
+
+  private static Map<String, String> readmitted(String outcome) {
+    return Map.of("Dataset", "urn:bond-platform:dataset:nsdl-security", "Outcome", outcome);
   }
 
   // U-ADM-07: a programming error fails the invocation
@@ -1202,6 +1289,7 @@ class ReadmitStoredJobsTest {
     private final List<String> calls;
     private final List<UUID> uncommitted = new ArrayList<>();
     @Nullable RuntimeException readFailure;
+    int deliveriesBeforeFailure = Integer.MAX_VALUE;
 
     Outbox(List<NewOutboxEvent> appended, List<String> calls) {
       this.appended = appended;
@@ -1287,6 +1375,9 @@ class ReadmitStoredJobsTest {
 
     @Override
     public void markDelivered(UUID id, Instant deliveredAt) {
+      if (deliveriesBeforeFailure-- == 0) {
+        throw new TransientDataAccessResourceException("connection reset");
+      }
       pending.remove(id);
     }
 

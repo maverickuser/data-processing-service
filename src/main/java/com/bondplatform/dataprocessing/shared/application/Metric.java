@@ -41,7 +41,13 @@ public enum Metric {
   YIELD_COMPUTATION("YieldComputation", "Count", List.of("Trigger", "Outcome"), List.of("Outcome")),
 
   /** How long computing and writing the yield records took, by what computed them. */
-  YIELD_COMPUTATION_DURATION("YieldComputationDuration", "Milliseconds", List.of("Trigger"));
+  YIELD_COMPUTATION_DURATION("YieldComputationDuration", "Milliseconds", List.of("Trigger")),
+
+  /**
+   * One per ordering group a reprocess run committed, by dataset and the group's outcome, and by
+   * outcome alone (LLD section 25.6).
+   */
+  READMITTED_JOBS("ReadmittedJobs", "Count", List.of("Dataset", "Outcome"), List.of("Outcome"));
 
   private final String metricName;
   private final String unit;

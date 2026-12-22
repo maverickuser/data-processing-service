@@ -11,6 +11,7 @@ import com.bondplatform.dataprocessing.outbox.domain.OutboxEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.IntConsumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,7 +23,8 @@ import org.jspecify.annotations.Nullable;
  * order, sends every pending {@code FILE_PROCESSING} event of the group in ordering-key order, due
  * or not: the label's own and those of live jobs admitted behind them. A failed send ends its
  * group; 500 sends or 60 seconds end the catch-up, like one sweep. {@code SECURITY_DETAILS} events
- * are never sent here.
+ * are never sent here. A time stop at the invocation's own deadline is {@code TIME_BUDGET}; one at
+ * the catch-up's own limits is {@code CATCH_UP_LIMIT}.
  */
 public class ReprocessCatchUp {
 
@@ -35,6 +37,7 @@ public class ReprocessCatchUp {
   private final IngestionRequestRepository requests;
   private final OutboxDeliveryStore deliveries;
   private final OutboxDispatcher dispatcher;
+  private final ReadmissionTelemetry telemetry;
   private final Clock clock;
 
   /** Creates the catch-up. */
@@ -42,10 +45,12 @@ public class ReprocessCatchUp {
       IngestionRequestRepository requests,
       OutboxDeliveryStore deliveries,
       OutboxDispatcher dispatcher,
+      ReadmissionTelemetry telemetry,
       Clock clock) {
     this.requests = requests;
     this.deliveries = deliveries;
     this.dispatcher = dispatcher;
+    this.telemetry = telemetry;
     this.clock = clock;
   }
 
@@ -53,16 +58,19 @@ public class ReprocessCatchUp {
    * What one catch-up did.
    *
    * @param delivered how many events it delivered
-   * @param stopReason {@code SEND_FAILED} or {@code CATCH_UP_LIMIT} when an event is left pending,
-   *     otherwise {@code null}
+   * @param stopReason {@code SEND_FAILED}, {@code CATCH_UP_LIMIT} or {@code TIME_BUDGET} when an
+   *     event is left pending, otherwise {@code null}
    */
   public record Result(int delivered, @Nullable ReprocessStopReason stopReason) {}
 
   /**
    * Delivers the label's pending events and those queued behind them, starting no send after {@code
    * deadline} or the catch-up's own time limit, whichever comes first.
+   *
+   * @param onDelivered told of each delivered event at once, so a caller keeps the count of a
+   *     catch-up that then fails
    */
-  public Result deliver(ReprocessLabel label, Instant deadline) {
+  public Result deliver(ReprocessLabel label, Instant deadline, IntConsumer onDelivered) {
     Instant limit = clock.instant().plus(TIME_LIMIT);
     Instant end = limit.isBefore(deadline) ? limit : deadline;
     int sends = 0;
@@ -75,18 +83,30 @@ public class ReprocessCatchUp {
           deliveries.findPendingOfGroup(
               OutboxDestination.FILE_PROCESSING, group.value(), MAX_SENDS + 1 - sends)) {
         if (sends == MAX_SENDS || !clock.instant().isBefore(end)) {
-          return new Result(
-              delivered,
-              failed ? ReprocessStopReason.SEND_FAILED : ReprocessStopReason.CATCH_UP_LIMIT);
+          return new Result(delivered, limitReason(failed, sends, deadline, limit));
         }
         sends++;
         if (!dispatcher.deliver(event)) {
+          telemetry.eventNotSent(event);
           failed = true;
           break;
         }
         delivered++;
+        onDelivered.accept(1);
       }
     }
     return new Result(delivered, failed ? ReprocessStopReason.SEND_FAILED : null);
+  }
+
+  /** Why a catch-up stopped at a cap with an event still pending (LLD section 25.3). */
+  private static ReprocessStopReason limitReason(
+      boolean failed, int sends, Instant deadline, Instant limit) {
+    if (failed) {
+      return ReprocessStopReason.SEND_FAILED;
+    }
+    if (sends < MAX_SENDS && !deadline.isAfter(limit)) {
+      return ReprocessStopReason.TIME_BUDGET;
+    }
+    return ReprocessStopReason.CATCH_UP_LIMIT;
   }
 }

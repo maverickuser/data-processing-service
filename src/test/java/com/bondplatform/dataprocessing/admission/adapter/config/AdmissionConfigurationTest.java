@@ -69,6 +69,7 @@ class AdmissionConfigurationTest {
                 mock(OutboxDispatcher.class),
                 manager,
                 Clock.systemUTC(),
+                (metric, value, dimensions) -> {},
                 UUID::randomUUID);
 
     ReadmissionOutcome outcome =
