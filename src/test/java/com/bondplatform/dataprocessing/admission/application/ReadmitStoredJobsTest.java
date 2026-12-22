@@ -47,6 +47,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
@@ -292,26 +293,54 @@ class ReadmitStoredJobsTest {
     assertThat(outbox).hasSize(4);
   }
 
-  // U-ADM-06: a job with the label's key that has not failed is ALREADY_ADMITTED
+  // U-ADM-06: a job with the label's key and event identity that has not failed is
+  // ALREADY_ADMITTED
   @Test
-  void existingJobWithTheKeyThatHasNotFailedIsAlreadyAdmitted() {
+  void existingJobWithTheIdentityThatHasNotFailedIsAlreadyAdmitted() {
     Row original = jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V4, YESTERDAY);
-    jobs.add(
-        new Row(
-            UUID.randomUUID(),
-            ReprocessDataset.NSDL.urn(),
-            new OrderingGroup("isin:elsewhere"),
-            JobStatus.COMPLETED,
-            NSDL_V5,
-            YESTERDAY,
-            LABEL.idempotencyKeyFor(new JobId(original.id)),
-            "other-event",
-            Map.of()));
+    jobs.add(holder(original, true, true));
 
     assertThat(readmit.readmit(ReprocessDataset.NSDL, LABEL, null))
         .isEqualTo(new ReadmissionCounts(0, 1, 0, 1));
     assertThat(jobs.inserted).isEmpty();
     assertThat(outbox).isEmpty();
+  }
+
+  // U-ADM-06: an identity held only in part, or by two jobs, was not given by this command
+  @ParameterizedTest
+  @ValueSource(strings = {"key only", "event only", "two jobs"})
+  void identityHeldByAnotherJobFailsLoudly(String held) {
+    Row original = jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V4, YESTERDAY);
+    switch (held) {
+      case "key only" -> jobs.add(holder(original, true, false));
+      case "event only" -> jobs.add(holder(original, false, true));
+      default -> {
+        jobs.add(holder(original, true, false));
+        jobs.add(holder(original, false, true));
+      }
+    }
+    OrderingGroup group = new OrderingGroup("isin:INE000000A01");
+
+    assertThatIllegalStateException()
+        .isThrownBy(() -> readmit.readmitGroup(ReprocessDataset.NSDL, LABEL, group))
+        .withMessage("A reprocess identity is held by another job");
+    assertThat(jobs.inserted).isEmpty();
+    assertThat(outbox).isEmpty();
+  }
+
+  /** Returns a completed job elsewhere holding the readmission's key, event identity or both. */
+  private static Row holder(Row original, boolean key, boolean event) {
+    JobId id = new JobId(original.id);
+    return new Row(
+        UUID.randomUUID(),
+        ReprocessDataset.NSDL.urn(),
+        new OrderingGroup("isin:elsewhere"),
+        JobStatus.COMPLETED,
+        NSDL_V5,
+        YESTERDAY,
+        key ? LABEL.idempotencyKeyFor(id) : "other-key-" + UUID.randomUUID(),
+        event ? LABEL.eventIdFor(id) : "other-event-" + UUID.randomUUID(),
+        Map.of());
   }
 
   // U-ADM-06: another transaction committed the same identity between lookup and insert

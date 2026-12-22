@@ -99,7 +99,7 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
 
   // I-ADM-08: an NSDL job completed under v4 is readmitted under v5, the worker reads the same
   // manifest and files, the manifest check passes, and the v5 fields are stored; the event is sent
-  // once; a rerun with the same label admits nothing
+  // once; a rerun with the same label admits nothing, while the job is queued and once it completed
   @Test
   void storedNsdlJobIsProcessedAgainUnderTheCurrentContracts() {
     JobId original = completedUnderV4("run_r1", ISIN);
@@ -126,6 +126,10 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
                     "urn:bond-platform:reprocess:bond-page-data-1:" + original));
     assertThat(outboxOf(readmitted)).containsExactly("DELIVERED");
     assertThat(messagesWaiting()).isEqualTo(1);
+    // A rerun while the reprocess job is still queued skips the group (step 4) and admits nothing.
+    assertThat(readmitStoredJobs.readmit(ReprocessDataset.NSDL, LABEL, null))
+        .isEqualTo(new ReadmissionCounts(0, 0, 0, 1));
+    assertThat(jobCount()).isEqualTo(2);
 
     pump.until(() -> TERMINAL.contains(statusOf(readmitted)));
 
@@ -149,8 +153,7 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
     assertThat(outboxCount()).isEqualTo(2);
   }
 
-  // I-ADM-08: a group with a newer queued job is skipped; a rerun while the reprocess job is still
-  // queued skips it too
+  // I-ADM-08: a group with a newer queued live job is skipped
   @Test
   void groupWithANewerQueuedJobIsSkipped() {
     completedUnderV4("run_r1", ISIN);

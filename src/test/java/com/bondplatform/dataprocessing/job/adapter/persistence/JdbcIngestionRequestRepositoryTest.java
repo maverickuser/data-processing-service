@@ -258,8 +258,13 @@ class JdbcIngestionRequestRepositoryTest {
     when(row.getString("ordering_group")).thenReturn("isin:C");
     assertThat(mapper.getValue().mapRow(row, 0)).isEqualTo(new OrderingGroup("isin:C"));
     assertThat(JdbcIngestionRequestRepository.FIND_ORDERING_GROUPS)
-        .contains("dataset_urn = :datasetUrn", "COLLATE \"C\" > :afterGroup")
-        .contains("ORDER BY 1", "LIMIT :limit");
+        .contains("dataset_urn = :datasetUrn", "ordering_group COLLATE \"C\" > :afterGroup")
+        .contains("LIMIT :limit");
+    // Byte order for the sort too: ORDER BY 1 sorts the selected expression, which carries the
+    // collation, so the cursor comparison and the order can never disagree.
+    assertThat(JdbcIngestionRequestRepository.FIND_ORDERING_GROUPS)
+        .contains("SELECT DISTINCT ordering_group COLLATE \"C\" AS ordering_group")
+        .containsPattern("ORDER BY 1\\s+LIMIT");
   }
 
   @Test

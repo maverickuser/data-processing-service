@@ -136,18 +136,33 @@ public class ReadmitStoredJobs {
     return ReadmissionOutcome.ADMITTED;
   }
 
-  /** Returns the outcome of a job this label already admitted for the candidate, if any. */
+  /**
+   * Returns the outcome of a job this label already admitted for the candidate, if any.
+   *
+   * @throws IllegalStateException if a job shares only the key or only the event identity, or two
+   *     jobs share them: the identity was not given by this command
+   */
   private Optional<ReadmissionOutcome> earlierOutcome(NewIngestionRequest request) {
-    return requests
-        .findByIdempotencyKeyOrEvent(
-            request.idempotencyKey(), request.eventSource(), request.eventId())
-        .stream()
-        .findFirst()
-        .map(
-            existing ->
-                existing.status() == JobStatus.FAILED
-                    ? ReadmissionOutcome.PREVIOUSLY_FAILED
-                    : ReadmissionOutcome.ALREADY_ADMITTED);
+    List<AcceptedRequest> found =
+        requests.findByIdempotencyKeyOrEvent(
+            request.idempotencyKey(), request.eventSource(), request.eventId());
+    if (found.isEmpty()) {
+      return Optional.empty();
+    }
+    AcceptedRequest existing = found.get(0);
+    boolean sameReadmission =
+        found.size() == 1
+            && existing.idempotencyKey().equals(request.idempotencyKey())
+            && existing.eventSource().equals(request.eventSource())
+            && existing.eventId().equals(request.eventId());
+    if (!sameReadmission) {
+      // The message names no identity: both hold the owner's label (LLD section 25.6).
+      throw new IllegalStateException("A reprocess identity is held by another job");
+    }
+    return Optional.of(
+        existing.status() == JobStatus.FAILED
+            ? ReadmissionOutcome.PREVIOUSLY_FAILED
+            : ReadmissionOutcome.ALREADY_ADMITTED);
   }
 
   /**

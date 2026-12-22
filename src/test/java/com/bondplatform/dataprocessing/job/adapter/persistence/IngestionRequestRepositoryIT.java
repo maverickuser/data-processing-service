@@ -131,6 +131,16 @@ class IngestionRequestRepositoryIT extends PostgresIntegrationTest {
     assertThat(requests.findOrderingGroups(NSDL, null, 10))
         .extracting(OrderingGroup::value)
         .containsExactly("isin:B", "isin:a", "isin:b", "isin:c");
+    // A linguistic collation orders these groups otherwise, so the case tells byte order apart.
+    assertThat(
+            jdbc.sql(
+                    "SELECT g FROM (SELECT DISTINCT ordering_group AS g"
+                        + " FROM data_processing.ingestion_requests WHERE dataset_urn = :dataset)"
+                        + " AS groups ORDER BY g COLLATE \"en-US-x-icu\"")
+                .param("dataset", NSDL.value())
+                .query(String.class)
+                .list())
+        .containsExactly("isin:a", "isin:b", "isin:B", "isin:c");
     assertThat(requests.findOrderingGroups(NSDL, new OrderingGroup("isin:a"), 1))
         .extracting(OrderingGroup::value)
         .containsExactly("isin:b");
