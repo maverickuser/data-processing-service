@@ -1,7 +1,7 @@
 # 0022 — Store NSDL's bond page fields: names, industry, issue, tax, guarantees and options
 
 Date: 2026-12-20
-Status: proposed (G2 pending; [design](../specs/bond-page-data-hld.md); revised 2026-12-21)
+Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md); revised 2026-12-21)
 
 ## Context
 

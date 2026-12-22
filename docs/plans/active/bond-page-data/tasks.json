@@ -144,9 +144,9 @@
       "acceptance": [],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/146",
+      "reviewed_sha": "88689881b8fcfce102489a2e903938cb336b49d2",
       "notes": "Docs only; the merge redeploys unchanged code. Merge first."
     },
     {
@@ -179,7 +179,7 @@
         "compatibility",
         "logging"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "pr": null,
       "reviewed_sha": null,
       "notes": "MERGE CONDITION (owner confirms before the merge; V16 runs without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Touches db/migration, so load.yml runs. Additive: the previous release ignores every new object. Must deploy before D-1b, D-2 and D-4b1. Critical path for the 2027-01-18 file expiry."
@@ -693,9 +693,9 @@
       "acceptance": [],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/57",
+      "reviewed_sha": "a18cda113b1a9ef6fa345f812317fdb85e376c59",
       "notes": "Docs only; may merge any time (redeploys the unchanged site). Rebase after web PR #56 (YTM column ticked by default) merges; rerun make check-docs.",
       "actual_branch": "docs/bond-page-data"
     },

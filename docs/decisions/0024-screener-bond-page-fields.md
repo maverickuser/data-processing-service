@@ -1,7 +1,7 @@
 # 0024 — The screener sends the bond page fields, filters by industry, tax treatment and listed shares, and searches bond names
 
 Date: 2026-12-20
-Status: proposed (G2 pending; [design](../specs/bond-page-data-hld.md); revised 2026-12-21 with the owner's answers of that day)
+Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md); revised 2026-12-21 with the owner's answers of that day)
 
 ## Context
 

@@ -1,7 +1,7 @@
 # 0026 — Process stored source files again under the current contracts
 
 Date: 2026-12-20
-Status: proposed (G2 pending; [design](../specs/bond-page-data-hld.md); revised 2026-12-21)
+Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md); revised 2026-12-21)
 
 ## Context
 

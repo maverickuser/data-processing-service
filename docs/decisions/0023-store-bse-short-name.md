@@ -1,7 +1,7 @@
 # 0023 — Store BSE's short name of each traded bond
 
 Date: 2026-12-20
-Status: proposed (G2 pending; [design](../specs/bond-page-data-hld.md))
+Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md))
 
 ## Context
 

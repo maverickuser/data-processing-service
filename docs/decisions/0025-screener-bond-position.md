@@ -1,7 +1,7 @@
 # 0025 — The screener answers a bond's position in a list, for Previous and Next
 
 Date: 2026-12-20
-Status: proposed (G2 pending; [design](../specs/bond-page-data-hld.md))
+Status: accepted (G2 approved 2026-12-22; [design](../specs/bond-page-data-hld.md))
 
 ## Context
 
