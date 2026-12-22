@@ -85,9 +85,16 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_reader securities_data.security_cash_flows SELECT
       processing_reader securities_data.security_collateral_assets SELECT
       processing_reader securities_data.security_daily_market_summaries SELECT
+      processing_reader securities_data.security_guarantees SELECT
       processing_reader securities_data.security_listings SELECT
       processing_reader securities_data.security_ratings SELECT
       processing_reader securities_data.security_yields SELECT
+      processing_reprocess data_processing.ingestion_requests INSERT
+      processing_reprocess data_processing.ingestion_requests SELECT
+      processing_reprocess data_processing.outbox_events INSERT
+      processing_reprocess data_processing.outbox_events SELECT
+      processing_reprocess data_processing.outbox_events UPDATE
+      processing_reprocess securities_data.security_daily_market_summaries SELECT
       processing_retention data_processing.outbox_events DELETE
       processing_retention data_processing.outbox_events SELECT
       processing_retention data_processing.rejected_records DELETE
@@ -127,6 +134,8 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_worker securities_data.security_daily_market_summaries INSERT
       processing_worker securities_data.security_daily_market_summaries SELECT
       processing_worker securities_data.security_daily_market_summaries UPDATE
+      processing_worker securities_data.security_guarantees INSERT
+      processing_worker securities_data.security_guarantees SELECT
       processing_worker securities_data.security_listings INSERT
       processing_worker securities_data.security_listings SELECT
       processing_worker securities_data.security_ratings INSERT
@@ -240,6 +249,93 @@ class FunctionRolesIT extends PostgresIntegrationTest {
 
     assertThat(held)
         .containsExactlyInAnyOrderElementsOf(GRANTS.lines().map(String::strip).toList());
+  }
+
+  // I-DB-08: the reprocess role reads securities through three columns only (LLD 23.5); every
+  // other role's column grants come with its table grants above
+  @Test
+  void reprocessRoleReadsOnlyThreeColumnsOfTheSecurities() {
+    List<String> columns =
+        jdbc.sql(
+                """
+                SELECT column_name || ' ' || privilege_type
+                FROM information_schema.column_privileges
+                WHERE grantee = 'processing_reprocess' AND table_schema = 'securities_data'
+                  AND table_name = 'securities'
+                ORDER BY 1
+                """)
+            .query(String.class)
+            .list();
+    JdbcClient asReprocess =
+        JdbcClient.create(
+            new DriverManagerDataSource(databaseUrl, "processing_reprocess", PASSWORD));
+
+    assertThat(columns)
+        .containsExactly("industry_basic SELECT", "isin SELECT", "security_name SELECT");
+    assertThat(
+            asReprocess
+                .sql(
+                    "SELECT count(*) FROM securities_data.securities"
+                        + " WHERE security_name IS NULL AND industry_basic IS NULL")
+                .query(Long.class)
+                .single())
+        .isZero();
+    assertThatThrownBy(
+            () ->
+                asReprocess
+                    .sql("SELECT issuer_name FROM securities_data.securities")
+                    .query()
+                    .listOfRows())
+        .rootCause()
+        .hasMessageContaining("permission denied");
+    assertThatThrownBy(
+            () ->
+                asReprocess
+                    .sql("SELECT count(*) FROM data_processing.rejected_records")
+                    .query()
+                    .listOfRows())
+        .rootCause()
+        .hasMessageContaining("permission denied");
+  }
+
+  // I-DB-08: the worker appends a guarantee once, with the collection writers' statement form;
+  // the reader may only read it
+  @Test
+  void workerAppendsAGuaranteeOnceAndReaderOnlyReadsIt() {
+    jdbc.sql(
+            "INSERT INTO securities_data.securities (isin, created_at, updated_at)"
+                + " VALUES ('INE831R08076', now(), now())")
+        .update();
+    JdbcClient worker =
+        JdbcClient.create(new DriverManagerDataSource(databaseUrl, "processing_worker", PASSWORD));
+    JdbcClient reader =
+        JdbcClient.create(new DriverManagerDataSource(databaseUrl, "processing_reader", PASSWORD));
+    String append =
+        """
+        INSERT INTO securities_data.security_guarantees
+          (id, isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent,
+           source_request_id, source_file, source_location, first_recorded_at)
+        VALUES
+          (gen_random_uuid(), 'INE831R08076', 'Acme Ltd', 'Corporate', NULL, 100,
+           gen_random_uuid(), 'INE831R08076_instrument-details.json',
+           '$.instrumentsVo.instruments.creditEnhancement.guaranteeDetails[0]', now())
+        ON CONFLICT (isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent)
+          DO NOTHING
+        """;
+
+    assertThat(worker.sql(append).update()).isEqualTo(1);
+    assertThat(worker.sql(append).update()).as("a repeat stores nothing").isZero();
+    assertThat(
+            reader
+                .sql("SELECT count(*) FROM securities_data.security_guarantees")
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
+    assertThatThrownBy(() -> reader.sql(append).update())
+        .hasMessageMatching("(?s).*(permission denied|read-only transaction).*");
+    assertThatThrownBy(() -> worker.sql("DELETE FROM securities_data.security_guarantees").update())
+        .rootCause()
+        .hasMessageContaining("permission denied");
   }
 
   @Test

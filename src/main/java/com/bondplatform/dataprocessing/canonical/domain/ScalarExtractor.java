@@ -40,10 +40,9 @@ public final class ScalarExtractor {
     for (Scalar scalar : scalars) {
       JsonField field = scalar.field();
       switch (JsonPathExtractor.scalar(root, scalar.path())) {
-        case JsonMatch.Found found ->
-            fields.add(reader.read(field.name(), field.path(), field.type(), found.value()));
+        case JsonMatch.Found found -> fields.add(reader.read(field, field.path(), found.value()));
         case JsonMatch.WrongStructure wrong -> {
-          fields.add(JsonFieldReader.unreachable(field.name(), field.path(), field.type()));
+          fields.add(JsonFieldReader.unreachable(field));
           issues.putIfAbsent(wrong.path(), StructureIssue.of(wrong));
         }
       }

@@ -33,7 +33,7 @@ class FunctionStartupIT extends PostgresIntegrationTest {
 
   private static final String URL = "spring.datasource.url";
 
-  /** The login roles migration V5 creates, one per function. */
+  /** The login roles migrations V5, V15 and V16 create, one per function. */
   static final List<String> FUNCTION_ROLES =
       List.of(
           "processing_reader",
@@ -41,7 +41,8 @@ class FunctionStartupIT extends PostgresIntegrationTest {
           "processing_worker",
           "processing_sweeper",
           "processing_retention",
-          "processing_yield_recompute");
+          "processing_yield_recompute",
+          "processing_reprocess");
 
   /**
    * The login the migration function is configured with; it is never used, because the migration

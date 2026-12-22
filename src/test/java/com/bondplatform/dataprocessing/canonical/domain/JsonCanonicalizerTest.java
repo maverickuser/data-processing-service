@@ -1,11 +1,13 @@
 package com.bondplatform.dataprocessing.canonical.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -127,6 +129,66 @@ class JsonCanonicalizerTest {
                     ErrorCode.INVALID_TYPE, "Expected an object at $ but found array.")));
     assertThat(read.hasUsableData()).isFalse();
     assertThat(read.entries()).isEqualTo(List.of());
+  }
+
+  // U-JSON-22: a withheld field's errors carry no raw value; the canonical field keeps it
+  @Test
+  void errorsOfWithheldFieldsCarryNoRawValueWhileTheCanonicalFieldKeepsIt() {
+    JsonFileCanonical.Read read =
+        WithheldGuaranteeContract.canonical(WithheldGuaranteeContract.INVALID_ENTRY);
+    JsonFileEvidence evidence =
+        WithheldGuaranteeContract.evidence(WithheldGuaranteeContract.INVALID_ENTRY);
+
+    JsonCollectionEntry entry = read.entries().getFirst();
+    assertThat(entry.disposition()).isEqualTo(EntryDisposition.SKIPPED);
+    assertThat(entry.fields())
+        .extracting(
+            JsonCanonicalField::name,
+            field -> field.rawValue().kindName(),
+            JsonCanonicalField::rawValueWithheld,
+            field -> field.errors().getFirst().code())
+        .containsExactly(
+            tuple("guaranteed_by", "object", true, ErrorCode.INVALID_TYPE),
+            tuple("guarantee_nature", "number", true, ErrorCode.INVALID_TYPE),
+            tuple("other_details", "array", true, ErrorCode.INVALID_TYPE),
+            tuple("guarantee_percent", "string", false, ErrorCode.INVALID_DECIMAL));
+    assertThat(entry.fields().getFirst().rawValue().toJson())
+        .as("the canonical line keeps the value")
+        .contains("{\"name\":\"Ramesh Kumar Sharma\"}");
+
+    List<JsonRejection.Issue> issues = evidence.rejections().getFirst().issues();
+    assertThat(issues)
+        .extracting(JsonRejection.Issue::field, issue -> issue.rawValue().toJson())
+        .containsExactly(
+            tuple("guaranteed_by", Optional.empty()),
+            tuple("guarantee_nature", Optional.empty()),
+            tuple("other_details", Optional.empty()),
+            tuple("guarantee_percent", Optional.of("\"abc\"")));
+    assertThat(issues)
+        .extracting(issue -> issue.issue().message())
+        .noneMatch(message -> message.contains("Ramesh") || message.contains("4242"));
+  }
+
+  // U-JSON-22: a valid value of a withheld field is read as any other
+  @Test
+  void withheldValueThatPassesIsKeptAsAnyOther() {
+    JsonFileCanonical.Read read =
+        WithheldGuaranteeContract.canonical(
+            """
+            {"instrumentsVo": {"instruments": {"creditEnhancement": {"guaranteeDetails": [
+              {"guaranteedBy": " Acme Ltd ", "guaranteeNature": "Corporate",
+               "guaranteePercent": 100}]}}}}
+            """);
+
+    JsonCollectionEntry entry = read.entries().getFirst();
+    assertThat(entry.disposition()).isEqualTo(EntryDisposition.ACCEPTED);
+    assertThat(entry.fields())
+        .extracting(JsonCanonicalField::name, JsonCanonicalField::parsedValue)
+        .containsExactly(
+            tuple("guaranteed_by", "Acme Ltd"),
+            tuple("guarantee_nature", "Corporate"),
+            tuple("other_details", null),
+            tuple("guarantee_percent", "100"));
   }
 
   private JsonFileCanonical.Read read(JsonValue root) {

@@ -40,12 +40,12 @@ class ContractValidatorTest {
 
   @Test
   void duplicateJsonNamesAndPathsAreReported() {
-    JsonField issuer = new JsonField("issuer_name", "$.issuerName", FieldType.TEXT);
-    JsonField sameName = new JsonField("issuer_name", "$.otherName", FieldType.TEXT);
-    JsonField samePath = new JsonField("issuer", "$.issuerName", FieldType.TEXT);
-    JsonField exchange = new JsonField("exchange_name", "exchangeName", FieldType.TEXT);
-    JsonField exchangeAgain = new JsonField("exchange_name", "exchange", FieldType.TEXT);
-    JsonField sameProperty = new JsonField("venue", "exchangeName", FieldType.TEXT);
+    JsonField issuer = new JsonField("issuer_name", "$.issuerName", FieldType.TEXT, false);
+    JsonField sameName = new JsonField("issuer_name", "$.otherName", FieldType.TEXT, false);
+    JsonField samePath = new JsonField("issuer", "$.issuerName", FieldType.TEXT, false);
+    JsonField exchange = new JsonField("exchange_name", "exchangeName", FieldType.TEXT, false);
+    JsonField exchangeAgain = new JsonField("exchange_name", "exchange", FieldType.TEXT, false);
+    JsonField sameProperty = new JsonField("venue", "exchangeName", FieldType.TEXT, false);
     SourceContract contract =
         new SourceContract.Json(
             new ContractId("sample-json", "v1"),

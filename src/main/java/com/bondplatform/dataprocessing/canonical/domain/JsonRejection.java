@@ -41,7 +41,8 @@ public sealed interface JsonRejection {
    *
    * @param field the source field the issue is about, or {@code null} for a file or section
    * @param path the JSONPath the issue is about
-   * @param rawValue the value as read; missing or structured values are not shown in the API
+   * @param rawValue the value as read, or {@link SourceValue.Missing} when the field's contract
+   *     withholds it; missing or structured values are not shown in the API
    * @param issue the code and message
    * @param actionTaken what the service did with the value, or {@code null} when nothing beyond
    *     rejecting it
@@ -166,7 +167,8 @@ public sealed interface JsonRejection {
 
   private static List<Issue> issuesOf(JsonCanonicalField field) {
     return field.errors().stream()
-        .map(error -> new Issue(field.name(), field.path(), field.rawValue(), error, null))
+        .map(
+            error -> new Issue(field.name(), field.path(), field.reviewableRawValue(), error, null))
         .toList();
   }
 }

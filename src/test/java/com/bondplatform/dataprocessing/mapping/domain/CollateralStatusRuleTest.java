@@ -7,6 +7,7 @@ import com.bondplatform.dataprocessing.canonical.domain.EntryDisposition;
 import com.bondplatform.dataprocessing.canonical.domain.JsonCanonicalField;
 import com.bondplatform.dataprocessing.canonical.domain.JsonCollectionEntry;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReader;
+import com.bondplatform.dataprocessing.canonical.domain.JsonFieldReading;
 import com.bondplatform.dataprocessing.canonical.domain.NsdlContract;
 import com.bondplatform.dataprocessing.canonical.domain.ValidationIssue;
 import com.bondplatform.dataprocessing.contract.domain.FieldType;
@@ -233,10 +234,18 @@ class CollateralStatusRuleTest {
         "collateral_assets",
         path,
         List.of(
-            READER.read(
-                "asset_type", path + ".assetType", FieldType.TEXT, new SourceValue.Text(type)),
-            READER.read(
-                "asset_value", path + ".assetValue", FieldType.TEXT, new SourceValue.Missing())),
+            JsonFieldReading.read(
+                READER,
+                "asset_type",
+                path + ".assetType",
+                FieldType.TEXT,
+                new SourceValue.Text(type)),
+            JsonFieldReading.read(
+                READER,
+                "asset_value",
+                path + ".assetValue",
+                FieldType.TEXT,
+                new SourceValue.Missing())),
         EntryDisposition.ACCEPTED);
   }
 
@@ -249,6 +258,6 @@ class CollateralStatusRuleTest {
   }
 
   private static JsonCanonicalField field(String name, FieldType type, SourceValue value) {
-    return READER.read(name, "$." + name, type, value);
+    return JsonFieldReading.read(READER, name, "$." + name, type, value);
   }
 }

@@ -8,6 +8,7 @@ import com.bondplatform.dataprocessing.contract.domain.FieldType;
 import com.bondplatform.dataprocessing.contract.domain.Normalizer;
 import com.bondplatform.dataprocessing.contract.domain.NumberValidator;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
+import com.bondplatform.dataprocessing.contract.domain.SourceContract.JsonField;
 import com.bondplatform.dataprocessing.contract.domain.SourceValue;
 import com.bondplatform.dataprocessing.contract.domain.TextFieldReader;
 import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
@@ -51,12 +52,17 @@ public final class JsonFieldReader {
   }
 
   /**
-   * Reads the value found at {@code path}.
+   * Reads the value of a contract field found at {@code path}.
    *
+   * @param field the contract field, which gives the name, type and whether the raw value is
+   *     withheld from reviewable errors
+   * @param path where the value was found, which for a collection entry is the entry's path
    * @throws IllegalArgumentException if the type is one JSON contracts cannot use
    */
-  public JsonCanonicalField read(String name, String path, FieldType type, SourceValue value) {
-    Reading reading = new Reading(name, path, type, value);
+  public JsonCanonicalField read(JsonField field, String path, SourceValue value) {
+    String name = field.name();
+    FieldType type = field.type();
+    Reading reading = new Reading(name, path, type, value, field.withholdRawValue());
     FieldPresence presence = FieldPresence.of(value);
     if (presence.isNoUpdate()) {
       return reading.passed(null, null);
@@ -76,8 +82,14 @@ public final class JsonFieldReader {
    * fails without an error of its own: the {@link StructureIssue} for the blocking path is reported
    * once for the file (LLD section 13.7).
    */
-  public static JsonCanonicalField unreachable(String name, String path, FieldType type) {
-    return new Reading(name, path, type, new SourceValue.Missing()).failed(null, null);
+  public static JsonCanonicalField unreachable(JsonField field) {
+    return new Reading(
+            field.name(),
+            field.path(),
+            field.type(),
+            new SourceValue.Missing(),
+            field.withholdRawValue())
+        .failed(null, null);
   }
 
   private static JsonCanonicalField text(Reading reading) {
@@ -151,7 +163,8 @@ public final class JsonFieldReader {
   }
 
   /** The field being read, which builds its canonical result. */
-  private record Reading(String name, String path, FieldType type, SourceValue value) {
+  private record Reading(
+      String name, String path, FieldType type, SourceValue value, boolean withheld) {
 
     JsonCanonicalField passed(@Nullable String normalized, @Nullable String parsed) {
       return new JsonCanonicalField(
@@ -163,7 +176,8 @@ public final class JsonFieldReader {
           parsed,
           type,
           ValidationStatus.PASSED,
-          List.of());
+          List.of(),
+          withheld);
     }
 
     JsonCanonicalField failed(
@@ -177,7 +191,8 @@ public final class JsonFieldReader {
           parsed,
           type,
           ValidationStatus.FAILED,
-          List.of(errors));
+          List.of(errors),
+          withheld);
     }
   }
 }

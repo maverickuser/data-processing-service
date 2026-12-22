@@ -81,9 +81,7 @@ public final class CollectionExtractor {
                 + collection.contract().name()
                 + " must be one property");
       }
-      read.add(
-          reader.read(
-              field.name(), entry.path() + "." + field.path(), field.type(), found.value()));
+      read.add(reader.read(field, entry.path() + "." + field.path(), found.value()));
     }
     EntryDisposition disposition =
         read.stream().anyMatch(JsonCanonicalField::isUsable)

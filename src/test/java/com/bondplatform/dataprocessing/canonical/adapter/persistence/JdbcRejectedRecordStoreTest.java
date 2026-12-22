@@ -14,6 +14,7 @@ import com.bondplatform.dataprocessing.canonical.domain.GoldenBhavcopy;
 import com.bondplatform.dataprocessing.canonical.domain.JsonEvidence;
 import com.bondplatform.dataprocessing.canonical.domain.JsonFileEvidence;
 import com.bondplatform.dataprocessing.canonical.domain.RejectedRow;
+import com.bondplatform.dataprocessing.canonical.domain.WithheldGuaranteeContract;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -22,7 +23,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
@@ -30,6 +34,7 @@ import org.springframework.jdbc.core.namedparam.SqlParameterSource;
  * Checks what the store sends to JDBC. Whether the SQL does what it should is proven against
  * PostgreSQL in {@code RejectedRecordStoreIT}.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class JdbcRejectedRecordStoreTest {
 
   private static final List<CanonicalRow> ROWS = GoldenBhavcopy.rows();
@@ -209,6 +214,36 @@ class JdbcRejectedRecordStoreTest {
     assertThat(batch(JdbcRejectedRecordStore.INSERT_JSON_RECORD))
         .extracting(record -> record.getValue("disposition"))
         .containsExactly("FIELD_REJECTED", "FIELD_REJECTED", "FIELD_REJECTED", "ENTRY_SKIPPED");
+  }
+
+  // U-JSON-22: a withheld field's error is stored with a NULL raw value and not logged; the
+  // rejected record, which no public route reads, keeps the value
+  @Test
+  void withheldRawValuesAreStoredAsNullButKeptInTheRejectedRecord(CapturedOutput output) {
+    store.saveJson(
+        JsonEvidence.RUN,
+        RUN_ID,
+        List.of(WithheldGuaranteeContract.evidence(WithheldGuaranteeContract.INVALID_ENTRY)));
+
+    assertThat(batch(JdbcRejectedRecordStore.INSERT_JSON_ISSUE))
+        .extracting(
+            issue -> issue.getValue("field"),
+            issue -> issue.getValue("rawValue"),
+            issue -> issue.getValue("code"))
+        .containsExactly(
+            tuple("guaranteed_by", null, "INVALID_TYPE"),
+            tuple("guarantee_nature", null, "INVALID_TYPE"),
+            tuple("other_details", null, "INVALID_TYPE"),
+            tuple("guarantee_percent", "\"abc\"", "INVALID_DECIMAL"));
+    assertThat(batch(JdbcRejectedRecordStore.INSERT_JSON_ISSUE))
+        .extracting(issue -> String.valueOf(issue.getValue("message")))
+        .noneMatch(message -> message.contains("Ramesh") || message.contains("4242"));
+    assertThat(batch(JdbcRejectedRecordStore.INSERT_JSON_RECORD))
+        .singleElement()
+        .extracting(record -> String.valueOf(record.getValue("record")))
+        .asString()
+        .contains("Ramesh Kumar Sharma", "4242");
+    assertThat(output.getAll()).doesNotContain("Ramesh", "4242");
   }
 
   @Test

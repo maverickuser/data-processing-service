@@ -128,8 +128,11 @@ public sealed interface SourceContract {
    *
    * @param name the canonical field name
    * @param path where the value is: a full path for a scalar, a property name inside a collection
+   * @param withholdRawValue whether an error of this field is stored and served without its raw
+   *     value, because the value may name a person (contract key {@code withholdRawValue}, LLD
+   *     section 16); the canonical evidence keeps it either way
    */
-  record JsonField(String name, String path, FieldType type) {}
+  record JsonField(String name, String path, FieldType type, boolean withholdRawValue) {}
 
   /**
    * A repeated JSON structure.
