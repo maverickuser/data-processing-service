@@ -38,10 +38,10 @@ In merge order (HLD section 8). Each merge to `main` deploys; each PR is safe to
 
 1. **D-0 Design documents** (`docs/yield-price-basis`): HLD, LLD section 26 and the section edits (5.1 footer rule, 20.3 counts, 23.5 reader row, 24.7 idempotency, 25.2 amendment), decisions 0027–0029, the status lines of 0021 and 0026, `bond-yield-hld.md`'s superseded parts, test IDs, tech debt, this plan.
 2. **D-1a V17** (merge condition, the owner confirms: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, and no `recompute-yields` or `reprocess-sources` run; V17 takes `security_yields`' exclusive lock for its checks and adds foreign keys to `securities`, LLD 26.2): `security_reported_trade_summaries`, `security_price_bases` (with `inferred_slope_error`), `security_yields.price_basis` and `price_basis_source` with the pair check (no version clause), grants. I-DB-09; I-DB-01 (sixteen tables), I-YLD-08 extended. After `bond-page-data`'s D-1a (V16).
-3. **D-1b Reported-trades dataset**: contracts `bse-icdm-csv-v1` and `bse-icdm-mapping-v1` (added to `check_contracts.rb`), the contract key `file.footer` and `CsvFileReader`'s `bseNote` rule, `slashDateToDash`, `InputRules.BSE_ICDM_TRADES`, `JobCounts` for the URN, `ReportedTradesHandler`, `PublishReportedTrades` with `JdbcReportedTradeRepository` (no review yet: `PriceBasisReviewer` is a no-op bean until D-2b), submission OpenAPI 1.1.0, fixture `BSE_icdm01102026.csv` with its real tail, AGENTS.md (purpose, six contracts). If `bond-page-data`'s D-3a has merged by then without the dataset filter of LLD 25.2, this PR adds it with U-ADM-07 and I-ADM-08 extended (otherwise D-3a implements it from the amended LLD). U-CSV-15, U-CON-07, U-ADM-10, I-CSV-11 (failure injection included), I-ADM-09. No existing contract changes, so no queue condition.
+3. **D-1b Reported-trades dataset**: contracts `bse-icdm-csv-v1` and `bse-icdm-mapping-v1` (added to `check_contracts.rb`), the contract key `file.footer` and `CsvFileReader`'s `bseNote` rule, `slashDateToDash`, `InputRules.BSE_ICDM_TRADES`, `JobCounts` for the URN, `ReportedTradesHandler`, `PublishReportedTrades` with `JdbcReportedTradeRepository` (no review yet: `PriceBasisReviewer` is a no-op bean until D-2b), submission OpenAPI 1.1.0, fixture `BSE_icdm01102026.csv` with its real tail, AGENTS.md (purpose, six contracts). The reprocess dataset filter of LLD 25.2 is task D-1c (blocked until bond-page-data's D-3a merges; skipped if D-3a ships the filter). U-CSV-15, U-CON-07, U-ADM-10, I-CSV-11 (failure injection included), I-ADM-09. No existing contract changes, so no queue condition.
 4. **D-2a Calculation version 2 domain and cost**: `AccrualTimeline` (`buildsAt`), the cumulative rule, `PriceBasisDecision`, `BasisEvidenceDay`, `PriceBasisDecider` (26.4 as revised), `BondYieldCalculator.calculate(prices, inputs, decision)` and `VERSION` 2; `RecordBondYields` and `RecomputeBondYields` pass `CLEAN`/`DEFAULT` until D-2b; `BondYieldInputs.evidenceFor` and its JDBC adapter, not called by any write; I-YLD-07 runs the history read and the decisions in its gated file run. Golden and real-bond fixtures. U-YLD-17 to U-YLD-22; U-YLD-04 to U-YLD-06 extended. Touches `bondyield/**`, so `load.yml` runs. **Record I-YLD-07's result in the progress log before D-2b**; if it misses the gate, apply the fallback of LLD 26.6 (fit at most 120 days) in D-2a. **D-2a deploys the version 2 cumulative rule before the validation**: its records use `CLEAN`/`DEFAULT` (the old price convention with the corrected cumulative rule). If R-VALIDATE ends in "stop", those version 2 `CLEAN`/`DEFAULT` records stay live.
 5. **D-3 Validation harness**: `fixtures/yield/price-basis/` (`extract_inputs.py`, reading archives, stored `fgroup` files and the backfill runs' stored `icdm` files, `inputs.csv`, README with the results) and `PriceBasisValidationTest`, excluded from `make test-unit` and CI and run by its own `make` target added here (and listed in AGENTS.md), reporting LLD 26.10 items 1 to 8 (item 7: the range step's would-be decisions, always; item 8: `INE027E07AL1`'s votes and decision). U-YLD-26. Needs R-ICDM-BACKFILL, both parts of R-DATA and Q1. The results are recorded here, before D-2b: a threshold change, or removing step 4, happens at no version cost.
-6. **D-2b Review in every write path** (after R-VALIDATE is met, and so after R-ICDM-BACKFILL: the first decisions are `NEW` and recompute nothing; plus the range step if Q3 (B) was chosen): `BondPriceBases` and its adapter, `ReviewPriceBases` (a basis change recomputes every stored summary), `ReviewReportedTradeBases` (replaces the no-op), the bhavcopy, NSDL and recompute wiring, `PriceBasisCounts`, logs and `YieldPriceBasis`, I-YLD-07's basis-change run. U-YLD-23 to U-YLD-25, I-YLD-09 to I-YLD-13. Split into a stack if over 400 production lines (ports and adapters first, wiring second). From this merge the thresholds are frozen (a change is a new calculation version).
+6. **D-2b Review in every write path** (after R-VALIDATE is met, and so after R-ICDM-BACKFILL: the first decisions are `NEW` and recompute nothing; plus the range step if Q3 (B) was chosen): `BondPriceBases` and its adapter, `ReviewPriceBases` (a basis change recomputes every stored summary), `ReviewReportedTradeBases` (replaces the no-op), the bhavcopy, NSDL and recompute wiring, logs (`PriceBasisCounts` is in D-1b2) and `YieldPriceBasis`, I-YLD-07's basis-change run. U-YLD-23 to U-YLD-25, I-YLD-09 to I-YLD-13. Split into a stack if over 400 production lines (ports and adapters first, wiring second). From this merge the thresholds are frozen (a change is a new calculation version).
 7. **D-4 Read OpenAPI 1.10.0**: `PriceBasis` and `PriceBasisSource` in `screener.domain`, the details read and response, the OpenAPI (YAML and JSON). U-SCR-41, I-READ-13; I-SCR and smoke unchanged. After `bond-page-data`'s D-4b3 (1.9.0).
 8. **D-5 Close**: after the web's W-2 and the fetch's F-2, move this plan and its requirement to `docs/plans/completed/`, update `implementation-status.md` and `tech-debt.md`.
 
@@ -74,16 +74,18 @@ Owner steps (agents never run them):
 
 Generated from [yield-price-basis/tasks.json](yield-price-basis/tasks.json) by `dag.py mermaid` and `dag.py waves`. G3 pending.
 
-Task split against the HLD's rollout (section 8), to keep each PR within about 400 production lines and safe to deploy alone: D-1b is D-1b1 (contracts, footer rule, fixture; loaded but unused) and D-1b2 (admission, handler, publication, no-op reviewer, submission OpenAPI 1.1.0); D-2a is D-2a1 (`AccrualTimeline` and the enums, no call site), D-2a2 (calculation version 2 on `CLEAN`/`DEFAULT`) and D-2a3 (decider, history read, I-YLD-07); D-2b is D-2b1 (ports, adapter, `ReviewPriceBases`, not wired) and D-2b2 (wiring, logs, metrics). R-DATA is R-DATA-1 and R-DATA-2. Every implementation task updates `docs/plans/implementation-status.md` in its own PR. The fetch and web tasks (F-0 to F-2, W-0 to W-2) are in the same DAG and in their own plans.
+Task split against the HLD's rollout (section 8), to keep each PR within about 400 production lines and safe to deploy alone: D-1b is D-1b1 (contracts, footer rule, fixture; loaded but unused) and D-1b2 (admission, handler, publication, `PriceBasisCounts` and the no-op reviewer port, submission OpenAPI 1.1.0); **D-1c** is the reprocess selection by dataset (LLD 25.2), blocked until bond-page-data's D-3a has merged; D-2a is D-2a1 (`AccrualTimeline`, the enums, no call site), D-2a2 (calculation version 2 on `CLEAN`/`DEFAULT`) and D-2a3 (decider, history read, 450-bond I-YLD-07); D-2b is D-2b1 (ports, adapter, `ReviewPriceBases`, not wired, 250-summary I-YLD-07 with the review, fit-cap fallback) and D-2b2 (wiring, logs, metrics); D-3 is the harness and **D-3b** its report in its own PR. R-DATA is R-DATA-1 and R-DATA-2. Every implementation task updates `docs/plans/implementation-status.md` in its own PR. The fetch and web tasks are in the same DAG and in their own plans.
 
-**Merge conditions** (the orchestrator asks the owner before each merge): **D-1a**: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, and no `recompute-yields` or `reprocess-sources` run (V17 takes `security_yields`' exclusive lock for its checks and adds foreign keys to `securities`, LLD 22.1, 26.2). D-1b1 and D-1b2 change no existing contract, so no queue condition. **D-2b2** is held until R-VALIDATE is recorded and R-ICDM-BACKFILL is done; merge it, then ask the owner for R-RECOMPUTE at once.
+Test and fixture split: I-CSV-11 and U-YLD-24 are split between D-1b2 (trigger on `security_reported_trade_summaries`; the publication part, against the no-op reviewer) and D-2b2 (trigger on `security_price_bases`; the review part). U-YLD-17: D-2a1 delivers `AccrualTimelineTest`, D-2a2 `YieldCashFlowsTest`. U-ARCH-02: D-2a1 (the enums in `screener.domain`) and D-1b2 (the publication port). U-YLD-13 is D-2b2's. Fixtures: D-2a2 owns the calculator fixtures (`golden.json` basis cases; `INE039A09OG1`, `INE027E07AL1`); D-2a3 owns the decider histories of `INE532F07GZ4`, `INE733E07JI1`, `INE787H07420`, `INE423A07534`. Test IDs on release tasks are read only (none listed).
+
+**Merge conditions** (the orchestrator asks the owner before each merge): **D-1a**: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, and no `recompute-yields` or `reprocess-sources` run (V17 takes `security_yields`' exclusive lock for its checks and adds foreign keys to `securities`, LLD 22.1, 26.2). D-1b1 and D-1b2 change no existing contract, so no queue condition. **D-2b2** is held until R-VALIDATE is recorded, R-ICDM-BACKFILL is done and both I-YLD-07 results (D-2a3's and D-2b1's) are in the progress log; merge it outside about 18:00-22:00 IST. No recompute-running condition is needed on D-2a2 or D-2b2. Ask the owner for **R-RECOMPUTE** only when no DPS Deploy is running or pending on `main`, and merge nothing to DPS `main` (bond-page-data's PRs included) until it has finished; D-4 therefore depends on R-RECOMPUTE.
 
 **Cross-feature dependencies with `bond-page-data`** (its `tasks.json` is on `main`; those tasks are not in this DAG, so the edges below are conditions the orchestrator checks):
 
 | This task | Waits for | State on 2026-12-22 |
 |---|---|---|
 | D-1a (V17) | bond-page-data D-1a (V16) | merged (#147) |
-| D-1b2 and R-FETCH | the reprocess dataset filter of LLD 25.2 on `main`: in bond-page-data's **D-3a**, or in this D-1b2 if D-3a has merged without it | D-3a is `planned`, not built (it follows bond-page-data's D-1b NSDL v5, itself `planned`). Its task text in `tasks.json` does not name the filter: it implements it from LLD 25.2 as amended in this feature's D-0, so D-0 must be on `main` first. The orchestrator checks `ReadmitStoredJobs` on `main` when D-1b2 starts and again before asking the owner for R-FETCH |
+| **D-1c** and R-FETCH | the reprocess dataset filter of LLD 25.2: D-1c is blocked until bond-page-data's **D-3a** merges, then adds the filter and the two-dataset cases of U-ADM-07 and I-ADM-08, or is skipped if D-3a shipped them (recorded in this plan). R-FETCH depends on D-1c or that recorded fact | D-3a is `planned`, not built (it follows bond-page-data's D-1b NSDL v5, itself `planned`). Its task text in `tasks.json` does not name the filter: it implements it from LLD 25.2 as amended in this feature's D-0, so D-0 must be on `main` first. The orchestrator checks `ReadmitStoredJobs` on `main` when D-3a merges and before asking the owner for R-FETCH; D-3a's implementer is also told to build the filter from LLD 25.2 |
 | D-4 | bond-page-data D-4b3 (read OpenAPI 1.9.0) | `planned` |
 | W-1 (web) | bond-page-data W-1 (resync to 1.9.0) | `planned` |
 
@@ -103,6 +105,9 @@ flowchart TD
     D-1b1["D-1b1: Reported-trades contracts bse-icdm-csv-v1 and bse-icdm-mapping-v1 (added to check_contracts.rb), the contract key file.footer and CsvFileReader's bseNote rule, slashDateToDash, JobCounts for the URN, real-tail fixture BSE_icdm01102026.csv<br/>contract · planned"]
     D-1b2["D-1b2: Reported-trades dataset end to end: InputRules.BSE_ICDM_TRADES (admission), ReportedTradesHandler, PublishReportedTrades with JdbcReportedTradeRepository, ReportedTradeSummary and PriceBasisCounts, PriceBasisReviewer port with a no-op bean until D-2b2, submission OpenAPI 1.1.0, Dataset dimension on JobOutcome and RunDuration, log 'Reported trades published', AGENTS.md (purpose, six contracts)<br/>code · planned"]
   end
+  subgraph S-DPS-REPROCESS["S-DPS-REPROCESS · data-processing-service"]
+    D-1c["D-1c: Reprocess selection by dataset (LLD 25.2 as amended): steps 1 and 4 of ReadmitStoredJobs read only jobs of the selected dataset (dataset_urn filter), with the two-dataset cases of U-ADM-07 and I-ADM-08<br/>code · planned"]
+  end
   subgraph S-DPS-YIELD["S-DPS-YIELD · data-processing-service"]
     D-2a1["D-2a1: AccrualTimeline (of, buildsAt, accruedAt, periodOf, cumulativeAt with the refined cumulative rule: 375 days, 0.50 a year, no earlier coupon) and the PriceBasis and PriceBasisSource enums in screener.domain; pure domain, unused by any write<br/>code · planned"]
     D-2a2["D-2a2: Calculation version 2: PriceBasisDecision record, BondYieldCalculator.calculate(prices, inputs, decision) with dirty and clean price per basis, cumulative rule used by the cash flows, VERSION 2; RecordBondYields and RecomputeBondYields pass CLEAN/DEFAULT, records store price_basis and price_basis_source; golden and real-bond fixtures gain the basis, INE039A09OG1 and INE027E07AL1<br/>code · planned"]
@@ -110,6 +115,7 @@ flowchart TD
   end
   subgraph S-DPS-VAL["S-DPS-VAL · data-processing-service"]
     D-3["D-3: Validation harness outside CI: fixtures/yield/price-basis/ (extract_inputs.py run with python3 -I, inputs.csv, README with the results), PriceBasisValidationTest, its own make target (listed in AGENTS.md) reporting LLD 26.10 items 1 to 8 including the range step's would-be decisions and INE027E07AL1's backfilled votes<br/>test · planned"]
+    D-3b["D-3b: Validation report: the harness's LLD 26.10 items 1 to 8 run on the owner's copies, written into fixtures/yield/price-basis/README.md and the plan's progress log, on a reviewed head<br/>docs · planned"]
   end
   subgraph S-DPS-REVIEW["S-DPS-REVIEW · data-processing-service"]
     D-2b1["D-2b1: BondPriceBases port and JdbcBondPriceBases (decisionsFor, upsert, relabel), ReviewPriceBases (NEW, UNCHANGED, SOURCE_CHANGED, BASIS_CHANGED: a basis change recomputes every stored BSE summary of the bond in the same transaction), not wired into any write<br/>code · planned"]
@@ -125,7 +131,7 @@ flowchart TD
     R-DATA-1["R-DATA-1: OWNER: before 2027-01-18 (the 2026-12-20 artifacts expire) copy read-only, into a new empty folder, the fetch artifact bucket's runs/*/downloads/debt-bhavcopy/*/DEBTBHAVCOPY*.zip and the stored fgroup files runs/*/raw/debt-bhavcopy/*/BSE_fgroup*.csv of every stored day, plus the coupon-details and instrument-details JSON of the ISINs in both fgroup and icdm; unzip -l one archive to confirm it holds icdm (agents never run it)<br/>release · planned"]
   end
   subgraph S-R-BACKFILL["S-R-BACKFILL · data-fetch-service"]
-    R-ICDM-BACKFILL["R-ICDM-BACKFILL: OWNER: one daily-icdm run per weekday from the earliest BSE trade date data-processing-service stores (pending: the owner reads it, for example from the oldest bhavcopy job) to the day before R-FETCH, one at a time (fetch runbook, 'Backfill past days of a dataset'); a holiday's run fails SOURCE_NOT_FOUND, which is expected<br/>release · planned"]
+    R-ICDM-BACKFILL["R-ICDM-BACKFILL: OWNER: one daily-icdm run per weekday from the earliest BSE trade date data-processing-service stores (pending: the owner reads it, for example from the oldest bhavcopy job) to the weekday before the first scheduled daily-icdm run's trade date after the release, one at a time, never while bond-page-data's R-RUN is reprocessing (fetch runbook, 'Backfill past days of a dataset'); a holiday's run fails SOURCE_NOT_FOUND, which is expected<br/>release · planned"]
   end
   subgraph S-R-DATA-2["S-R-DATA-2 · data-processing-service"]
     R-DATA-2["R-DATA-2: OWNER: within 30 days of the backfill runs, copy read-only, into a new empty folder, the backfill runs' stored icdm files runs/*/raw/icdm-trades/*/BSE_icdm*.csv (agents never run it)<br/>release · planned"]
@@ -162,28 +168,33 @@ flowchart TD
   D-0 --> D-1b1
   D-1b1 --> D-1b2
   D-1a --> D-1b2
-  D-1a --> D-2a1
+  D-0 --> D-1c
+  D-0 --> D-2a1
   D-2a1 --> D-2a2
+  D-1a --> D-2a2
   D-2a2 --> D-2a3
   D-2a3 --> D-3
   R-DATA-1 --> D-3
   R-DATA-2 --> D-3
   R-ICDM-BACKFILL --> D-3
+  D-3 --> D-3b
   D-2a3 --> D-2b1
   D-1b2 --> D-2b1
   D-2b1 --> D-2b2
   R-VALIDATE --> D-2b2
   R-ICDM-BACKFILL --> D-2b2
   D-2b2 --> D-4
+  R-RECOMPUTE --> D-4
   D-4 --> D-5
   D-2b2 --> D-5
+  D-3b --> D-5
   W-2 --> D-5
   F-2 --> D-5
   R-GATE --> D-5
   R-RECOMPUTE --> D-5
   R-FETCH --> R-ICDM-BACKFILL
   R-ICDM-BACKFILL --> R-DATA-2
-  D-3 --> R-VALIDATE
+  D-3b --> R-VALIDATE
   D-2b2 --> R-RECOMPUTE
   R-ICDM-BACKFILL --> R-RECOMPUTE
   D-4 --> R-GATE
@@ -191,7 +202,9 @@ flowchart TD
   F-0 --> F-1
   D-1b2 --> F-1
   F-1 --> R-FETCH
+  D-1c --> R-FETCH
   R-FETCH --> F-2
+  R-ICDM-BACKFILL --> F-2
   W-0 --> W-1
   R-GATE --> W-1
   W-1 --> W-2
@@ -205,20 +218,22 @@ Waves:
 
 ```text
 wave 1: D-0 (data-processing-service), F-0 (data-fetch-service), R-DATA-1 (data-processing-service), W-0 (bond-screener-web)
-wave 2: D-1a (data-processing-service), D-1b1 (data-processing-service)
-wave 3: D-1b2 (data-processing-service), D-2a1 (data-processing-service)
-wave 4: D-2a2 (data-processing-service), F-1 (data-fetch-service)
-wave 5: D-2a3 (data-processing-service), R-FETCH (data-fetch-service)
-wave 6: D-2b1 (data-processing-service), F-2 (data-fetch-service), R-ICDM-BACKFILL (data-fetch-service)
-wave 7: R-DATA-2 (data-processing-service)
+wave 2: D-1a (data-processing-service), D-1b1 (data-processing-service), D-1c (data-processing-service), D-2a1 (data-processing-service)
+wave 3: D-1b2 (data-processing-service), D-2a2 (data-processing-service)
+wave 4: D-2a3 (data-processing-service), F-1 (data-fetch-service)
+wave 5: D-2b1 (data-processing-service), R-FETCH (data-fetch-service)
+wave 6: R-ICDM-BACKFILL (data-fetch-service)
+wave 7: F-2 (data-fetch-service), R-DATA-2 (data-processing-service)
 wave 8: D-3 (data-processing-service)
-wave 9: R-VALIDATE (data-processing-service)
-wave 10: D-2b2 (data-processing-service)
-wave 11: D-4 (data-processing-service), R-RECOMPUTE (data-processing-service)
-wave 12: R-GATE (data-processing-service)
-wave 13: W-1 (bond-screener-web)
-wave 14: W-2 (bond-screener-web)
-wave 15: D-5 (data-processing-service)
+wave 9: D-3b (data-processing-service)
+wave 10: R-VALIDATE (data-processing-service)
+wave 11: D-2b2 (data-processing-service)
+wave 12: R-RECOMPUTE (data-processing-service)
+wave 13: D-4 (data-processing-service)
+wave 14: R-GATE (data-processing-service)
+wave 15: W-1 (bond-screener-web)
+wave 16: W-2 (bond-screener-web)
+wave 17: D-5 (data-processing-service)
 ```
 
 ### Merge triggers and procedure
@@ -241,10 +256,12 @@ What each workflow does when a PR merges:
 | Merge | Effect in production |
 |---|---|
 | D-0, W-0 | redeploys unchanged code; F-0, F-2: nothing |
-| D-1a | V17 (additive, unused until D-2a2) |
+| D-1a | V17 (additive); first used by D-1b2 (reported trades) and D-2a2 (basis columns) |
+| D-1c | the reprocess selection filters by dataset; no behaviour until the reprocess function exists |
 | D-1b1 | nothing visible (contracts loaded, not admitted) |
 | D-1b2 | the reported-trades dataset is admitted; nothing sends it until R-FETCH |
 | D-2a1, D-2a3 | no behaviour (no call site) |
+| D-3, D-3b | test resources, make target, docs; redeploys unchanged code |
 | D-2a2 | **behaviour change**: calculation version 2 with the corrected cumulative rule, new records `CLEAN`/`DEFAULT` until D-2b2 and R-RECOMPUTE; older records stay version 1 |
 | D-2b1 | no behaviour (not wired) |
 | D-2b2 | decisions stored and used by every write; R-RECOMPUTE follows at once |
@@ -253,20 +270,33 @@ What each workflow does when a PR merges:
 | F-1 | nothing (the fetch service deploys only on R-FETCH) |
 | D-5 | redeploys unchanged code |
 
-**One at a time:** merge one PR (squash, each rebased onto `main`); wait for Deploy and Smoke to succeed on the merge SHA; then retarget, rebase onto `main`, rerun CI (and `load.yml` where it applies) and re-review the next PR; repeat. Merging deploys in this repository and the web, so there is no "merge without deploy". Fetch merges run `quality.yml` only, so the fetch stack may merge as soon as it is approved, after its dependencies. Maven Central `429` failures in CI are spurious: rerun the failed jobs.
+**Before each DPS merge** (this feature's and bond-page-data's), check that no Deploy is running or pending on `main`. **One at a time:** merge one PR (squash, each rebased onto `main`); wait for Deploy and Smoke to succeed on the merge SHA; then retarget, rebase onto `main`, rerun CI (and `load.yml` where it applies) and re-review the next PR; repeat. Merging deploys in this repository and the web, so there is no "merge without deploy". Fetch merges run `quality.yml` only, so the fetch stack may merge as soon as it is approved, after its dependencies. Spurious CI failures (for example Maven Central `429`) are rerun.
 
-**Cross-repository order.** D-1a, D-1b1, D-1b2 (deployed, smoke green) then F-1; then the owner's R-FETCH (after the dataset filter is on `main`), R-ICDM-BACKFILL, R-DATA-2; D-2a1, D-2a2, D-2a3 can merge from D-1a onward, in parallel with the fetch work; D-3 then R-VALIDATE; D-2b1 any time after D-2a3 and D-1b2; D-2b2 after R-VALIDATE and R-ICDM-BACKFILL; R-RECOMPUTE; D-4 (after bond-page-data's D-4b3) and R-GATE; web W-1 (after bond-page-data's W-1) and W-2; F-2; D-5.
+**Cross-repository order.** D-1a, D-1b1, D-1b2 (deployed, smoke green) then F-1; then the owner's R-FETCH (after D-1c, or D-3a's filter), R-ICDM-BACKFILL (to the weekday before the first scheduled run's trade date after the release; never while bond-page-data's R-RUN is reprocessing), R-DATA-2; D-2a1, D-2a2, D-2a3 can merge from D-1a onward, in parallel with the fetch work; D-3 then R-VALIDATE; D-2b1 any time after D-2a3 and D-1b2; D-2b2 after R-VALIDATE and R-ICDM-BACKFILL; R-RECOMPUTE; D-4 (after bond-page-data's D-4b3) and R-GATE; web W-1 (after bond-page-data's W-1) and W-2; F-2; D-5.
 
 **A failed deploy or smoke:** stop. Give the owner the run URL. Production may be partial, because `apply` runs before migrate and promote. Never edit a merged V17 (checksum failure); fix forward with a `fix/` PR, and a schema fix takes a new migration number. Agents never rerun `deploy.yml`. Nothing else merges until the fix has deployed; open PRs are rebased onto it.
 
 **Rollback** (HLD section 8): web W-2 then W-1 first; then DPS D-4, then D-2b2 and D-2a (V17 stays, unused); fetch by running Release from the earlier commit.
 
+### R-VALIDATE outcomes
+
+The orchestrator reads D-3b's report with the owner. Met: D-2b2 proceeds. Not met, or a Q3 change: the orchestrator inserts **D-2a4** after R-VALIDATE and before D-2b2 (not in the DAG until needed): the thresholds, removal of step 4, or the Q3 (B) range step, with its LLD, decision record and requirement edits, a rerun of the D-3 harness and R-VALIDATE recorded again. The R-VALIDATE record goes into the progress log of the first PR after it (D-2a4, else D-2b2).
+
+**Stop variant of the close-out.** If R-VALIDATE ends in "stop": D-2b1 may stay merged (unwired); D-2b2, D-4, R-RECOMPUTE, R-GATE and W-1/W-2 are not built. D-5, F-2 and W-2 become close-outs of a stopped feature: each plan moves to `docs/plans/completed/` with the outcome, the status file says so, and `tech-debt.md` gets entries: version 2 `CLEAN`/`DEFAULT` records stay live (D-2a2) and older records stay version 1 until a recompute; reported trades are stored and unused; the fetch `daily-icdm` schedule keeps running (or the owner releases it off); no basis in the API; dirty-quoted bonds keep double-counted interest. W-2 is replaced by a docs-only web close-out.
+
+### Open owner choices (G3)
+
+- **Q-B, deploy per merge.** Every DPS and web merge deploys, as in the merge procedure above (no `[skip ci]`). The owner may instead choose batching merges without deploying; not adopted.
+- **Q-C, when D-2a2 merges.** D-2a2 deploys version 2 records on `CLEAN`/`DEFAULT` before the validation. Planner's proposal: hold D-2a2 and D-2a3 until R-FETCH is done, so the window before D-2b2 and R-RECOMPUTE is short. The alternative (as the DAG allows) is to merge D-2a1 to D-2a3 as soon as D-1a is deployed.
+- **R-FETCH before D-3a.** The design makes R-FETCH wait for the dataset filter. The owner may allow R-FETCH earlier if the filter is guaranteed before bond-page-data's R-RUN; the DAG keeps the design's order.
+
 ### dag.py warnings
 
 - R-DATA-1, R-DATA-2, R-ICDM-BACKFILL, R-FETCH, R-VALIDATE, R-RECOMPUTE, R-GATE (release tasks): intended; the orchestrator stops and asks the owner.
 - Stacks starting with a release task (bottom task not a design task): owner-only one-task stacks, no PR.
-- Stacks S-DPS-DB, S-DPS-ICDM, S-DPS-YIELD, S-DPS-VAL, S-DPS-REVIEW, S-DPS-READ, S-DPS-CLOSE, S-FETCH, S-FETCH-CLOSE and S-WEB (bottom task not a design task): short stacks that branch from `main` after their repository's design PR (D-0, F-0, W-0) has merged, which each depends on directly or through its dependencies; this replaces one tall stack, because every merge in DPS and the web deploys and each PR rebases onto `main` anyway.
-- The design branches of F-0 and W-0 are `docs/yield-price-basis` in their repositories; their `tasks.json` branch names differ (`actual_branch`) only because the validator wants one branch per task.
+- D-1c is created `blocked` (waits for bond-page-data's D-3a; the orchestrator unblocks it or skips it).
+- Stacks S-DPS-DB, S-DPS-ICDM, S-DPS-REPROCESS, S-DPS-YIELD, S-DPS-VAL, S-DPS-REVIEW, S-DPS-READ, S-DPS-CLOSE, S-FETCH, S-FETCH-CLOSE and S-WEB (bottom task not a design task): short stacks that branch from `main` after their repository's design PR (D-0, F-0, W-0) has merged, which each depends on directly or through its dependencies; this replaces one tall stack, because every merge in DPS and the web deploys and each PR rebases onto `main` anyway.
+- The local design branches are named after the tasks: `docs/yield-price-basis` (D-0), `docs/yield-price-basis-fetch` (F-0), `docs/yield-price-basis-web` (W-0); none is pushed.
 
 ## Progress log
 
@@ -276,3 +306,4 @@ What each workflow does when a PR merges:
 - 2026-12-22: design review round 3. Revised: R-ICDM-BACKFILL a hard predecessor of D-3, R-DATA part 2 for the backfill runs' `icdm` files, D-3 reports `INE027E07AL1`'s votes (Q3 (C) decidable before D-2b); the stored-day breakdown (149 `ACCRETED` by step 2, 2 by step 4, 657 `CLEAN`/`DEFAULT`); a Q3 (B) goes into D-2b; D-2a's version 2 records stay live on a stop.
 - 2026-12-22: G2 approved by the owner after design review round 4 (clean). Q1 population (c), Q2 refined cumulative rule and Q3 (C) decide after the backfill were answered as recommended.
 - 2026-12-22: task DAG written (`yield-price-basis/tasks.json` in data-processing-service; 25 tasks; G3 pending); merge triggers and procedure recorded.
+- 2026-12-22: G3 critic round 1 addressed: D-1c, D-3b added; test and fixture splits, I-YLD-07 split between D-2a3 and D-2b1, R-RECOMPUTE before D-4, merge conditions, R-VALIDATE outcomes and stop variant, open owner choices Q-B and Q-C; task DAG now 27 tasks.

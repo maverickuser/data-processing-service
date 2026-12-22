@@ -47,6 +47,13 @@
       ]
     },
     {
+      "id": "S-DPS-REPROCESS",
+      "repo": "data-processing-service",
+      "order": [
+        "D-1c"
+      ]
+    },
+    {
       "id": "S-DPS-YIELD",
       "repo": "data-processing-service",
       "order": [
@@ -59,7 +66,8 @@
       "id": "S-DPS-VAL",
       "repo": "data-processing-service",
       "order": [
-        "D-3"
+        "D-3",
+        "D-3b"
       ]
     },
     {
@@ -230,7 +238,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "MERGE CONDITION (owner confirms before the merge): no NSDL, BSE or reported-trades job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources run. V17 takes security_yields' exclusive lock for its checks and adds foreign keys to securities (LLD 26.2). Branches from main after bond-page-data's D-1a (V16, merged as #147). Touches db/migration/**, so load.yml runs (required, outside ci passed). Deploy runs V17 before promoting code; nothing reads it yet."
+      "notes": "MERGE CONDITION (owner confirms before the merge): no NSDL, BSE or reported-trades job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources run. V17 takes security_yields' exclusive lock for its checks and adds foreign keys to securities (LLD 26.2). Branches from main after bond-page-data's D-1a (V16, merged as #147). Touches db/migration/**, so load.yml runs (required, outside ci passed). Deploy runs V17 before promoting code. V17 is first used by D-1b2 (it writes security_reported_trade_summaries); its price_basis columns are first written by D-2a2."
     },
     {
       "id": "D-1b1",
@@ -289,7 +297,9 @@
         "U-ADM-10",
         "I-CSV-11",
         "I-ADM-09",
-        "U-YLD-25"
+        "U-YLD-24",
+        "U-YLD-25",
+        "U-ARCH-02"
       ],
       "nfr": [
         "logging",
@@ -301,7 +311,39 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Deploys the ingest; nothing sends icdm until R-FETCH. CROSS-FEATURE CHECK AT START: look at origin/main for bond-page-data's ReadmitStoredJobs (its D-3a). If it merged without the dataset filter of LLD 25.2, this PR adds the filter (steps 1 and 4 read only jobs of the selected dataset) and extends U-ADM-07 and I-ADM-08 (about 40 more production lines, still under 400); if D-3a is not merged, D-3a implements it from the amended LLD and this PR does not. U-YLD-25 here covers only the 'Reported trades published' line and the Dataset dimension; D-2b2 completes it."
+      "notes": "Deploys the ingest; nothing sends icdm until R-FETCH. TEST SPLIT with D-2b2: here I-CSV-11 with the failure-injection trigger on security_reported_trade_summaries, and the publication part of U-YLD-24 (ISIN-ordered locks, untracked rows skipped and counted, reviews only bonds with a BSE summary, against the no-op reviewer); D-2b2 takes I-CSV-11's run with the trigger on security_price_bases and the review part of U-YLD-24. U-ARCH-02: the PriceBasisReviewer port and its publication to bondyield edge are here, the screener.domain enums are in D-2a1. The reprocess dataset filter is not here: it is D-1c. U-YLD-25 here covers only the 'Reported trades published' line and the Dataset dimension; D-2b2 completes it."
+    },
+    {
+      "id": "D-1c",
+      "title": "Reprocess selection by dataset (LLD 25.2 as amended): steps 1 and 4 of ReadmitStoredJobs read only jobs of the selected dataset (dataset_urn filter), with the two-dataset cases of U-ADM-07 and I-ADM-08",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-REPROCESS",
+      "branch": "feat/yield-price-basis-reprocess-dataset",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 40,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 25.2, 26.5",
+        "docs/specs/yield-price-basis-hld.md 6.2, 8 step 5",
+        "docs/decisions/0026-reprocess-stored-source-files.md"
+      ],
+      "acceptance": [
+        "Failure mode: reprocess with two datasets in one trade-date group: a reported-trades job neither hides a bhavcopy from the selection nor is readmitted by a BSE run"
+      ],
+      "test_ids": [
+        "U-ADM-07",
+        "I-ADM-08"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "BLOCKED until bond-page-data's D-3a has merged (ReadmitStoredJobs does not exist on main before it; D-3a is planned, behind its D-1b). The orchestrator checks origin/main when D-3a merges: if D-3a shipped the dataset_urn filter and the two-dataset cases of U-ADM-07 and I-ADM-08, D-1c is SKIPPED (record the merged D-3a SHA in the plan and set D-1c merged-by-D-3a); otherwise D-1c adds them. D-3a's implementer is also told to build the filter from LLD 25.2 as amended in D-0.",
+      "blocked_reason": "waits for bond-page-data D-3a to merge (cross-feature, not a DAG edge)"
     },
     {
       "id": "D-2a1",
@@ -311,7 +353,7 @@
       "stack": "S-DPS-YIELD",
       "branch": "feat/yield-price-basis-timeline",
       "depends_on": [
-        "D-1a"
+        "D-0"
       ],
       "estimated_prod_lines": 170,
       "design_refs": [
@@ -325,7 +367,8 @@
       ],
       "test_ids": [
         "U-YLD-17",
-        "U-YLD-18"
+        "U-YLD-18",
+        "U-ARCH-02"
       ],
       "nfr": [
         "reliability"
@@ -333,7 +376,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Pure code with no call site: deploys no behaviour. ArchUnit: the enums live in screener.domain because screener may not depend on bondyield (LLD 26.5)."
+      "notes": "Pure code with no call site: deploys no behaviour. U-YLD-17 split: this task delivers AccrualTimelineTest (cumulativeAt and its rule); D-2a2 delivers YieldCashFlowsTest (the rule inside the cash flows). U-ARCH-02 split: this task adds the screener.domain enums and checks screener does not depend on bondyield; D-1b2 covers the publication port. Independent of V17, so it may merge before D-1a. ArchUnit: the enums live in screener.domain because screener may not depend on bondyield (LLD 26.5)."
     },
     {
       "id": "D-2a2",
@@ -343,7 +386,8 @@
       "stack": "S-DPS-YIELD",
       "branch": "feat/yield-price-basis-calc-v2",
       "depends_on": [
-        "D-2a1"
+        "D-2a1",
+        "D-1a"
       ],
       "estimated_prod_lines": 290,
       "design_refs": [
@@ -371,7 +415,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "OPERATIONAL EFFECT: deploys the version 2 cumulative rule before the validation. New records are version 2 on CLEAN/DEFAULT (the old price convention with the corrected cumulative rule) until D-2b2; they are made right by R-RECOMPUTE, which must follow D-2b2 closely. If R-VALIDATE ends in 'stop' they stay live (HLD 6.5). Touches bondyield/**, so load.yml runs. Decision record 0029 is already in D-0."
+      "notes": "OPERATIONAL EFFECT: deploys the version 2 cumulative rule before the validation. New records are version 2 on CLEAN/DEFAULT (the old price convention with the corrected cumulative rule) until D-2b2; they are made right by R-RECOMPUTE, which must follow D-2b2 closely. If R-VALIDATE ends in 'stop' they stay live (HLD 6.5). Touches bondyield/**, so load.yml runs. Decision record 0029 is already in D-0. Needs V17 (D-1a) for the price_basis columns. U-YLD-17: YieldCashFlowsTest part. FIXTURES owned here: golden.json basis cases for the calculator, and real-bonds.json for INE039A09OG1 and INE027E07AL1 with their NSDL schedules; the other four real bonds of testing-strategy (INE532F07GZ4, INE733E07JI1, INE787H07420, INE423A07534) are D-2a3's. WHEN THIS MERGES is an open owner choice (Q-C, see the plan); planner's proposal: hold D-2a2 and D-2a3 until R-FETCH is done."
     },
     {
       "id": "D-2a3",
@@ -398,6 +442,7 @@
         "U-YLD-21",
         "U-YLD-22",
         "U-YLD-15",
+        "U-YLD-06",
         "I-YLD-07"
       ],
       "nfr": [
@@ -408,7 +453,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "No call site: deploys no behaviour. RECORD I-YLD-07's result in the plan's progress log in this PR (required before D-2b2); if it misses the gate, apply the fallback of LLD 26.6 (fit at most 120 days) here. Touches bondyield/**, so load.yml runs. Thresholds are free to change until D-2b2 (no version cost)."
+      "notes": "No call site: deploys no behaviour. I-YLD-07 here: the 450-bond file run includes the history read and the decisions (not the review); record its result in the plan's progress log in this PR. The review's part of I-YLD-07 and the fit-cap fallback are D-2b1's. FIXTURES owned here: the decider histories (13 Oct-18 Dec bhavcopies and NSDL schedules) of INE532F07GZ4, INE733E07JI1, INE787H07420 and INE423A07534, with their decided basis added to real-bonds.json (U-YLD-06 extended). Touches bondyield/**, so load.yml runs. Thresholds are free to change until D-2b2 (no version cost)."
     },
     {
       "id": "D-3",
@@ -441,7 +486,32 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Test resources and a make target only; excluded from make test-unit and CI. Production line estimate is the Makefile and AGENTS.md lines. The results (a threshold change or removal of step 4 happens at no version cost) are recorded in the plan's progress log in this PR or its follow-up docs commit, before R-VALIDATE."
+      "notes": "Test resources and a make target only; excluded from make test-unit and CI. Production line estimate is the Makefile and AGENTS.md lines. This PR holds the harness only; its report is D-3b."
+    },
+    {
+      "id": "D-3b",
+      "title": "Validation report: the harness's LLD 26.10 items 1 to 8 run on the owner's copies, written into fixtures/yield/price-basis/README.md and the plan's progress log, on a reviewed head",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S-DPS-VAL",
+      "branch": "docs/yield-price-basis-validation-report",
+      "depends_on": [
+        "D-3"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.10",
+        "docs/specs/yield-price-basis-hld.md 8 step 9"
+      ],
+      "acceptance": [
+        "AC-8: the population (c) target, holdout, votes, population (a), range step and INE027E07AL1's decision are recorded for R-VALIDATE"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Docs only (redeploys unchanged code). Its own PR so the owner reads the report on a reviewed head. D-5 copies the report's summary into implementation-status.md."
     },
     {
       "id": "D-2b1",
@@ -464,7 +534,8 @@
       ],
       "test_ids": [
         "U-YLD-23",
-        "I-YLD-10"
+        "I-YLD-10",
+        "I-YLD-07"
       ],
       "nfr": [
         "reliability",
@@ -473,7 +544,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Not wired: deploys no behaviour and stores no decision, so the thresholds stay free; it need not wait for R-VALIDATE. Touches bondyield/**, so load.yml runs."
+      "notes": "Not wired: deploys no behaviour and stores no decision, so the thresholds stay free; it need not wait for R-VALIDATE. I-YLD-07 here: the 250-summary run includes the review, the cost of one basis change (two changes) is printed, and the result is recorded in the plan's progress log; if either I-YLD-07 result (this one or D-2a3's) misses its gate, the fit-cap fallback of LLD 26.6 (fit at most 120 days) is applied here. Touches bondyield/**, so load.yml runs."
     },
     {
       "id": "D-2b2",
@@ -501,6 +572,8 @@
       "test_ids": [
         "U-YLD-24",
         "U-YLD-25",
+        "U-YLD-13",
+        "I-CSV-11",
         "I-YLD-09",
         "I-YLD-11",
         "I-YLD-12",
@@ -516,7 +589,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "From this merge the thresholds are frozen (a change is a new calculation version). Waits for R-VALIDATE (target met, Q3 settled, any threshold change merged first) and R-ICDM-BACKFILL, so the first decisions are NEW and recompute nothing. If Q3 (B) is chosen, the range step is added here (about 60 lines; split into a follow-up PR merged before this one if the estimate passes 400). Merge, then run R-RECOMPUTE promptly. Touches bondyield/**, so load.yml runs. No new alarm (requirement); the runbook entry is LLD 26.8, merged in D-0."
+      "notes": "From this merge the thresholds are frozen (a change is a new calculation version). PRECONDITIONS: both I-YLD-07 results (D-2a3's and D-2b1's) are recorded in the progress log. TEST SPLIT with D-1b2: here I-CSV-11's run with the failure trigger on security_price_bases and the review part of U-YLD-24; U-YLD-13 (the existing events keep their fields) is delivered here. The R-VALIDATE record goes into the progress log of the first PR after it: D-2a4 if the orchestrator inserted one, else this PR. MERGE: outside about 18:00-22:00 IST, no Deploy running or pending on main; no recompute-running condition is needed (the version 2 upsert is idempotent). Waits for R-VALIDATE (target met, Q3 settled, any threshold change merged first) and R-ICDM-BACKFILL, so the first decisions are NEW and recompute nothing. If Q3 (B) is chosen, the range step is added here (about 60 lines; split into a follow-up PR merged before this one if the estimate passes 400). Merge, then run R-RECOMPUTE promptly. Touches bondyield/**, so load.yml runs. No new alarm (requirement); the runbook entry is LLD 26.8, merged in D-0."
     },
     {
       "id": "D-4",
@@ -526,7 +599,8 @@
       "stack": "S-DPS-READ",
       "branch": "feat/yield-price-basis-read-api",
       "depends_on": [
-        "D-2b2"
+        "D-2b2",
+        "R-RECOMPUTE"
       ],
       "estimated_prod_lines": 130,
       "design_refs": [
@@ -546,7 +620,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "EXTERNAL DEPENDENCY: bond-page-data's D-4b3 (read OpenAPI 1.9.0) must be merged first; not a DAG edge because that task is in another feature's tasks.json. 1.10.0 is written whole, additive. Deploy and smoke follow the merge. Touches screener/**, so load.yml runs."
+      "notes": "HOLD: merges after R-RECOMPUTE finishes (nothing merges to DPS main while the recompute runs). EXTERNAL DEPENDENCY: bond-page-data's D-4b3 (read OpenAPI 1.9.0) must be merged first; not a DAG edge because that task is in another feature's tasks.json. 1.10.0 is written whole, additive. Deploy and smoke follow the merge. Touches screener/**, so load.yml runs."
     },
     {
       "id": "D-5",
@@ -558,6 +632,7 @@
       "depends_on": [
         "D-4",
         "D-2b2",
+        "D-3b",
         "W-2",
         "F-2",
         "R-GATE",
@@ -573,7 +648,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Last DPS task. Records the R-RECOMPUTE answer's counts and the decided Q3 outcome in the status file."
+      "notes": "Last DPS task. Records the R-RECOMPUTE answer's counts, the decided Q3 outcome and the summary of D-3b's report in the status file. STOP VARIANT: if R-VALIDATE ends in 'stop', D-5, F-2 and W-2 are closed as a stopped feature (plan moved to completed with the outcome, status file and tech-debt entries: version 2 CLEAN/DEFAULT records live, reported trades stored but unused, no basis in the API); see the plan."
     },
     {
       "id": "R-DATA-1",
@@ -601,7 +676,7 @@
     },
     {
       "id": "R-ICDM-BACKFILL",
-      "title": "OWNER: one daily-icdm run per weekday from the earliest BSE trade date data-processing-service stores (pending: the owner reads it, for example from the oldest bhavcopy job) to the day before R-FETCH, one at a time (fetch runbook, 'Backfill past days of a dataset'); a holiday's run fails SOURCE_NOT_FOUND, which is expected",
+      "title": "OWNER: one daily-icdm run per weekday from the earliest BSE trade date data-processing-service stores (pending: the owner reads it, for example from the oldest bhavcopy job) to the weekday before the first scheduled daily-icdm run's trade date after the release, one at a time, never while bond-page-data's R-RUN is reprocessing (fetch runbook, 'Backfill past days of a dataset'); a holiday's run fails SOURCE_NOT_FOUND, which is expected",
       "repo": "data-fetch-service",
       "type": "release",
       "stack": "S-R-BACKFILL",
@@ -659,7 +734,7 @@
       "stack": "S-R-VALIDATE",
       "branch": "owner-only/R-VALIDATE-no-branch",
       "depends_on": [
-        "D-3"
+        "D-3b"
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
@@ -667,19 +742,17 @@
         "docs/specs/structured-file-processing-lld.md 26.10"
       ],
       "acceptance": [
-        "AC-8: validation target met and recorded before the owner recompute",
+        "AC-8: validation target met and recorded before the owner recompute (U-YLD-26, read only)",
         "AC-5: INE027E07AL1's decision recorded (Q3)"
       ],
-      "test_ids": [
-        "U-YLD-26"
-      ],
+      "test_ids": [],
       "nfr": [
         "reliability"
       ],
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "A threshold change or removal of step 4 is a PR on D-2a3's code before D-2b2 (free of version cost). A 'stop' leaves D-2a2's version 2 CLEAN/DEFAULT records live."
+      "notes": "OUTCOMES: met (D-2b2 proceeds); a threshold change, removal of step 4 or the Q3 (B) range step: the orchestrator inserts D-2a4 after R-VALIDATE and before D-2b2 (LLD, decision and requirement edits, the decider change, a rerun of the D-3 harness, R-VALIDATE recorded again); stop (D-5 stop variant).  A 'stop' leaves D-2a2's version 2 CLEAN/DEFAULT records live."
     },
     {
       "id": "R-RECOMPUTE",
@@ -698,11 +771,9 @@
         "docs/specs/yield-price-basis-hld.md 8 step 12"
       ],
       "acceptance": [
-        "AC-7: after the run no record keeps version 1; every record has a basis and source"
+        "AC-7: after the run no record keeps version 1; every record has a basis and source (I-YLD-13 read only)"
       ],
-      "test_ids": [
-        "I-YLD-13"
-      ],
+      "test_ids": [],
       "nfr": [
         "runbook"
       ],
@@ -759,8 +830,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Docs only; merge runs quality.yml only (no deploy).",
-      "actual_branch": "docs/yield-price-basis"
+      "notes": "Docs only; merge runs quality.yml only (no deploy)."
     },
     {
       "id": "F-1",
@@ -803,7 +873,8 @@
       "stack": "S-R-FETCH",
       "branch": "owner-only/R-FETCH-no-branch",
       "depends_on": [
-        "F-1"
+        "F-1",
+        "D-1c"
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
@@ -812,17 +883,14 @@
       "acceptance": [
         "AC-1: the first daily-icdm run after the release is delivered and ingested"
       ],
-      "test_ids": [
-        "U-ADM-07",
-        "I-ADM-08"
-      ],
+      "test_ids": [],
       "nfr": [
         "runbook"
       ],
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "PRECONDITION (cross-feature): the dataset filter of LLD 25.2 is on DPS main, either in bond-page-data's D-3a (not yet built; its task list in origin/main does not name the filter, so D-3a's implementer must read LLD 25.2 as amended in D-0) or in this feature's D-1b2. The orchestrator verifies by reading origin/main's ReadmitStoredJobs and U-ADM-07/I-ADM-08 before asking the owner. Rollback: Release from the earlier commit."
+      "notes": "PRECONDITION: D-1c merged, or the recorded fact that bond-page-data's D-3a shipped the dataset filter (D-1c skipped); D-1c is blocked until D-3a merges. Owner question: may R-FETCH go ahead before D-3a, with the filter guaranteed before bond-page-data's R-RUN? The design says no. Rollback: Release from the earlier commit."
     },
     {
       "id": "F-2",
@@ -832,7 +900,8 @@
       "stack": "S-FETCH-CLOSE",
       "branch": "docs/yield-price-basis-fetch-close",
       "depends_on": [
-        "R-FETCH"
+        "R-FETCH",
+        "R-ICDM-BACKFILL"
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
@@ -865,8 +934,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Docs only; the merge redeploys the unchanged site. Branches from main after bond-page-data's W-0.",
-      "actual_branch": "docs/yield-price-basis"
+      "notes": "Docs only; the merge redeploys the unchanged site. Branches from main after bond-page-data's W-0."
     },
     {
       "id": "W-1",
