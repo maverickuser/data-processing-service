@@ -61,7 +61,7 @@ Owner steps (agents never run them):
 |---|---|---|---|
 | Decisions 0022–0026, LLD section 25 on `main` | `bond-page-data` D-0 | this D-0 | done (`53f78c0`) |
 | V16 on `main` | `bond-page-data` D-1a | D-1a | done (#147, `5e20fe0`) |
-| Reprocess selection reads only the selected dataset's jobs (LLD 25.2 as amended here) | `bond-page-data` D-3a (not built; follows its D-1b), or this feature's D-1b2 if D-3a has merged without it | R-FETCH | open; checked when D-1b2 starts and before R-FETCH |
+| Reprocess selection reads only the selected dataset's jobs (LLD 25.2 as amended here) | `bond-page-data` D-3a (not built; follows its D-1b), or this feature's D-1c if D-3a has merged without it (D-1c is blocked until D-3a merges) | R-FETCH | open; checked when D-3a merges and before R-FETCH |
 | Read OpenAPI 1.9.0 on `main`; web resync to 1.9.0 | `bond-page-data` D-4b3, W-1 | D-4, web W-1 | open (conditions, not DAG edges) |
 | Real-header bhavcopy fixture | `bond-page-data` D-2 | none (the requirement's fixture conflict is settled there) | open |
 
