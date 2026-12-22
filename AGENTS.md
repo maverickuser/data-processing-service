@@ -11,6 +11,7 @@ A Java/Spring Boot service on AWS Lambda and API Gateway that turns files fetche
 - BSE debt bhavcopy CSV becomes daily market summaries per `(isin, tradeDate, exchangeName)`.
 - NSDL per-ISIN JSON files become security details, cash flows, listings, ratings, and collateral assets.
 - The bhavcopy also supplies each security's coupon rate, which takes priority over NSDL's.
+- BSE's reported trades (the `icdm` CSV of the same archive) become reported-trade summaries per `(isin, tradeDate, exchangeName)` for the securities already tracked; other rows are counted and never create a security (decision 0027).
 - A trade for an unknown ISIN creates an ISIN-only security and emits a CloudEvent asking the fetch service for its details. A traded security still missing a detail is asked for again, at most 3 requests in all, at least a day apart.
 - Public read APIs serve securities, daily market summaries, job status, and data-completeness metrics.
 - A bond screener lists, filters, groups and counts the traded bonds from an in-memory copy of that data, through `GET /v1/screener/bonds`, `GET /v1/screener/facets` and one bond's details at `GET /v1/screener/bonds/{isin}` and its or its issuer's volume series at `GET /v1/screener/bonds/{isin}/volumes`; browsers reach it only through the bond-screener-web CloudFront distribution, which adds the origin secret (decision 0011).
@@ -21,8 +22,8 @@ It does not download source files, and it does not expose any write operation on
 
 1. `docs/README.md` — documentation map and which file is authoritative for what.
 2. `docs/specs/structured-file-processing-lld.md` — the design. It is the source of truth for behaviour, and its sections agree with each other; a contradiction is a defect to fix, not resolved by section order. `docs/decisions/` explains each change made after the plan; every record also updates the LLD.
-3. `contracts/*.yaml` — the processing contracts (two stages per dataset; the shipped BSE v2 and NSDL v4 files stay beside v3 and v5, and only the versions in `application.yaml` run). They override the illustrative YAML in LLD section 6.
-4. `docs/specs/data-processing-service-openapi.yaml` (submission) and `docs/specs/data-processing-service-read-openapi.yaml` (public reads, the screener included since 1.1.0).
+3. `contracts/*.yaml` — the ten processing contracts (two stages per dataset: BSE bhavcopy v2 and v3, NSDL v4 and v5, BSE reported trades v1; the shipped BSE v2 and NSDL v4 files stay beside v3 and v5, and only the versions in `application.yaml` run). They override the illustrative YAML in LLD section 6.
+4. `docs/specs/data-processing-service-openapi.yaml` (submission, the reported-trades dataset since 1.1.0) and `docs/specs/data-processing-service-read-openapi.yaml` (public reads, the screener included since 1.1.0).
 5. `docs/plans/implementation-status.md` — verified progress. `docs/plans/active/` holds the plan of any change that spans several PRs; `docs/plans/completed/` holds finished plans, including the original build plan; `docs/plans/tech-debt.md` lists known gaps.
 6. `docs/plans/implementation-context-spec.md` — toolchain pins, deployment inputs, and what is still pending.
 7. `docs/engineering/java-standards.md`, `docs/engineering/testing-strategy.md`, `docs/engineering/pr-review.md` — how code is written, tested, and reviewed.

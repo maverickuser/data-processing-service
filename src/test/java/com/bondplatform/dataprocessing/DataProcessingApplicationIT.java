@@ -16,11 +16,13 @@ class DataProcessingApplicationIT {
   @Autowired private ApplicationContext context;
 
   @Test
-  void loadsBothDatasetContractsAtStartup() {
+  void loadsEveryDatasetContractAtStartup() {
     assertThat(context.getBean(ContractRegistry.class).datasets())
         .extracting(DatasetUrn::value)
         .containsExactlyInAnyOrder(
-            "urn:bond-platform:dataset:bse-debt-trades", "urn:bond-platform:dataset:nsdl-security");
+            "urn:bond-platform:dataset:bse-debt-trades",
+            "urn:bond-platform:dataset:bse-icdm-trades",
+            "urn:bond-platform:dataset:nsdl-security");
   }
 
   @Test

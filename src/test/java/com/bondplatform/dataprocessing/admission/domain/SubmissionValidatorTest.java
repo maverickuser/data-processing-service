@@ -24,14 +24,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Test cases U-ADM-01, U-ADM-03, and U-ADM-04. */
+/** Test cases U-ADM-01, U-ADM-03, U-ADM-04 and U-ADM-10. */
 class SubmissionValidatorTest {
 
   private static final DatasetUrn BSE = new DatasetUrn("urn:bond-platform:dataset:bse-debt-trades");
   private static final DatasetUrn NSDL = new DatasetUrn("urn:bond-platform:dataset:nsdl-security");
   private static final String FINGERPRINT = "sha256:" + "a".repeat(64);
 
+  private static final DatasetUrn ICDM =
+      new DatasetUrn("urn:bond-platform:dataset:bse-icdm-trades");
+
   private final SubmissionValidator validator = new SubmissionValidator(Set.of(BSE, NSDL));
+  private final SubmissionValidator withReportedTrades =
+      new SubmissionValidator(Set.of(BSE, NSDL, ICDM));
 
   // U-ADM-01
   @Test
@@ -288,6 +293,60 @@ class SubmissionValidatorTest {
         .extracting(SubmissionError::code)
         .containsExactly(Code.MISMATCH);
     accepted(with(nsdlEvent(), event -> event.put("subject", "isin/ine121a07qy9")), "run_202");
+  }
+
+  // U-ADM-10
+  @Test
+  void reportedTradesAreAdmittedWithTheBhavcopysInputsSubjectAndOrderingGroup() {
+    SubmissionResult result = withReportedTrades.validate(icdmEvent(), "run_303");
+
+    assertThat(result).isInstanceOf(SubmissionResult.Valid.class);
+    Submission submission = ((SubmissionResult.Valid) result).submission();
+    assertThat(submission.dataset()).isEqualTo(ICDM);
+    assertThat(submission.inputs())
+        .isEqualTo(new Inputs.Bse(ExchangeName.of("BSE"), TradeDate.parseIso("2026-10-01")));
+    assertThat(submission.orderingGroup()).hasToString("trade-date:2026-10-01");
+    assertThat(withReportedTrades.validate(bseEvent(), "run_101"))
+        .isInstanceOf(SubmissionResult.Valid.class);
+    assertThat(withReportedTrades.validate(nsdlEvent(), "run_202"))
+        .isInstanceOf(SubmissionResult.Valid.class);
+  }
+
+  // U-ADM-10
+  @Test
+  void reportedTradesRefuseAnotherEventTypeInputsOrSubject() {
+    assertThat(icdmErrors(event -> data(event).put("event_type", "daily-bhavcopy")))
+        .extracting(SubmissionError::pointer, SubmissionError::code)
+        .containsExactly(tuple("/data/event_type", Code.UNSUPPORTED_VALUE));
+    assertThat(icdmErrors(event -> inputs(event).put("exchangeName", "NSE")))
+        .extracting(SubmissionError::code)
+        .containsExactly(Code.UNSUPPORTED_VALUE);
+    assertThat(icdmErrors(event -> inputs(event).put("tradeDate", "01/10/2026")))
+        .extracting(SubmissionError::pointer)
+        .containsExactly("/data/inputs/tradeDate");
+    assertThat(icdmErrors(event -> inputs(event).put("isin_code", "INE090A08UF5")))
+        .extracting(SubmissionError::pointer)
+        .containsExactly("/data/inputs/isin_code");
+    assertThat(icdmErrors(event -> event.put("subject", "exchange/BSE/trade-date/2026-10-02")))
+        .extracting(SubmissionError::pointer, SubmissionError::code)
+        .containsExactly(tuple("/subject", Code.MISMATCH));
+    assertThat(errors(icdmEvent(), "run_303"))
+        .extracting(SubmissionError::pointer)
+        .containsExactly("/dataschema");
+  }
+
+  private List<SubmissionError> icdmErrors(Consumer<Map<String, Object>> change) {
+    SubmissionResult result = withReportedTrades.validate(with(icdmEvent(), change), "run_303");
+    assertThat(result).isInstanceOf(SubmissionResult.Invalid.class);
+    return ((SubmissionResult.Invalid) result).errors();
+  }
+
+  private static Map<String, Object> icdmEvent() {
+    Map<String, Object> inputs = new LinkedHashMap<>();
+    inputs.put("exchangeName", "BSE");
+    inputs.put("tradeDate", "2026-10-01");
+    return event(
+        "run_303", ICDM, "exchange/BSE/trade-date/2026-10-01", "daily-icdm", "evt_icdm", inputs);
   }
 
   @Test

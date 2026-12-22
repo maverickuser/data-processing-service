@@ -19,30 +19,17 @@ enum InputRules {
 
   /** A day's bhavcopy from BSE. */
   BSE_DEBT_TRADES(DatasetUrns.BSE_DEBT_TRADES, "daily-bhavcopy") {
-
-    private static final String EXCHANGE = "BSE";
-    private static final String SUBJECT_PREFIX = "exchange/BSE/trade-date/";
-
     @Override
     @Nullable Inputs read(Map<String, Object> inputs, @Nullable String subject, Faults faults) {
-      faults.onlyProperties(inputs, INPUTS, Set.of("exchangeName", "tradeDate"));
-      faults.constant(inputs, INPUTS, "exchangeName", EXCHANGE);
-      String dateText = faults.text(inputs, INPUTS, "tradeDate");
-      if (dateText == null) {
-        return null;
-      }
-      TradeDate tradeDate;
-      try {
-        tradeDate = TradeDate.parseIso(dateText);
-      } catch (IllegalArgumentException e) {
-        faults.inBody(INPUTS + "/tradeDate", Code.INVALID_VALUE, "Expected a YYYY-MM-DD date.");
-        return null;
-      }
-      if (subject != null && !subject.equals(SUBJECT_PREFIX + tradeDate)) {
-        faults.inBody(
-            SUBJECT, Code.MISMATCH, "Expected " + SUBJECT_PREFIX + " and the trade date.");
-      }
-      return new Inputs.Bse(ExchangeName.of(EXCHANGE), tradeDate);
+      return readTradeDate(inputs, subject, faults);
+    }
+  },
+
+  /** A day's reported trades from BSE, with the bhavcopy's inputs and subject (LLD 26.1). */
+  BSE_ICDM_TRADES(DatasetUrns.BSE_ICDM_TRADES, "daily-icdm") {
+    @Override
+    @Nullable Inputs read(Map<String, Object> inputs, @Nullable String subject, Faults faults) {
+      return readTradeDate(inputs, subject, faults);
     }
   },
 
@@ -80,6 +67,8 @@ enum InputRules {
 
   private static final String INPUTS = "/data/inputs";
   private static final String SUBJECT = "/subject";
+  private static final String BSE = "BSE";
+  private static final String BSE_SUBJECT_PREFIX = "exchange/BSE/trade-date/";
   private static final Pattern VISIBLE = Pattern.compile(".*[^\\s\\p{Z}\\uFEFF].*", Pattern.DOTALL);
   private static final Pattern SPACE = Pattern.compile("[\\s\\p{Z}\\uFEFF]");
 
@@ -113,6 +102,29 @@ enum InputRules {
    */
   abstract @Nullable Inputs read(
       Map<String, Object> inputs, @Nullable String subject, Faults faults);
+
+  /** Reads BSE's {@code exchangeName} and {@code tradeDate} and checks the subject against them. */
+  private static @Nullable Inputs readTradeDate(
+      Map<String, Object> inputs, @Nullable String subject, Faults faults) {
+    faults.onlyProperties(inputs, INPUTS, Set.of("exchangeName", "tradeDate"));
+    faults.constant(inputs, INPUTS, "exchangeName", BSE);
+    String dateText = faults.text(inputs, INPUTS, "tradeDate");
+    if (dateText == null) {
+      return null;
+    }
+    TradeDate tradeDate;
+    try {
+      tradeDate = TradeDate.parseIso(dateText);
+    } catch (IllegalArgumentException e) {
+      faults.inBody(INPUTS + "/tradeDate", Code.INVALID_VALUE, "Expected a YYYY-MM-DD date.");
+      return null;
+    }
+    if (subject != null && !subject.equals(BSE_SUBJECT_PREFIX + tradeDate)) {
+      faults.inBody(
+          SUBJECT, Code.MISMATCH, "Expected " + BSE_SUBJECT_PREFIX + " and the trade date.");
+    }
+    return new Inputs.Bse(ExchangeName.of(BSE), tradeDate);
+  }
 
   private static boolean hasVisibleCharacter(String text) {
     return VISIBLE.matcher(text).matches();

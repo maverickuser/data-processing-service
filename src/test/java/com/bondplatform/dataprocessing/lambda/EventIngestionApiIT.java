@@ -25,8 +25,8 @@ import org.springframework.core.env.Environment;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Test cases I-ADM-01, I-ADM-02, I-ADM-03, I-ADM-04, and I-ADM-06: submissions sent through the
- * Lambda entry point to an application that stores them in PostgreSQL.
+ * Test cases I-ADM-01, I-ADM-02, I-ADM-03, I-ADM-04, I-ADM-06 and I-ADM-09: submissions sent
+ * through the Lambda entry point to an application that stores them in PostgreSQL.
  *
  * <p>The entry point starts its own application context, as it does in Lambda. It is pointed at the
  * shared test database through system properties, which stand in for the function's environment.
@@ -154,6 +154,56 @@ class EventIngestionApiIT extends PostgresIntegrationTest {
 
     assertThat(body).contains("\"schema_version\":1");
     assertThat(response.status()).isEqualTo(409);
+  }
+
+  // I-ADM-09
+  @Test
+  void reportedTradesSubmissionIsAdmittedReplaysAndConflictsOnAChangedPayload() throws IOException {
+    Map<String, Object> event = SubmissionEvents.icdm("run_303", "2026-10-01");
+
+    HttpApiResponse first = submit("run_303", event);
+    final HttpApiResponse replay =
+        submit("run_303", SubmissionEvents.icdm("run_303", "2026-10-01"));
+    Map<String, Object> changed = SubmissionEvents.icdm("run_303", "2026-10-01");
+    changed.put("time", "2026-09-27T14:30:01Z");
+    HttpApiResponse conflict = submit("run_303", changed);
+
+    assertThat(first.status()).isEqualTo(202);
+    assertThat(SubmissionOpenApi.violations("AdmissionReceipt", first.body())).isEmpty();
+    assertThat(replay.status()).isEqualTo(202);
+    assertThat(replay.body()).isEqualTo(first.body());
+    assertThat(conflict.status()).isEqualTo(409);
+    assertThat(conflict.json().get("code").asString()).isEqualTo("IDEMPOTENCY_CONFLICT");
+    assertThat(
+            jdbc.sql(
+                    "SELECT dataset_urn || ' ' || ordering_group || ' ' || source_contract_id"
+                        + " || '-' || source_contract_version"
+                        + " FROM data_processing.ingestion_requests")
+                .query(String.class)
+                .single())
+        .isEqualTo(
+            "urn:bond-platform:dataset:bse-icdm-trades trade-date:2026-10-01 bse-icdm-csv-v1");
+    assertThat(count("ingestion_requests")).isEqualTo(1);
+  }
+
+  // I-ADM-09: the 1.1.0 examples validate, and the reported-trades one is admitted
+  @Test
+  void everySubmissionExampleValidatesAndTheReportedTradesExampleIsAdmitted() throws IOException {
+    for (String example : List.of("bse", "icdm", "nsdl")) {
+      assertThat(
+              SubmissionOpenApi.violations(
+                  "SubmissionEvent", SubmissionOpenApi.requestExample(example)))
+          .as(example)
+          .isEmpty();
+    }
+
+    HttpApiResponse response =
+        send(
+            HttpApiEvent.post(PATH)
+                .header("idempotency-key", "run_303")
+                .body(CLOUD_EVENT, SubmissionOpenApi.requestExample("icdm")));
+
+    assertThat(response.status()).isEqualTo(202);
   }
 
   // I-ADM-04
