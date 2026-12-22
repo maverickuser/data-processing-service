@@ -1,7 +1,7 @@
 # 0027 — Ingest BSE's reported trades (`icdm`) as a dataset
 
 Date: 2026-12-22
-Status: proposed (G2 pending; [design](../specs/yield-price-basis-hld.md))
+Status: accepted (G2 approved 2026-12-22; [design](../specs/yield-price-basis-hld.md))
 
 ## Context
 

@@ -1,7 +1,7 @@
 # 0028 — Decide each bond's price basis
 
 Date: 2026-12-22
-Status: proposed (G2 pending; [design](../specs/yield-price-basis-hld.md)). Revises the price convention of [0021](0021-bond-yield-method.md) ("clean BSE prices with accrued interest added").
+Status: accepted (G2 approved 2026-12-22; [design](../specs/yield-price-basis-hld.md)). Revises the price convention of [0021](0021-bond-yield-method.md) ("clean BSE prices with accrued interest added").
 
 ## Context
 
