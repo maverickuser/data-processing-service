@@ -1,0 +1,933 @@
+{
+  "feature": "yield-price-basis",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "data-fetch-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-fetch-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-22",
+    "G2": "2026-12-22",
+    "G3": null
+  },
+  "stacks": [
+    {
+      "id": "S-DPS-DESIGN",
+      "repo": "data-processing-service",
+      "order": [
+        "D-0"
+      ]
+    },
+    {
+      "id": "S-DPS-DB",
+      "repo": "data-processing-service",
+      "order": [
+        "D-1a"
+      ]
+    },
+    {
+      "id": "S-DPS-ICDM",
+      "repo": "data-processing-service",
+      "order": [
+        "D-1b1",
+        "D-1b2"
+      ]
+    },
+    {
+      "id": "S-DPS-YIELD",
+      "repo": "data-processing-service",
+      "order": [
+        "D-2a1",
+        "D-2a2",
+        "D-2a3"
+      ]
+    },
+    {
+      "id": "S-DPS-VAL",
+      "repo": "data-processing-service",
+      "order": [
+        "D-3"
+      ]
+    },
+    {
+      "id": "S-DPS-REVIEW",
+      "repo": "data-processing-service",
+      "order": [
+        "D-2b1",
+        "D-2b2"
+      ]
+    },
+    {
+      "id": "S-DPS-READ",
+      "repo": "data-processing-service",
+      "order": [
+        "D-4"
+      ]
+    },
+    {
+      "id": "S-DPS-CLOSE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-5"
+      ]
+    },
+    {
+      "id": "S-R-DATA-1",
+      "repo": "data-processing-service",
+      "order": [
+        "R-DATA-1"
+      ]
+    },
+    {
+      "id": "S-R-BACKFILL",
+      "repo": "data-fetch-service",
+      "order": [
+        "R-ICDM-BACKFILL"
+      ]
+    },
+    {
+      "id": "S-R-DATA-2",
+      "repo": "data-processing-service",
+      "order": [
+        "R-DATA-2"
+      ]
+    },
+    {
+      "id": "S-R-VALIDATE",
+      "repo": "data-processing-service",
+      "order": [
+        "R-VALIDATE"
+      ]
+    },
+    {
+      "id": "S-R-RECOMPUTE",
+      "repo": "data-processing-service",
+      "order": [
+        "R-RECOMPUTE"
+      ]
+    },
+    {
+      "id": "S-R-GATE",
+      "repo": "data-processing-service",
+      "order": [
+        "R-GATE"
+      ]
+    },
+    {
+      "id": "S-FETCH-DESIGN",
+      "repo": "data-fetch-service",
+      "order": [
+        "F-0"
+      ]
+    },
+    {
+      "id": "S-FETCH",
+      "repo": "data-fetch-service",
+      "order": [
+        "F-1"
+      ]
+    },
+    {
+      "id": "S-R-FETCH",
+      "repo": "data-fetch-service",
+      "order": [
+        "R-FETCH"
+      ]
+    },
+    {
+      "id": "S-FETCH-CLOSE",
+      "repo": "data-fetch-service",
+      "order": [
+        "F-2"
+      ]
+    },
+    {
+      "id": "S-WEB-DESIGN",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-0"
+      ]
+    },
+    {
+      "id": "S-WEB",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-1",
+        "W-2"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "D-0",
+      "title": "Design documents: HLD, LLD section 26 and edits to 5.1, 20.3, 22.1, 23.5, 24.x and 25.2 (reprocess selection by dataset), decisions 0027-0029, test IDs, tech debt, plan, requirement, tasks.json",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S-DPS-DESIGN",
+      "branch": "docs/yield-price-basis",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md",
+        "docs/specs/structured-file-processing-lld.md 26, 25.2",
+        "docs/decisions/0027-bse-reported-trades-dataset.md",
+        "docs/decisions/0028-bond-price-basis.md",
+        "docs/decisions/0029-yield-calculation-version-2.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Docs only; the merge redeploys unchanged code. Merge first: bond-page-data's D-3a reads LLD 25.2 as amended here, so this must be on main before D-3a is built. The runbook entry 'A bond's basis looks wrong' is LLD 26.8."
+    },
+    {
+      "id": "D-1a",
+      "title": "Migration V17: security_reported_trade_summaries, security_price_bases (with inferred_slope_error), security_yields.price_basis and price_basis_source with the pair check (no version clause), foreign keys to securities, grants to the worker and recompute roles only",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-DB",
+      "branch": "feat/yield-price-basis-schema",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 90,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.2, 22.1, 23.5",
+        "docs/specs/yield-price-basis-hld.md 6.4, 6.5, 8 step 2"
+      ],
+      "acceptance": [
+        "AC-1 (storage): the reported-trades table exists with its key and checks",
+        "Failure mode: rollback, a version 1 upsert over a version 2 row succeeds and leaves the basis columns as they were",
+        "Least privilege: the reader role cannot read the two new tables"
+      ],
+      "test_ids": [
+        "I-DB-09",
+        "I-DB-01",
+        "I-YLD-08"
+      ],
+      "nfr": [
+        "compatibility",
+        "security",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "MERGE CONDITION (owner confirms before the merge): no NSDL, BSE or reported-trades job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources run. V17 takes security_yields' exclusive lock for its checks and adds foreign keys to securities (LLD 26.2). Branches from main after bond-page-data's D-1a (V16, merged as #147). Touches db/migration/**, so load.yml runs (required, outside ci passed). Deploy runs V17 before promoting code; nothing reads it yet."
+    },
+    {
+      "id": "D-1b1",
+      "title": "Reported-trades contracts bse-icdm-csv-v1 and bse-icdm-mapping-v1 (added to check_contracts.rb), the contract key file.footer and CsvFileReader's bseNote rule, slashDateToDash, JobCounts for the URN, real-tail fixture BSE_icdm01102026.csv",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S-DPS-ICDM",
+      "branch": "feat/yield-price-basis-icdm-contracts",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.3, 26.1, 5.1, 20.3",
+        "docs/specs/yield-price-basis-hld.md 4.4"
+      ],
+      "acceptance": [
+        "AC-1: the real icdm header and rows parse; the footer NOTE record is skipped and counted as footerRecords",
+        "Failure mode: a malformed file, or a NOTE record followed by a data row, fails MALFORMED_CSV; the bhavcopy contract still fails a file ending with a one-cell record"
+      ],
+      "test_ids": [
+        "U-CSV-15",
+        "U-CON-07"
+      ],
+      "nfr": [
+        "security",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "No existing contract changes (new URN, new contracts), so no queue condition. Not admitted yet: InputRules.BSE_ICDM_TRADES comes with the handler in D-1b2, so the new contracts are loaded but unused. Estimate counts the contract YAML. May merge in parallel with D-1a; touches check_contracts.rb and AGENTS.md, so rebase onto bond-page-data's D-1b and D-2 if they merged first."
+    },
+    {
+      "id": "D-1b2",
+      "title": "Reported-trades dataset end to end: InputRules.BSE_ICDM_TRADES (admission), ReportedTradesHandler, PublishReportedTrades with JdbcReportedTradeRepository, ReportedTradeSummary and PriceBasisCounts, PriceBasisReviewer port with a no-op bean until D-2b2, submission OpenAPI 1.1.0, Dataset dimension on JobOutcome and RunDuration, log 'Reported trades published', AGENTS.md (purpose, six contracts)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-ICDM",
+      "branch": "feat/yield-price-basis-icdm-dataset",
+      "depends_on": [
+        "D-1b1",
+        "D-1a"
+      ],
+      "estimated_prod_lines": 320,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.1, 26.5, 26.8, 25.2, 23.8",
+        "docs/specs/yield-price-basis-hld.md 4.2, 6.1, 8 step 3"
+      ],
+      "acceptance": [
+        "AC-1: a daily-icdm submission is admitted, replays and conflicts on a changed payload; tracked ISINs' rows are published, untracked rows skipped and counted, no security or outbox event created",
+        "Failure mode: a database failure rolls the reported trades back and the job retries (failure injection)",
+        "Failure mode: a missing or footer-ended icdm file fails only its own job"
+      ],
+      "test_ids": [
+        "U-ADM-10",
+        "I-CSV-11",
+        "I-ADM-09",
+        "U-YLD-25"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "reliability",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Deploys the ingest; nothing sends icdm until R-FETCH. CROSS-FEATURE CHECK AT START: look at origin/main for bond-page-data's ReadmitStoredJobs (its D-3a). If it merged without the dataset filter of LLD 25.2, this PR adds the filter (steps 1 and 4 read only jobs of the selected dataset) and extends U-ADM-07 and I-ADM-08 (about 40 more production lines, still under 400); if D-3a is not merged, D-3a implements it from the amended LLD and this PR does not. U-YLD-25 here covers only the 'Reported trades published' line and the Dataset dimension; D-2b2 completes it."
+    },
+    {
+      "id": "D-2a1",
+      "title": "AccrualTimeline (of, buildsAt, accruedAt, periodOf, cumulativeAt with the refined cumulative rule: 375 days, 0.50 a year, no earlier coupon) and the PriceBasis and PriceBasisSource enums in screener.domain; pure domain, unused by any write",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-YIELD",
+      "branch": "feat/yield-price-basis-timeline",
+      "depends_on": [
+        "D-1a"
+      ],
+      "estimated_prod_lines": 170,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.4, 26.5, 24.3, 24.4",
+        "docs/decisions/0029-yield-calculation-version-2.md",
+        "docs/specs/yield-price-basis-hld.md 4.3"
+      ],
+      "acceptance": [
+        "AC-4 (rule): a bond whose only future interest is on its final redemption date, with no earlier coupon or one more than 375 days before, or final interest above 0.50 a year, is cumulative; a regular bond in its last coupon period is not",
+        "accruedAt equals the calculator's accrued interest at every settlement date of every golden and real-bond fixture"
+      ],
+      "test_ids": [
+        "U-YLD-17",
+        "U-YLD-18"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Pure code with no call site: deploys no behaviour. ArchUnit: the enums live in screener.domain because screener may not depend on bondyield (LLD 26.5)."
+    },
+    {
+      "id": "D-2a2",
+      "title": "Calculation version 2: PriceBasisDecision record, BondYieldCalculator.calculate(prices, inputs, decision) with dirty and clean price per basis, cumulative rule used by the cash flows, VERSION 2; RecordBondYields and RecomputeBondYields pass CLEAN/DEFAULT, records store price_basis and price_basis_source; golden and real-bond fixtures gain the basis, INE039A09OG1 and INE027E07AL1",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-YIELD",
+      "branch": "feat/yield-price-basis-calc-v2",
+      "depends_on": [
+        "D-2a1"
+      ],
+      "estimated_prod_lines": 290,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.5, 24.3, 24.4, 24.7",
+        "docs/decisions/0029-yield-calculation-version-2.md",
+        "docs/specs/yield-price-basis-hld.md 6.5"
+      ],
+      "acceptance": [
+        "AC-3: every record stores its basis and source; DIRTY and ACCRETED store dirty = close and clean = close - A, dirty = clean + accrued holds, all three yields solve on the dirty price, VWAP follows the basis",
+        "AC-4: INE039A09OG1 on 2026-12-17 (close 18,199; 18,618 due 2027-02-15) gives an XIRR of about 15%, not OUT_OF_RANGE",
+        "AC-5 (calculation): INE027E07AL1 on 2026-12-17 gives about 9.0% on the DIRTY basis (whether its decided basis is DIRTY is Q3, settled at R-VALIDATE)",
+        "AC-7: BondYieldCalculator.VERSION is 2"
+      ],
+      "test_ids": [
+        "U-YLD-19",
+        "U-YLD-17",
+        "U-YLD-04",
+        "U-YLD-05",
+        "U-YLD-06"
+      ],
+      "nfr": [
+        "compatibility",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "OPERATIONAL EFFECT: deploys the version 2 cumulative rule before the validation. New records are version 2 on CLEAN/DEFAULT (the old price convention with the corrected cumulative rule) until D-2b2; they are made right by R-RECOMPUTE, which must follow D-2b2 closely. If R-VALIDATE ends in 'stop' they stay live (HLD 6.5). Touches bondyield/**, so load.yml runs. Decision record 0029 is already in D-0."
+    },
+    {
+      "id": "D-2a3",
+      "title": "PriceBasisDecider (reported-price votes, price-path inference, decision order), BasisEvidenceDay, evidenceFor on BondYieldInputs with its JDBC adapter (the one bounded history read), not called by any write; I-YLD-07 extended: history read of 450 bonds x 250 days and the decisions; cost of two basis changes printed",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-YIELD",
+      "branch": "feat/yield-price-basis-decider",
+      "depends_on": [
+        "D-2a2"
+      ],
+      "estimated_prod_lines": 300,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.4, 26.5, 26.6, 26.9",
+        "docs/specs/yield-price-basis-hld.md 6.3, 8 step 8"
+      ],
+      "acceptance": [
+        "AC-2: decision order and thresholds: cumulative first (ACCRETED/INFERRED), then reported-price votes (SOURCE), then inference (INFERRED), else CLEAN/DEFAULT",
+        "Failure mode: out-of-order jobs and a new bond (decision from stored inputs only); latest days not building (MATURED) keeps the decision from the building days; inference stability (replays the two bonds that flipped under the first design)",
+        "Write-path cost within 3 s for a 450-bond file and 1.5 s for 250 summaries at the median of three warm passes (I-YLD-07); thresholds are constants"
+      ],
+      "test_ids": [
+        "U-YLD-20",
+        "U-YLD-21",
+        "U-YLD-22",
+        "U-YLD-15",
+        "I-YLD-07"
+      ],
+      "nfr": [
+        "performance",
+        "reliability",
+        "config"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "No call site: deploys no behaviour. RECORD I-YLD-07's result in the plan's progress log in this PR (required before D-2b2); if it misses the gate, apply the fallback of LLD 26.6 (fit at most 120 days) here. Touches bondyield/**, so load.yml runs. Thresholds are free to change until D-2b2 (no version cost)."
+    },
+    {
+      "id": "D-3",
+      "title": "Validation harness outside CI: fixtures/yield/price-basis/ (extract_inputs.py run with python3 -I, inputs.csv, README with the results), PriceBasisValidationTest, its own make target (listed in AGENTS.md) reporting LLD 26.10 items 1 to 8 including the range step's would-be decisions and INE027E07AL1's backfilled votes",
+      "repo": "data-processing-service",
+      "type": "test",
+      "stack": "S-DPS-VAL",
+      "branch": "feat/yield-price-basis-validation",
+      "depends_on": [
+        "D-2a3",
+        "R-DATA-1",
+        "R-DATA-2",
+        "R-ICDM-BACKFILL"
+      ],
+      "estimated_prod_lines": 20,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.10, 26.9",
+        "docs/specs/yield-price-basis-hld.md 7, 8 step 9, 9"
+      ],
+      "acceptance": [
+        "AC-8: over every stored day, population (c) (close within 0.25 per 100 of BSE's price or price plus exact accrued interest): median absolute gap at most 10 bp and at least 80% within 25 bp; the holdout, vote distribution, population (a), range step and the AC-5 bond's decision are reported",
+        "Security: the archives are untrusted data; the extractor runs with python3 -I and takes folders as arguments"
+      ],
+      "test_ids": [
+        "U-YLD-26"
+      ],
+      "nfr": [
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Test resources and a make target only; excluded from make test-unit and CI. Production line estimate is the Makefile and AGENTS.md lines. The results (a threshold change or removal of step 4 happens at no version cost) are recorded in the plan's progress log in this PR or its follow-up docs commit, before R-VALIDATE."
+    },
+    {
+      "id": "D-2b1",
+      "title": "BondPriceBases port and JdbcBondPriceBases (decisionsFor, upsert, relabel), ReviewPriceBases (NEW, UNCHANGED, SOURCE_CHANGED, BASIS_CHANGED: a basis change recomputes every stored BSE summary of the bond in the same transaction), not wired into any write",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-REVIEW",
+      "branch": "feat/yield-price-basis-review",
+      "depends_on": [
+        "D-2a3",
+        "D-1b2"
+      ],
+      "estimated_prod_lines": 240,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.5, 26.6",
+        "docs/specs/yield-price-basis-hld.md 4.2, 6.2"
+      ],
+      "acceptance": [
+        "AC-6: a basis change recomputes every stored summary of the bond (older than 12 months before the anchor included) in the same transaction; a source-only change relabels and changes no figure; NEW recomputes nothing; a store failure rolls summaries, decisions and yields back together"
+      ],
+      "test_ids": [
+        "U-YLD-23",
+        "I-YLD-10"
+      ],
+      "nfr": [
+        "reliability",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Not wired: deploys no behaviour and stores no decision, so the thresholds stay free; it need not wait for R-VALIDATE. Touches bondyield/**, so load.yml runs."
+    },
+    {
+      "id": "D-2b2",
+      "title": "Review in every write path: bhavcopy (RecordBondYields), NSDL and recompute (RecomputeBondYields) call ReviewPriceBases and compute on the decisions in force; ReviewReportedTradeBases replaces the no-op PriceBasisReviewer; YieldPriceBasis metric, Trigger=icdm on YieldComputation, log fields on Yields recorded, Yields recomputed, Yield recompute batch, Reported trades published and Price basis changed; the range step if Q3 (B) was chosen",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-REVIEW",
+      "branch": "feat/yield-price-basis-wiring",
+      "depends_on": [
+        "D-2b1",
+        "R-VALIDATE",
+        "R-ICDM-BACKFILL"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.6, 26.8, 24.7, 24.9, 23.8",
+        "docs/specs/yield-price-basis-hld.md 6.1, 8 step 11"
+      ],
+      "acceptance": [
+        "AC-2: stored decisions come from the reviewed evidence on every write (dirty-quoted bond DIRTY/SOURCE, clean one CLEAN/SOURCE, no evidence CLEAN/DEFAULT)",
+        "AC-6: rerun on the same inputs gives the same records; fgroup and icdm jobs of one trade date in either order leave identical decisions; an older file processed late decides again",
+        "AC-7: recompute run (as processing_yield_recompute) makes every record version 2 with a basis and source",
+        "Failure mode: a missing reported-trades file leaves the decision to the other evidence; no price, reported price, yield, accrued amount or slope in any log line"
+      ],
+      "test_ids": [
+        "U-YLD-24",
+        "U-YLD-25",
+        "I-YLD-09",
+        "I-YLD-11",
+        "I-YLD-12",
+        "I-YLD-13"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "reliability",
+        "performance",
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "From this merge the thresholds are frozen (a change is a new calculation version). Waits for R-VALIDATE (target met, Q3 settled, any threshold change merged first) and R-ICDM-BACKFILL, so the first decisions are NEW and recompute nothing. If Q3 (B) is chosen, the range step is added here (about 60 lines; split into a follow-up PR merged before this one if the estimate passes 400). Merge, then run R-RECOMPUTE promptly. Touches bondyield/**, so load.yml runs. No new alarm (requirement); the runbook entry is LLD 26.8, merged in D-0."
+    },
+    {
+      "id": "D-4",
+      "title": "Read OpenAPI 1.10.0: yieldToMaturity.priceBasis and priceBasisSource (screener.domain enums on BondYield), the details read statement and response, YAML and JSON twin, AGENTS.md routes",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-READ",
+      "branch": "feat/yield-price-basis-read-api",
+      "depends_on": [
+        "D-2b2"
+      ],
+      "estimated_prod_lines": 130,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 26.7, 20.12",
+        "docs/specs/yield-price-basis-hld.md 4.4, 8 step 13"
+      ],
+      "acceptance": [
+        "AC-9: GET /v1/screener/bonds/{isin} answers priceBasis and priceBasisSource from the stored record, null for a version 1 record and without a record; the body validates against read OpenAPI 1.10.0; cleanPrice is the stored clean price"
+      ],
+      "test_ids": [
+        "U-SCR-41",
+        "I-READ-13"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "EXTERNAL DEPENDENCY: bond-page-data's D-4b3 (read OpenAPI 1.9.0) must be merged first; not a DAG edge because that task is in another feature's tasks.json. 1.10.0 is written whole, additive. Deploy and smoke follow the merge. Touches screener/**, so load.yml runs."
+    },
+    {
+      "id": "D-5",
+      "title": "Close the plan: move docs/plans/active/yield-price-basis(.md) and its requirement to docs/plans/completed/, update implementation-status.md and tech-debt.md",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S-DPS-CLOSE",
+      "branch": "docs/yield-price-basis-close",
+      "depends_on": [
+        "D-4",
+        "D-2b2",
+        "W-2",
+        "F-2",
+        "R-GATE",
+        "R-RECOMPUTE"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/yield-price-basis.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Last DPS task. Records the R-RECOMPUTE answer's counts and the decided Q3 outcome in the status file."
+    },
+    {
+      "id": "R-DATA-1",
+      "title": "OWNER: before 2027-01-18 (the 2026-12-20 artifacts expire) copy read-only, into a new empty folder, the fetch artifact bucket's runs/*/downloads/debt-bhavcopy/*/DEBTBHAVCOPY*.zip and the stored fgroup files runs/*/raw/debt-bhavcopy/*/BSE_fgroup*.csv of every stored day, plus the coupon-details and instrument-details JSON of the ISINs in both fgroup and icdm; unzip -l one archive to confirm it holds icdm (agents never run it)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-DATA-1",
+      "branch": "owner-only/R-DATA-1-no-branch",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md 8 step 7"
+      ],
+      "acceptance": [
+        "AC-8: the retained archives and stored fgroup files are available to the harness"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Independent of code: start now. Deadline 2027-01-18. The bucket is the fetch Terraform output artifact_bucket."
+    },
+    {
+      "id": "R-ICDM-BACKFILL",
+      "title": "OWNER: one daily-icdm run per weekday from the earliest BSE trade date data-processing-service stores (pending: the owner reads it, for example from the oldest bhavcopy job) to the day before R-FETCH, one at a time (fetch runbook, 'Backfill past days of a dataset'); a holiday's run fails SOURCE_NOT_FOUND, which is expected",
+      "repo": "data-fetch-service",
+      "type": "release",
+      "stack": "S-R-BACKFILL",
+      "branch": "owner-only/R-ICDM-BACKFILL-no-branch",
+      "depends_on": [
+        "R-FETCH"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md 8 step 6",
+        "fetch docs/runbook.md"
+      ],
+      "acceptance": [
+        "AC-1: reported trades are stored for every stored day",
+        "AC-8 and AC-5: gives the validation its reported prices and settles Q3 (C)"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Required before D-3 and D-2b2. The reviewer is a no-op until D-2b2, so the reported trades are only stored and D-2b2's first decisions are NEW. Runs here in the fetch repository's runbook; the jobs land in data-processing-service."
+    },
+    {
+      "id": "R-DATA-2",
+      "title": "OWNER: within 30 days of the backfill runs, copy read-only, into a new empty folder, the backfill runs' stored icdm files runs/*/raw/icdm-trades/*/BSE_icdm*.csv (agents never run it)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-DATA-2",
+      "branch": "owner-only/R-DATA-2-no-branch",
+      "depends_on": [
+        "R-ICDM-BACKFILL"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md 8 step 7"
+      ],
+      "acceptance": [
+        "AC-8: backfilled icdm files are available to the harness"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Expiry is 30 days after each run."
+    },
+    {
+      "id": "R-VALIDATE",
+      "title": "OWNER GATE before D-2b2 merges: read D-3's report and record in the plan's progress log: the population (c) target met; the holdout's pass mark (step 4 kept only with no disagreement with a SOURCE decision); a spot check of 10 bonds against BSE's site; the Q3 outcome (C settled by INE027E07AL1's votes, else the owner chooses A or B). On a miss: change thresholds, remove step 4, or stop",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-VALIDATE",
+      "branch": "owner-only/R-VALIDATE-no-branch",
+      "depends_on": [
+        "D-3"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md 8 step 10, 9",
+        "docs/specs/structured-file-processing-lld.md 26.10"
+      ],
+      "acceptance": [
+        "AC-8: validation target met and recorded before the owner recompute",
+        "AC-5: INE027E07AL1's decision recorded (Q3)"
+      ],
+      "test_ids": [
+        "U-YLD-26"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "A threshold change or removal of step 4 is a PR on D-2a3's code before D-2b2 (free of version cost). A 'stop' leaves D-2a2's version 2 CLEAN/DEFAULT records live."
+    },
+    {
+      "id": "R-RECOMPUTE",
+      "title": "OWNER: Actions, 'Recompute yields' on main (LLD 24.8) after D-2b2 is deployed and smoke is green; record the answer's counts (agents never run it)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-RECOMPUTE",
+      "branch": "owner-only/R-RECOMPUTE-no-branch",
+      "depends_on": [
+        "D-2b2",
+        "R-ICDM-BACKFILL"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 24.8",
+        "docs/specs/yield-price-basis-hld.md 8 step 12"
+      ],
+      "acceptance": [
+        "AC-7: after the run no record keeps version 1; every record has a basis and source"
+      ],
+      "test_ids": [
+        "I-YLD-13"
+      ],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Must follow D-2b2 closely: from D-2a2 to here new records are version 2 on CLEAN/DEFAULT. Not between 20:00 and 22:00 IST."
+    },
+    {
+      "id": "R-GATE",
+      "title": "OWNER GATE: D-4 deployed and smoke green, R-RECOMPUTE done, and a live GET https://bonds.kagent.app/v1/screener/bonds/{isin} answers yieldToMaturity.priceBasis",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-GATE",
+      "branch": "owner-only/R-GATE-no-branch",
+      "depends_on": [
+        "D-4",
+        "R-RECOMPUTE"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md 8 step 14"
+      ],
+      "acceptance": [
+        "AC-9: the live API sends the basis"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Unblocks the web's W-1."
+    },
+    {
+      "id": "F-0",
+      "title": "Design documents: LLD sections 1, 5, 6, 11 and 16 (criterion 14), decision 0006, runbook ('Backfill past days of a dataset'), plan",
+      "repo": "data-fetch-service",
+      "type": "design",
+      "stack": "S-FETCH-DESIGN",
+      "branch": "docs/yield-price-basis-fetch",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/data-puller-service-lld.md",
+        "docs/decisions/0006-deliver-bse-reported-trades.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Docs only; merge runs quality.yml only (no deploy).",
+      "actual_branch": "docs/yield-price-basis"
+    },
+    {
+      "id": "F-1",
+      "title": "The daily-icdm event: config/events.yaml, URN check, manifestInputs case (one job BSE_icdm{ddMMyyyy}.csv), BuildSubmission, client OpenAPI 1.1.0, schedules.tf precondition for exactly two schedules, smoke runner checks both, make sync-processing-docs from DPS main (submission OpenAPI 1.1.0), AGENTS.md BSE invariant",
+      "repo": "data-fetch-service",
+      "type": "code",
+      "stack": "S-FETCH",
+      "branch": "feat/yield-price-basis-daily-icdm",
+      "depends_on": [
+        "F-0",
+        "D-1b2"
+      ],
+      "estimated_prod_lines": 220,
+      "design_refs": [
+        "docs/specs/data-puller-service-lld.md 5, 6, 16"
+      ],
+      "acceptance": [
+        "AC-1: a ZIP with three members yields the icdm manifest; the submission carries the new URN, BSE inputs and subject; the schedule is enabled with ENABLE_BSE_SCHEDULE",
+        "Failure mode: a missing icdm member fails only that run"
+      ],
+      "test_ids": [
+        "criterion 14 (LLD 16)"
+      ],
+      "nfr": [
+        "config",
+        "compatibility",
+        "reliability",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Merge runs quality.yml only: it does not deploy. Starts after D-1b2 is merged and deployed (Deploy and Smoke green on its merge SHA), because this service answers 400 for an unknown dataset and the fetch service treats that as terminal. No new IAM statement. The fetch repository has no test-ID catalogue: criterion 14 of its LLD section 16 is the test reference; tests are unit tests in internal/config, pull, delivery, api and smoke, the make test-integration composition test and mocked terraform test."
+    },
+    {
+      "id": "R-FETCH",
+      "title": "OWNER: Actions, Release (release.yml: package, plan, apply) from fetch main, after F-1 merged and with the reprocess dataset filter of LLD 25.2 on data-processing-service main; then check the next weekday's 20:05 IST daily-icdm run completed and its job there is COMPLETED (agents never run it)",
+      "repo": "data-fetch-service",
+      "type": "release",
+      "stack": "S-R-FETCH",
+      "branch": "owner-only/R-FETCH-no-branch",
+      "depends_on": [
+        "F-1"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-price-basis-hld.md 8 step 5"
+      ],
+      "acceptance": [
+        "AC-1: the first daily-icdm run after the release is delivered and ingested"
+      ],
+      "test_ids": [
+        "U-ADM-07",
+        "I-ADM-08"
+      ],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "PRECONDITION (cross-feature): the dataset filter of LLD 25.2 is on DPS main, either in bond-page-data's D-3a (not yet built; its task list in origin/main does not name the filter, so D-3a's implementer must read LLD 25.2 as amended in D-0) or in this feature's D-1b2. The orchestrator verifies by reading origin/main's ReadmitStoredJobs and U-ADM-07/I-ADM-08 before asking the owner. Rollback: Release from the earlier commit."
+    },
+    {
+      "id": "F-2",
+      "title": "Close the plan: move docs/plans/active/yield-price-basis.md to docs/plans/completed/ and record the release in implementation-status.md",
+      "repo": "data-fetch-service",
+      "type": "docs",
+      "stack": "S-FETCH-CLOSE",
+      "branch": "docs/yield-price-basis-fetch-close",
+      "depends_on": [
+        "R-FETCH"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/yield-price-basis.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Last fetch task. Merge runs quality.yml only."
+    },
+    {
+      "id": "W-0",
+      "title": "Design documents: LLD sections 3.1, 4.2 ('Price basis', the ytm topic), 5 (read OpenAPI 1.10.0) and 11, decision 0019, test IDs U-WEB-47, U-WEB-48, I-WEB-27, plan",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "S-WEB-DESIGN",
+      "branch": "docs/yield-price-basis-web",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md",
+        "docs/decisions/0019-render-price-basis.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Docs only; the merge redeploys the unchanged site. Branches from main after bond-page-data's W-0.",
+      "actual_branch": "docs/yield-price-basis"
+    },
+    {
+      "id": "W-1",
+      "title": "Resync to read OpenAPI 1.10.0: sync_dps_openapi.sh copy and provenance, regenerated types, view types and shape checks with priceBasis and priceBasisSource, fixtures; renders nothing new",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "S-WEB",
+      "branch": "feat/yield-price-basis-resync",
+      "depends_on": [
+        "W-0",
+        "R-GATE"
+      ],
+      "estimated_prod_lines": 80,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 5"
+      ],
+      "acceptance": [
+        "AC-10 (contract): the shape check requires priceBasis and priceBasisSource; make check-contracts DPS_DIR=<checkout> passes against 1.10.0 as PR evidence"
+      ],
+      "test_ids": [
+        "C-WEB-01",
+        "C-WEB-02"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "EXTERNAL DEPENDENCY: bond-page-data's W-1 (resync to 1.9.0) merged first; branch from an up-to-date main, not from W-0. Merge deploys the site. Rollback: revert W-2, then W-1, before DPS reverts D-4."
+    },
+    {
+      "id": "W-2",
+      "title": "Render: priceBasisText, ytmKeyFigure.basis, one line in BondPage for DIRTY or ACCRETED (none for CLEAN), the ytm topic text for every basis and the default; closes the web plan (move to docs/plans/completed/, status file)",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB",
+      "branch": "feat/yield-price-basis-render",
+      "depends_on": [
+        "W-1"
+      ],
+      "estimated_prod_lines": 110,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 3.1, 4.2, 11"
+      ],
+      "acceptance": [
+        "AC-10: the bond page shows one short line for a non-clean basis (for example 'BSE price includes accrued interest (inferred)'), none for CLEAN/DEFAULT; the ytm explanation covers every basis; the browser does no arithmetic and 'You pay' is unchanged"
+      ],
+      "test_ids": [
+        "U-WEB-47",
+        "U-WEB-48",
+        "I-WEB-27",
+        "S-WEB-01"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Last web task. Merge deploys; deploy.yml runs S-WEB-01."
+    }
+  ]
+}
