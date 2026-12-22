@@ -311,8 +311,9 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
     security(B);
     summary(A, "2026-06-10", "BSE", "1");
     summary(A, "2026-06-12", "BSE", "1");
+    // Review R1: B's BSE summary makes 06-13 the anchor, so A's later NSE row is inside it
     summary(A, "2026-06-13", "NSE", "1");
-    summary(B, "2026-06-12", "BSE", "1");
+    summary(B, "2026-06-13", "BSE", "1");
     jdbc.sql(
             """
             UPDATE securities_data.security_daily_market_summaries
@@ -325,9 +326,12 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
         .param("isin", A)
         .update();
 
-    List<ScreenerSecurityRow> rows = source.load(AS_OF).securities();
+    ScreenerLoad load = source.load(AS_OF);
+    List<ScreenerSecurityRow> rows = load.securities();
 
+    assertThat(load.anchorDate()).isEqualTo(LocalDate.parse("2026-06-13"));
     ScreenerSecurityRow row = rows.getFirst();
+    assertThat(row.lastTrade().tradeDate()).isEqualTo(LocalDate.parse("2026-06-12"));
     assertThat(row.bondName()).isEqualTo("SHRIRAM FINANCE LIMITED TR-I SR-V 9.4 NCD 12JL28");
     assertThat(row.bseShortName()).isEqualTo("SFL-9.4-28");
     assertThat(row.formerIssuerNames())
