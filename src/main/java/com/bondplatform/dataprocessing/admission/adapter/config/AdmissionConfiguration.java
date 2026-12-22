@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.admission.adapter.config;
 
+import com.bondplatform.dataprocessing.admission.application.ReadmissionTelemetry;
 import com.bondplatform.dataprocessing.admission.application.ReadmitStoredJobs;
 import com.bondplatform.dataprocessing.admission.application.ReprocessCatchUp;
 import com.bondplatform.dataprocessing.admission.domain.SubmissionValidator;
@@ -8,6 +9,7 @@ import com.bondplatform.dataprocessing.job.application.IngestionRequestRepositor
 import com.bondplatform.dataprocessing.outbox.application.OutboxDeliveryStore;
 import com.bondplatform.dataprocessing.outbox.application.OutboxDispatcher;
 import com.bondplatform.dataprocessing.outbox.application.OutboxEventStore;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import com.bondplatform.dataprocessing.shared.supplier.IdSupplier;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -31,8 +33,8 @@ public class AdmissionConfiguration {
 
   /**
    * Returns the readmission of stored jobs, one read-committed transaction per ordering group (LLD
-   * section 25.2), with its catch-up delivery through the outbox dispatcher (section 25.3); no
-   * entry point calls it yet.
+   * section 25.2), with its catch-up delivery through the outbox dispatcher (section 25.3) and its
+   * log lines and metric (section 25.6); {@code SourceReprocessHandler} calls it.
    */
   @Bean
   public ReadmitStoredJobs readmitStoredJobs(
@@ -43,7 +45,9 @@ public class AdmissionConfiguration {
       OutboxDispatcher dispatcher,
       PlatformTransactionManager transactionManager,
       Clock clock,
+      Metrics metrics,
       IdSupplier idSupplier) {
+    ReadmissionTelemetry telemetry = new ReadmissionTelemetry(metrics);
     TransactionTemplate transactions = new TransactionTemplate(transactionManager);
     transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     return new ReadmitStoredJobs(
@@ -51,7 +55,8 @@ public class AdmissionConfiguration {
         requests,
         outbox,
         deliveries,
-        new ReprocessCatchUp(requests, deliveries, dispatcher, clock),
+        new ReprocessCatchUp(requests, deliveries, dispatcher, telemetry, clock),
+        telemetry,
         transactions,
         clock,
         idSupplier);

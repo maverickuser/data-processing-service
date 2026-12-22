@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -53,7 +54,8 @@ import org.springframework.transaction.support.TransactionOperations;
  * ReprocessCatchUp}) and admits nothing while any of it stays pending. It stops starting groups at
  * its deadline, after a send that failed after a commit, and after a lock timeout or another
  * temporary database failure, which roll back only the group in progress (LLD section 25.3). Any
- * other failure propagates.
+ * other failure propagates. Each committed group is reported to {@link ReadmissionTelemetry}, and
+ * so is each send that failed (LLD section 25.6).
  */
 public class ReadmitStoredJobs {
 
@@ -71,6 +73,7 @@ public class ReadmitStoredJobs {
   private final OutboxEventStore outbox;
   private final OutboxDeliveryStore deliveries;
   private final ReprocessCatchUp catchUp;
+  private final ReadmissionTelemetry telemetry;
   private final TransactionOperations transactions;
   private final Clock clock;
   private final IdSupplier idSupplier;
@@ -82,6 +85,7 @@ public class ReadmitStoredJobs {
       OutboxEventStore outbox,
       OutboxDeliveryStore deliveries,
       ReprocessCatchUp catchUp,
+      ReadmissionTelemetry telemetry,
       TransactionOperations transactions,
       Clock clock,
       IdSupplier idSupplier) {
@@ -90,6 +94,7 @@ public class ReadmitStoredJobs {
     this.outbox = outbox;
     this.deliveries = deliveries;
     this.catchUp = catchUp;
+    this.telemetry = telemetry;
     this.transactions = transactions;
     this.clock = clock;
     this.idSupplier = idSupplier;
@@ -109,32 +114,35 @@ public class ReadmitStoredJobs {
       Instant deadline) {
     ReadmissionCounts counts = ReadmissionCounts.NONE;
     OrderingGroup cursor = afterGroup;
-    int delivered = 0;
+    AtomicInteger delivered = new AtomicInteger();
     try {
-      ReprocessCatchUp.Result caughtUp = catchUp.deliver(label, deadline);
-      delivered = caughtUp.delivered();
+      ReprocessCatchUp.Result caughtUp = catchUp.deliver(label, deadline, delivered::addAndGet);
       if (caughtUp.stopReason() != null) {
-        return stopped(cursor, caughtUp.stopReason(), counts, 0, delivered);
+        return stopped(cursor, caughtUp.stopReason(), counts, 0, delivered.get());
       }
       List<OrderingGroup> page;
       do {
         page = requests.findOrderingGroups(dataset.urn(), cursor, GROUP_PAGE_SIZE);
         for (OrderingGroup group : page) {
           if (!clock.instant().isBefore(deadline)) {
-            return stopped(cursor, ReprocessStopReason.TIME_BUDGET, counts, 0, delivered);
+            return stopped(cursor, ReprocessStopReason.TIME_BUDGET, counts, 0, delivered.get());
           }
           Admission admission = admitGroup(dataset, label, group);
           counts = counts.plus(admission.outcome());
           cursor = group;
+          telemetry.groupCommitted(
+              dataset, admission.outcome(), admission.job(), admission.original());
           UUID event = admission.event();
-          if (event != null && !deliveries.findPending(List.of(event)).isEmpty()) {
-            return stopped(cursor, ReprocessStopReason.SEND_FAILED, counts, 1, delivered);
+          JobId job = admission.job();
+          if (event != null && job != null && !deliveries.findPending(List.of(event)).isEmpty()) {
+            telemetry.eventNotSent(job);
+            return stopped(cursor, ReprocessStopReason.SEND_FAILED, counts, 1, delivered.get());
           }
         }
       } while (page.size() == GROUP_PAGE_SIZE);
-      return new ReadmissionBatch(true, null, null, counts, 0, delivered);
+      return new ReadmissionBatch(true, null, null, counts, 0, delivered.get());
     } catch (CannotAcquireLockException e) {
-      return stopped(cursor, ReprocessStopReason.LOCK_TIMEOUT, counts, 0, delivered);
+      return stopped(cursor, ReprocessStopReason.LOCK_TIMEOUT, counts, 0, delivered.get());
     } catch (TransientDataAccessException
         | DataAccessResourceFailureException
         | RecoverableDataAccessException
@@ -143,7 +151,7 @@ public class ReadmitStoredJobs {
       // A lost connection fails the commit or the rollback (TransactionSystemException). One lost
       // at commit may have committed the group; the next invocation then skips it by step 4, and
       // its catch-up sends its event.
-      return stopped(cursor, ReprocessStopReason.DATABASE_ERROR, counts, 0, delivered);
+      return stopped(cursor, ReprocessStopReason.DATABASE_ERROR, counts, 0, delivered.get());
     }
   }
 
@@ -171,12 +179,17 @@ public class ReadmitStoredJobs {
         transactions.execute(transaction -> decideAndAdmit(dataset, label, group)));
   }
 
-  /** A group's outcome and, when a job was admitted, the ID of its dispatch event. */
-  private record Admission(ReadmissionOutcome outcome, @Nullable UUID event) {
+  /**
+   * A group's outcome; the reprocess job and its candidate unless skipped; and, when a job was
+   * admitted, the ID of its dispatch event.
+   */
+  private record Admission(
+      ReadmissionOutcome outcome,
+      @Nullable JobId job,
+      @Nullable JobId original,
+      @Nullable UUID event) {
 
-    Admission(ReadmissionOutcome outcome) {
-      this(outcome, null);
-    }
+    static final Admission SKIPPED = new Admission(ReadmissionOutcome.SKIPPED, null, null, null);
   }
 
   private Admission decideAndAdmit(
@@ -184,7 +197,7 @@ public class ReadmitStoredJobs {
     requests.lockOrderingGroup(group);
     Optional<StoredSubmission> found = requests.findLatestCompleted(dataset.urn(), group);
     if (found.isEmpty()) {
-      return new Admission(ReadmissionOutcome.SKIPPED);
+      return Admission.SKIPPED;
     }
     StoredSubmission candidate = found.get();
     PinnedContracts current = contracts.contractsFor(dataset.urn());
@@ -192,24 +205,23 @@ public class ReadmitStoredJobs {
     if (candidate.sourceContract().equals(current.source().id())
         || candidate.submittedAt().isBefore(now.minus(FILES_KEPT))
         || requests.hasLaterJobNotFailed(dataset.urn(), group, candidate.acceptanceSequence())) {
-      return new Admission(ReadmissionOutcome.SKIPPED);
+      return Admission.SKIPPED;
     }
     NewIngestionRequest request = readmissionOf(candidate, label, current, now);
-    Optional<ReadmissionOutcome> earlier = earlierOutcome(request);
+    Optional<Admission> earlier = earlierOutcome(request, candidate.id());
     if (earlier.isPresent()) {
-      return new Admission(earlier.get());
+      return earlier.get();
     }
     Optional<AcceptedRequest> stored = requests.insertIfAbsent(request);
     if (stored.isEmpty()) {
       // Something with the same key or event identity was committed after the lookup.
-      return earlierOutcome(request)
-          .map(Admission::new)
+      return earlierOutcome(request, candidate.id())
           .orElseThrow(
               () -> new IllegalStateException("A readmission was neither stored nor found"));
     }
     UUID event = idSupplier.nextId();
     outbox.append(AdmitSubmission.dispatchEvent(event, stored.get()));
-    return new Admission(ReadmissionOutcome.ADMITTED, event);
+    return new Admission(ReadmissionOutcome.ADMITTED, stored.get().id(), candidate.id(), event);
   }
 
   /**
@@ -218,7 +230,7 @@ public class ReadmitStoredJobs {
    * @throws IllegalStateException if a job shares only the key or only the event identity, or two
    *     jobs share them: the identity was not given by this command
    */
-  private Optional<ReadmissionOutcome> earlierOutcome(NewIngestionRequest request) {
+  private Optional<Admission> earlierOutcome(NewIngestionRequest request, JobId original) {
     List<AcceptedRequest> found =
         requests.findByIdempotencyKeyOrEvent(
             request.idempotencyKey(), request.eventSource(), request.eventId());
@@ -235,10 +247,11 @@ public class ReadmitStoredJobs {
       // The message names no identity: both hold the owner's label (LLD section 25.6).
       throw new IllegalStateException("A reprocess identity is held by another job");
     }
-    return Optional.of(
+    ReadmissionOutcome outcome =
         existing.status() == JobStatus.FAILED
             ? ReadmissionOutcome.PREVIOUSLY_FAILED
-            : ReadmissionOutcome.ALREADY_ADMITTED);
+            : ReadmissionOutcome.ALREADY_ADMITTED;
+    return Optional.of(new Admission(outcome, existing.id(), original, null));
   }
 
   /**
