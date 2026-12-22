@@ -200,8 +200,8 @@
       "nfr": [
         "runbook"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/151",
       "reviewed_sha": null,
       "notes": "Docs only; the merge redeploys unchanged code. Merge first: bond-page-data's D-3a reads LLD 25.2 as amended here, so this must be on main before D-3a is built. The runbook entry 'A bond's basis looks wrong' is LLD 26.8."
     },
@@ -827,8 +827,8 @@
       "nfr": [
         "runbook"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-fetch-service/pull/33",
       "reviewed_sha": null,
       "notes": "Docs only; merge runs quality.yml only (no deploy)."
     },
@@ -931,8 +931,8 @@
       "acceptance": [],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/58",
       "reviewed_sha": null,
       "notes": "Docs only; the merge redeploys the unchanged site. Branches from main after bond-page-data's W-0."
     },
