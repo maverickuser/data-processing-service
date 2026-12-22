@@ -3284,7 +3284,7 @@ GRANT SELECT, INSERT, UPDATE ON securities_data.security_price_bases TO processi
 
 ### 26.3 Contracts
 
-**`bse-icdm-csv-v1`** (stage 1; proposed text, added to `contracts/` by task D-1b together with `scripts/check_contracts.rb`'s expected list and AGENTS.md's contract count, because `make check-contracts` requires exactly the listed files):
+**`bse-icdm-csv-v1`** (stage 1; `contracts/bse-icdm-csv-v1.yaml`, added by task D-1b1 together with `scripts/check_contracts.rb`'s expected list, because `make check-contracts` requires exactly the listed files):
 
 ```yaml
 id: bse-icdm-csv
@@ -3302,7 +3302,7 @@ fields:
   maturity_date:          { header: Maturity Date,          type: date,    requiredValue: false, normalize: [trim, blankToNull, slashDateToDash], onInvalid: ignoreValue }
   last_traded_price:      { header: LTP,                    type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
   weighted_average_price: { header: Weighted Average Price, type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
-  weighted_average_yield: { header: Weighted Average Yield, type: percent, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], onInvalid: ignoreValue }
+  weighted_average_yield: { header: Weighted Average Yield, type: percent, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative], onInvalid: ignoreValue }
   turnover_lakh:          { header: Turnover (Rs. Lakh),    type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
   isin:                   { header: ISIN No.,               type: text,    requiredValue: true,  normalize: [trim, blankToNull, uppercase] }
   face_value:             { header: Face Value,             type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
@@ -3343,6 +3343,8 @@ Fixed in code and specified here, as for the bhavcopy: only accepted rows are ma
 **Submission OpenAPI 1.1.0** (`data-processing-service-openapi.yaml` and its JSON twin, written by D-1b; additive): `SubmissionData.event_type` enum gains `daily-icdm`; `SubmissionEvent.dataschema` enum gains `urn:bond-platform:dataset:bse-icdm-trades`; the single `if bse-debt-trades / else nsdl` pair becomes three `if`/`then` pairs in `allOf` (each URN with its event type and subject pattern; `daily-icdm` takes `BseInputs` and the subject pattern `^exchange/BSE/trade-date/[0-9]{4}-[0-9]{2}-[0-9]{2}$`). A submission valid under 1.0.0 stays valid. The fetch service re-syncs its copy with its own documentation sync target in its task F-1.
 
 **Test fixture.** `src/test/resources/fixtures/bse/BSE_icdm01102026.csv`: the real header, real rows of the 1 October 2026 file (public market data, trimmed to the rows the tests need) and the file's real tail byte for byte (the CRLF blank lines and the `NOTE:-` record), so U-CSV-15 and I-CSV-11 prove the footer rule on BSE's own bytes. The bhavcopy fixture's real header is `bond-page-data`'s task D-2 (`bse-debt-bhavcopy-csv-v3`), which this feature does not touch.
+
+**Delivered by D-1b1 (corrections to the text above).** (1) The contract model's CSV types were `text`, `decimal`, `integer` and `percent`; `maturity_date` needs `date`, so a CSV field may now be `date`: after its normalizers the text goes through `DateParser` (the same one as JSON fields) and the canonical value is ISO `YYYY-MM-DD`; an invalid date is `INVALID_DATE`, and with `onInvalid: ignoreValue` drops only that value. A date field takes no number rules. (2) `weighted_average_yield` also lists `validate: [nonNegative]`, because every number field of a CSV contract must (startup check); a negative yield therefore drops the value, like a bad one. (3) `InternalModel` gains the target `securities_data.security_reported_trade_summaries` (fields `isin`, `securityCode`, `couponRate`, `maturityDate`, `lastTradedPrice`, `weightedAveragePrice`, `weightedAverageYield`, `turnoverLakh`, `faceValue`), and a mapping of a `bse-icdm-trades` source must target it while every other CSV mapping still must target the daily summaries. (4) `slashDateToDash` changes only text that is entirely `DD/MM/YYYY` (two, two and four digits). (5) `CsvFileReader.Outcome.Completed` and `CsvCanonicalizer.Outcome.Completed` carry `footerRecords` (0 without a footer rule); the record numbers of the `MALFORMED_CSV` detail count footer records as records. (6) The pair `bse-icdm-csv-v1`/`bse-icdm-mapping-v1` is not yet in `data-processing.contracts` of `application.yaml`: D-1b2 adds it with `InputRules.BSE_ICDM_TRADES` and the handler, so until then no deployment loads, admits or processes the dataset; `make check-contracts` and the unit tests load the files from the classpath.
 
 ### 26.4 Deciding a bond's price basis
 

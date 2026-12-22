@@ -36,6 +36,19 @@ class JobCountsTest {
             "fieldsRejected");
   }
 
+  // U-CON-07
+  @Test
+  void reportedTradesJobsShowTheFourCsvCountsInOrder() {
+    assertThat(
+            JobCounts.ofFinished(
+                "urn:bond-platform:dataset:bse-icdm-trades", Map.of("acceptedRows", 3L)))
+        .containsExactly(
+            new AbstractMap.SimpleEntry<>("sourceRecords", null),
+            Map.entry("acceptedRows", 3L),
+            new AbstractMap.SimpleEntry<>("invalidRows", null),
+            new AbstractMap.SimpleEntry<>("supersededRows", null));
+  }
+
   @Test
   void datasetWithoutAgreedCountsHasNone() {
     assertThat(JobCounts.ofFinished("urn:bond-platform:dataset:other", null)).isNull();

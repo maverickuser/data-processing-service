@@ -34,6 +34,18 @@ class CheckContractsTest(unittest.TestCase):
         os.remove(self.path("contracts", "nsdl-security-mapping-v4.yaml"))
         self.assertEqual(self.run_check().returncode, 1)
 
+    def test_missing_reported_trades_contract_fails(self):
+        os.remove(self.path("contracts", "bse-icdm-csv-v1.yaml"))
+        self.assertEqual(self.run_check().returncode, 1)
+
+    def test_reported_trades_mapping_naming_another_source_fails(self):
+        target = self.path("contracts", "bse-icdm-mapping-v1.yaml")
+        with open(target, encoding="utf-8") as handle:
+            text = handle.read().replace("sourceContract: bse-icdm-csv-v1", "sourceContract: nope-v1")
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        self.assertEqual(self.run_check().returncode, 1)
+
     def test_unexpected_contract_fails(self):
         with open(self.path("contracts", "extra-v1.yaml"), "w", encoding="utf-8") as handle:
             handle.write("id: extra\nversion: v1\n")

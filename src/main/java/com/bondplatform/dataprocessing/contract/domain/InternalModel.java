@@ -19,6 +19,10 @@ public final class InternalModel {
   public static final String DAILY_MARKET_SUMMARIES =
       "securities_data.security_daily_market_summaries";
 
+  /** The table that holds one BSE reported-trades row per security, trade date, and exchange. */
+  public static final String REPORTED_TRADE_SUMMARIES =
+      "securities_data.security_reported_trade_summaries";
+
   /** The table that holds one row per security. */
   public static final String SECURITIES = "securities_data.securities";
 
@@ -52,6 +56,18 @@ public final class InternalModel {
                   Map.entry("tradedVolume", FieldType.INTEGER),
                   Map.entry("numberOfTrades", FieldType.INTEGER),
                   Map.entry("turnover", FieldType.DECIMAL),
+                  Map.entry("faceValue", FieldType.DECIMAL))),
+          REPORTED_TRADE_SUMMARIES,
+          Target.record(
+              Map.ofEntries(
+                  Map.entry("isin", FieldType.TEXT),
+                  Map.entry("securityCode", FieldType.TEXT),
+                  Map.entry("couponRate", FieldType.PERCENT),
+                  Map.entry("maturityDate", FieldType.DATE),
+                  Map.entry("lastTradedPrice", FieldType.DECIMAL),
+                  Map.entry("weightedAveragePrice", FieldType.DECIMAL),
+                  Map.entry("weightedAverageYield", FieldType.PERCENT),
+                  Map.entry("turnoverLakh", FieldType.DECIMAL),
                   Map.entry("faceValue", FieldType.DECIMAL))),
           SECURITIES,
           Target.record(

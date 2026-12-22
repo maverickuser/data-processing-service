@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.canonical.domain;
 
+import com.bondplatform.dataprocessing.contract.domain.DateParser;
 import com.bondplatform.dataprocessing.contract.domain.ExactNumbers;
 import com.bondplatform.dataprocessing.contract.domain.FieldResult;
 import com.bondplatform.dataprocessing.contract.domain.FieldType;
@@ -12,6 +13,7 @@ import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
 import com.bondplatform.dataprocessing.shared.domain.Percent;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,21 +76,14 @@ public final class CsvRowValidator {
   /** One field's contract entry with its normalizer chain and number validators resolved. */
   private record FieldRules(CsvField field, Normalizer normalizer, NumberValidator validator) {
 
-    FieldRules {
-      switch (field.type()) {
-        case TEXT, DECIMAL, INTEGER, PERCENT -> {}
-        default ->
-            throw new IllegalArgumentException(
-                "CSV field " + field.name() + " has unsupported type " + field.type());
-      }
-    }
-
     CanonicalField validate(CsvCell cell) {
       return switch (normalizer.normalize(cell.value())) {
         case FieldResult.Valid<String> valid ->
-            field.type() == FieldType.TEXT
-                ? result(cell, valid.value(), valid.value(), List.of())
-                : number(cell, valid.value());
+            switch (field.type()) {
+              case TEXT -> result(cell, valid.value(), valid.value(), List.of());
+              case DATE -> date(cell, valid.value());
+              default -> number(cell, valid.value());
+            };
         case FieldResult.NoValue<String> ignored ->
             result(
                 cell,
@@ -101,6 +96,16 @@ public final class CsvRowValidator {
                     : List.of());
         case FieldResult.Rejected<String> rejected -> result(cell, null, null, issue(rejected));
       };
+    }
+
+    /** Parses a date with the shared date parser; the canonical value is ISO {@code YYYY-MM-DD}. */
+    private CanonicalField date(CsvCell cell, String normalized) {
+      FieldResult<LocalDate> parsed = DateParser.parse(normalized);
+      if (parsed instanceof FieldResult.Rejected<LocalDate> rejected) {
+        return result(cell, normalized, null, issue(rejected));
+      }
+      return result(
+          cell, normalized, ((FieldResult.Valid<LocalDate>) parsed).value().toString(), List.of());
     }
 
     /** Parses exactly, then applies the contract's number validators to the parsed value. */

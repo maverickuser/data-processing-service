@@ -82,13 +82,19 @@ public final class YamlContractLoader {
         fields.keys().stream().map(name -> csvField(name, fields.mapping(name))).toList();
     List<RowRule> rowRules =
         root.mappingList("rowRules").stream().map(YamlContractLoader::rowRule).toList();
+    YamlMapping file = root.mapping("file").allowingOnly("maxBytes", "footer");
     return new SourceContract.Csv(
         id,
         dataset,
-        root.mapping("file").allowingOnly("maxBytes").wholeNumber("maxBytes"),
+        file.wholeNumber("maxBytes"),
         csvFields,
         rowRules,
-        root.mapping("duplicates").allowingOnly("key").text("key"));
+        root.mapping("duplicates").allowingOnly("key").text("key"),
+        file.has("footer")
+            ? guarded(
+                file.location() + ".footer",
+                () -> SourceContract.FooterRule.fromContractName(file.text("footer")))
+            : null);
   }
 
   private static CsvField csvField(String name, YamlMapping field) {

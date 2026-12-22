@@ -171,9 +171,12 @@ class ContractPairValidationTest {
   }
 
   @Test
-  void typeThatCsvDoesNotSupportIsReported() {
-    assertThat(sourceProblems(CSV_SOURCE.replace("type: text", "type: date")))
-        .contains("field 'isin' has type date, which CSV does not support");
+  void dateFieldIsNotNumericSoItTakesNoNumberValidator() {
+    assertThat(
+            sourceProblems(
+                CSV_SOURCE.replace("Open Price, type: decimal", "Open Price, type: date")))
+        .contains("field 'open_price' has number validators but is not a number")
+        .noneMatch(problem -> problem.contains("does not support"));
   }
 
   @Test

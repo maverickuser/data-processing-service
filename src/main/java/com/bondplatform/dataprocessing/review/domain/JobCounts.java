@@ -16,6 +16,8 @@ public final class JobCounts {
       Map.of(
           "urn:bond-platform:dataset:bse-debt-trades",
           List.of("sourceRecords", "acceptedRows", "invalidRows", "supersededRows"),
+          "urn:bond-platform:dataset:bse-icdm-trades",
+          List.of("sourceRecords", "acceptedRows", "invalidRows", "supersededRows"),
           "urn:bond-platform:dataset:nsdl-security",
           List.of(
               "filesListed",

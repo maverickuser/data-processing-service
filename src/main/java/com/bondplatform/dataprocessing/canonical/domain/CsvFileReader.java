@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.canonical.domain;
 
 import com.bondplatform.dataprocessing.contract.domain.SourceContract;
+import com.bondplatform.dataprocessing.contract.domain.SourceContract.FooterRule;
 import com.bondplatform.dataprocessing.shared.domain.ErrorCode;
 import java.io.IOException;
 import java.io.InputStream;
@@ -11,8 +12,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.apache.commons.csv.CSVFormat;
@@ -29,12 +32,19 @@ import org.apache.commons.csv.CSVRecord;
  * has a record with another number of cells than the header, lacks a selected header, repeats a
  * header, or has no data record.
  *
+ * <p>A contract that names the {@code bseNote} footer rule (LLD sections 5.1 and 26.3) has every
+ * record of exactly one cell whose trimmed text starts with {@code NOTE:-} held back: if the file
+ * ends after such records they are footer records, skipped and counted apart, never rows and never
+ * errors; if a data record follows one, the file is rejected as {@code MALFORMED_CSV} by that
+ * record's cell count. A contract without a footer rule reads exactly as before.
+ *
  * <p>A rejection can come after rows were handed over, because a problem late in the file is only
  * found there. The caller must therefore treat rows as provisional until the read completes.
  */
 public final class CsvFileReader {
 
   private static final char BYTE_ORDER_MARK = '﻿';
+  private static final String NOTE_PREFIX = "NOTE:-";
   private static final CSVFormat RFC_4180 =
       CSVFormat.RFC4180.builder().setIgnoreEmptyLines(true).get();
 
@@ -43,7 +53,7 @@ public final class CsvFileReader {
   /**
    * Reads the file and passes every data record's selected cells to {@code rows}, in file order.
    *
-   * @return the number of data records, or why the file is rejected
+   * @return the number of data records and footer records, or why the file is rejected
    */
   public static Outcome read(
       InputStream content, SourceContract.Csv contract, Consumer<CsvRow> rows) {
@@ -64,31 +74,34 @@ public final class CsvFileReader {
       }
       CsvHeader header = ((CsvHeader.Resolution.Resolved) resolution).header();
       long count = 0;
+      List<Long> footers = new ArrayList<>();
       while (records.hasNext()) {
         CSVRecord record = records.next();
-        count++;
-        // The header is record 1 (LLD section 4.2); blank lines are not records.
-        long recordNumber = count + 1;
+        // The header is record 1 (LLD section 4.2); blank lines are not records. A held-back
+        // footer record is a record of the file but not a data record.
+        long recordNumber = count + footers.size() + 2;
         if (hasNul(record)) {
           return rejected(
               ErrorCode.MALFORMED_CSV, "Record " + recordNumber + " has a NUL character (U+0000)");
         }
-        if (record.size() != header.columnCount()) {
-          return rejected(
-              ErrorCode.MALFORMED_CSV,
-              "Record "
-                  + recordNumber
-                  + " has "
-                  + record.size()
-                  + " cells, but the header has "
-                  + header.columnCount());
+        if (contract.footer() == FooterRule.BSE_NOTE && isNote(record, header)) {
+          footers.add(recordNumber);
+          continue;
         }
+        if (!footers.isEmpty()) {
+          // A footer is only trailing: a data record after it makes it a short record.
+          return cellCountMismatch(footers.getFirst(), 1, header);
+        }
+        if (record.size() != header.columnCount()) {
+          return cellCountMismatch(recordNumber, record.size(), header);
+        }
+        count++;
         rows.accept(new CsvRow(recordNumber, selected(record, header)));
       }
       if (count == 0) {
         return rejected(ErrorCode.EMPTY_FILE, "The file has a header and no data record");
       }
-      return new Outcome.Completed(count);
+      return new Outcome.Completed(count, footers.size());
     } catch (CharacterCodingException e) {
       return notUtf8();
     } catch (IOException | UncheckedIOException e) {
@@ -98,6 +111,23 @@ public final class CsvFileReader {
           ? notUtf8()
           : rejected(ErrorCode.MALFORMED_CSV, "The file is not valid CSV: broken quoting");
     }
+  }
+
+  private static boolean isNote(CSVRecord record, CsvHeader header) {
+    return header.columnCount() != 1
+        && record.size() == 1
+        && record.get(0).strip().startsWith(NOTE_PREFIX);
+  }
+
+  private static Outcome cellCountMismatch(long recordNumber, int cells, CsvHeader header) {
+    return rejected(
+        ErrorCode.MALFORMED_CSV,
+        "Record "
+            + recordNumber
+            + " has "
+            + cells
+            + " cells, but the header has "
+            + header.columnCount());
   }
 
   /** PostgreSQL text and JSONB cannot store U+0000, so a file holding it is malformed (AJ-6). */
@@ -152,8 +182,19 @@ public final class CsvFileReader {
   /** The outcome of reading a file. */
   public sealed interface Outcome {
 
-    /** Every record was read and handed over. */
-    record Completed(long rowCount) implements Outcome {}
+    /**
+     * Every record was read and handed over.
+     *
+     * @param rowCount the data records
+     * @param footerRecords the trailing footer records skipped under the contract's footer rule
+     */
+    record Completed(long rowCount, long footerRecords) implements Outcome {
+
+      /** Creates an outcome for a file without footer records. */
+      public Completed(long rowCount) {
+        this(rowCount, 0);
+      }
+    }
 
     /** The file is rejected; rows handed over before must be discarded. */
     record Rejected(FileRejection rejection) implements Outcome {}
