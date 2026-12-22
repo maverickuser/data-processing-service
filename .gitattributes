@@ -1,2 +1,3 @@
 # Contract hashes are taken over file bytes, so contracts are LF on every platform.
 contracts/*.yaml text eol=lf
+src/test/resources/fixtures/bse/BSE_icdm*.csv -text

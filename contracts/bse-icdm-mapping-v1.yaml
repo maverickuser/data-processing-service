@@ -1,0 +1,23 @@
+# Stage 2 (canonical -> internal model) for BSE reported-trades rows.
+# Consumes validated canonical rows only; performs no parsing or normalization.
+#
+# This file holds only what the service reads from it; an unknown key fails startup.
+# Fixed in code and specified in the LLD (section 26.3): only accepted rows are mapped, trade date
+# and exchange come from the manifest, rows are upserted on (isin, tradeDate, exchangeName) with
+# nulls overwriting, and an unknown ISIN creates nothing. There is no securityFields: the reported
+# coupon never changes a security's coupon rate.
+id: bse-icdm-mapping
+version: v1
+sourceContract: bse-icdm-csv-v1
+
+target: securities_data.security_reported_trade_summaries
+fields:
+  security_code: securityCode
+  coupon_rate: couponRate                    # { value, unit: PERCENT }, stored as coupon_rate_value
+  maturity_date: maturityDate
+  last_traded_price: lastTradedPrice
+  weighted_average_price: weightedAveragePrice
+  weighted_average_yield: weightedAverageYield
+  turnover_lakh: turnoverLakh
+  face_value: faceValue
+  isin: isin

@@ -206,8 +206,49 @@ class CsvRowValidatorTest {
         .hasMessage("Record 7 has no cell for turnover");
   }
 
+  // U-CSV-15
+  @ParameterizedTest
+  @CsvSource({"26/11/2028,2028-11-26", "26-11-2028,2028-11-26", "2028-11-26,2028-11-26"})
+  void dateFieldParsesToIsoText(String raw, String iso) {
+    CanonicalField date = validateListedOn(raw, false).field("listed_on");
+
+    assertThat(date.validationStatus()).isEqualTo(ValidationStatus.PASSED);
+    assertThat(date.parsedValue()).isEqualTo(iso);
+    assertThat(date.dataType()).isEqualTo(FieldType.DATE);
+  }
+
+  // U-CSV-15
   @Test
-  void typeCsvDoesNotSupportIsRefused() {
+  void invalidDateWithoutIgnoreValueQuarantinesTheRow() {
+    CanonicalRecord record = validateListedOn("31/02/2028", false);
+
+    assertThat(record.field("listed_on").validationStatus()).isEqualTo(ValidationStatus.FAILED);
+    assertThat(record.field("listed_on").parsedValue()).isNull();
+    assertThat(record.field("listed_on").errors())
+        .extracting(ValidationIssue::code)
+        .containsExactly(ErrorCode.INVALID_DATE);
+    assertThat(record.validationStatus()).isEqualTo(ValidationStatus.FAILED);
+  }
+
+  // U-CSV-15
+  @Test
+  void invalidDateWithIgnoreValueKeepsTheRow() {
+    CanonicalRecord record = validateListedOn("not a date", true);
+
+    assertThat(record.field("listed_on").validationStatus()).isEqualTo(ValidationStatus.IGNORED);
+    assertThat(record.validationStatus()).isEqualTo(ValidationStatus.PASSED);
+  }
+
+  // U-CSV-15
+  @Test
+  void blankDateIsNoValueAndPasses() {
+    CanonicalField date = validateListedOn("  ", false).field("listed_on");
+
+    assertThat(date.validationStatus()).isEqualTo(ValidationStatus.PASSED);
+    assertThat(date.parsedValue()).isNull();
+  }
+
+  private static CanonicalRecord validateListedOn(String raw, boolean ignoreInvalid) {
     SourceContract.Csv contract =
         new SourceContract.Csv(
             BhavcopyContract.CONTRACT.id(),
@@ -219,15 +260,23 @@ class CsvRowValidatorTest {
                     "Listed On",
                     FieldType.DATE,
                     false,
-                    List.of("trim"),
+                    List.of("trim", "blankToNull", "slashDateToDash"),
+                    List.of(),
+                    ignoreInvalid),
+                new SourceContract.CsvField(
+                    "isin",
+                    "ISIN No.",
+                    FieldType.TEXT,
+                    true,
+                    List.of("trim", "uppercase"),
                     List.of(),
                     false)),
             List.of(),
-            "listed_on");
-
-    assertThatThrownBy(() -> new CsvRowValidator(contract, RuleRegistry.standard()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("CSV field listed_on has unsupported type DATE");
+            "isin");
+    CsvRow row =
+        new CsvRow(
+            2, Map.of("listed_on", new CsvCell(1, raw), "isin", new CsvCell(2, "INE121A07QY9")));
+    return new CsvRowValidator(contract, RuleRegistry.standard()).validate(row);
   }
 
   @Test

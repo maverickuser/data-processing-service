@@ -29,6 +29,7 @@ public final class RuleRegistry {
             "trim", TextNormalizers.TRIM,
             "blankToNull", TextNormalizers.BLANK_TO_NULL,
             "uppercase", TextNormalizers.UPPERCASE,
+            "slashDateToDash", TextNormalizers.SLASH_DATE_TO_DASH,
             "normalizeGroupedNumber", NumberNormalizers.GROUPED_NUMBER,
             "stripTrailingPercent", NumberNormalizers.STRIP_TRAILING_PERCENT,
             "keepBeforeFirstPercent", NumberNormalizers.KEEP_BEFORE_FIRST_PERCENT,

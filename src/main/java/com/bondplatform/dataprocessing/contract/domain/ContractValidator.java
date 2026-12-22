@@ -39,8 +39,7 @@ public final class ContractValidator {
   private static final Set<String> PERCENT_NORMALIZERS =
       Set.of("stripTrailingPercent", "keepBeforeFirstPercent");
   private static final String NON_NEGATIVE = "nonNegative";
-  private static final Set<FieldType> CSV_TYPES =
-      Set.of(FieldType.TEXT, FieldType.DECIMAL, FieldType.INTEGER, FieldType.PERCENT);
+  private static final String REPORTED_TRADES = "urn:bond-platform:dataset:bse-icdm-trades";
   private static final Set<FieldType> JSON_TYPES =
       Set.of(FieldType.TEXT, FieldType.DATE, FieldType.DECIMAL, FieldType.PERCENT);
   private static final Set<FieldType> NUMERIC_TYPES =
@@ -125,10 +124,6 @@ public final class ContractValidator {
   private List<String> csvFieldProblems(CsvField field) {
     List<String> problems = new ArrayList<>();
     String at = "field '" + field.name() + "'";
-    if (!CSV_TYPES.contains(field.type())) {
-      problems.add(
-          at + " has type " + field.type().contractName() + ", which CSV does not support");
-    }
     unknownRule(() -> rules.normalizerFor(field.normalize()))
         .ifPresent(e -> problems.add(at + ": " + e));
     unknownRule(() -> rules.numberValidatorFor(field.validate()))
@@ -249,8 +244,14 @@ public final class ContractValidator {
                 canonical ->
                     problems.add(
                         "'" + canonical + "' is mapped by both fields and securityFields"));
+    boolean reported = source.dataset().value().equals(REPORTED_TRADES);
     problems.addAll(
-        recordProblems(mapping.primary(), InternalModel.DAILY_MARKET_SUMMARIES, summaryTypes));
+        recordProblems(
+            mapping.primary(),
+            reported
+                ? InternalModel.REPORTED_TRADE_SUMMARIES
+                : InternalModel.DAILY_MARKET_SUMMARIES,
+            summaryTypes));
     String keyTarget = mapping.primary().fields().get(source.duplicateKey());
     if (keyTarget != null && !keyTarget.equals("isin")) {
       problems.add("fields must map '" + source.duplicateKey() + "' to 'isin'");

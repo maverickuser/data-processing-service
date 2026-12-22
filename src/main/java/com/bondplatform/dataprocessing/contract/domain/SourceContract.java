@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.contract.domain;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A stage-1 contract: how to read one dataset's source files into validated canonical records.
@@ -23,6 +24,7 @@ public sealed interface SourceContract {
    * @param fields the selected columns, in contract order
    * @param rowRules comparisons between two fields of the same row
    * @param duplicateKey the canonical field whose repeats are resolved within a file
+   * @param footer the rule for records after the last data record, or {@code null} for none
    */
   record Csv(
       ContractId id,
@@ -30,13 +32,51 @@ public sealed interface SourceContract {
       long maxBytes,
       List<CsvField> fields,
       List<RowRule> rowRules,
-      String duplicateKey)
+      String duplicateKey,
+      @Nullable FooterRule footer)
       implements SourceContract {
 
     /** Copies the lists so the contract is immutable. */
     public Csv {
       fields = List.copyOf(fields);
       rowRules = List.copyOf(rowRules);
+    }
+
+    /** Creates a contract that has no footer rule. */
+    public Csv(
+        ContractId id,
+        DatasetUrn dataset,
+        long maxBytes,
+        List<CsvField> fields,
+        List<RowRule> rowRules,
+        String duplicateKey) {
+      this(id, dataset, maxBytes, fields, rowRules, duplicateKey, null);
+    }
+  }
+
+  /** The footer rules a CSV contract can name with {@code file.footer} (LLD section 5.1). */
+  enum FooterRule {
+    /** Trailing one-cell records whose text starts with {@code NOTE:-} are skipped and counted. */
+    BSE_NOTE("bseNote");
+
+    private final String contractName;
+
+    FooterRule(String contractName) {
+      this.contractName = contractName;
+    }
+
+    /**
+     * Returns the rule a contract names.
+     *
+     * @throws IllegalArgumentException if no rule has that name
+     */
+    public static FooterRule fromContractName(String name) {
+      for (FooterRule rule : values()) {
+        if (rule.contractName.equals(name)) {
+          return rule;
+        }
+      }
+      throw new IllegalArgumentException("Unknown footer rule: " + name);
     }
   }
 

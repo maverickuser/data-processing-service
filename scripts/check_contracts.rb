@@ -19,6 +19,11 @@ ROOT = ARGV[0] || '.'
 SOURCE_CONTRACTS = %w[bse-debt-bhavcopy-csv-v2 bse-debt-bhavcopy-csv-v3 nsdl-security-json-v4 nsdl-security-json-v5].freeze
 MAPPING_CONTRACTS = %w[bse-debt-bhavcopy-mapping-v2 bse-debt-bhavcopy-mapping-v3 nsdl-security-mapping-v4 nsdl-security-mapping-v5].freeze
 OPENAPI_DOCUMENTS = %w[data-processing-service-openapi data-processing-service-read-openapi].freeze
+# The reported-trades dataset (decision 0027): its contracts are added to the lists above.
+REPORTED_TRADES_SOURCE_CONTRACTS = %w[bse-icdm-csv-v1].freeze
+REPORTED_TRADES_MAPPING_CONTRACTS = %w[bse-icdm-mapping-v1].freeze
+ALL_SOURCE_CONTRACTS = (SOURCE_CONTRACTS + REPORTED_TRADES_SOURCE_CONTRACTS).freeze
+ALL_MAPPING_CONTRACTS = (MAPPING_CONTRACTS + REPORTED_TRADES_MAPPING_CONTRACTS).freeze
 
 # JSON Schema 2020-12 keywords (core, applicator, unevaluated, validation, format, content and
 # meta-data vocabularies) plus the fixed fields OpenAPI 3.1 adds to its Schema Object.
@@ -52,7 +57,7 @@ end
 
 def contract_failures(root)
   failures = []
-  expected = (SOURCE_CONTRACTS + MAPPING_CONTRACTS).sort
+  expected = (ALL_SOURCE_CONTRACTS + ALL_MAPPING_CONTRACTS).sort
   found = Dir[File.join(root, 'contracts', '*.yaml')].map { |path| File.basename(path, '.yaml') }.sort
   failures << "contracts/: expected #{expected.join(', ')} but found #{found.join(', ')}" unless found == expected
 
@@ -63,12 +68,12 @@ def contract_failures(root)
       failures << "#{path}: not a mapping"
       next
     end
-    required = SOURCE_CONTRACTS.include?(name) ? %w[id version dataset format] : %w[id version sourceContract]
+    required = ALL_SOURCE_CONTRACTS.include?(name) ? %w[id version dataset format] : %w[id version sourceContract]
     missing = required.reject { |key| contract[key] }
     failures << "#{path}: missing #{missing.join(', ')}" unless missing.empty?
     failures << "#{path}: id and version do not match the file name" unless "#{contract['id']}-#{contract['version']}" == name
     source = contract['sourceContract']
-    failures << "#{path}: unknown sourceContract #{source}" if source && !SOURCE_CONTRACTS.include?(source)
+    failures << "#{path}: unknown sourceContract #{source}" if source && !ALL_SOURCE_CONTRACTS.include?(source)
   rescue Psych::Exception => e
     failures << "#{path}: #{e.message}"
   end
@@ -191,7 +196,7 @@ end
 
 failures = contract_failures(ROOT) + openapi_failures(ROOT)
 if failures.empty?
-  puts "Contracts valid: #{SOURCE_CONTRACTS.size + MAPPING_CONTRACTS.size} processing contracts, #{OPENAPI_DOCUMENTS.size} OpenAPI documents."
+  puts "Contracts valid: #{ALL_SOURCE_CONTRACTS.size + ALL_MAPPING_CONTRACTS.size} processing contracts, #{OPENAPI_DOCUMENTS.size} OpenAPI documents."
 else
   warn failures.join("\n")
   exit 1

@@ -57,7 +57,8 @@ public final class CsvCanonicalizer {
     if (!second.equals(first)) {
       throw new IllegalStateException("The content changed between reads: " + second);
     }
-    return new Outcome.Completed(tally.counts);
+    long footerRecords = ((CsvFileReader.Outcome.Completed) second).footerRecords();
+    return new Outcome.Completed(tally.counts, footerRecords);
   }
 
   /** The running counts of the second pass. */
@@ -68,8 +69,19 @@ public final class CsvCanonicalizer {
   /** The outcome of stage 1. */
   public sealed interface Outcome {
 
-    /** Every record was evaluated and handed over. */
-    record Completed(RowCounts counts) implements Outcome {}
+    /**
+     * Every record was evaluated and handed over.
+     *
+     * @param counts the row counts
+     * @param footerRecords the footer records skipped (LLD section 5.1), never in the counts
+     */
+    record Completed(RowCounts counts, long footerRecords) implements Outcome {
+
+      /** Creates an outcome for a file without footer records. */
+      public Completed(RowCounts counts) {
+        this(counts, 0);
+      }
+    }
 
     /** The file is rejected as a whole; no row was handed over. */
     record Rejected(FileRejection rejection) implements Outcome {}
