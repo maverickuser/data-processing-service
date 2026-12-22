@@ -168,12 +168,34 @@ final class ArchitectureRules {
    * {@code bondyield} (LLD section 24.1); {@code bondyield} may depend on the screener's domain.
    */
   static ArchRule screenerDoesNotDependOnBondYield(String basePackage) {
+    return featureDoesNotDependOn(basePackage, "screener", "bondyield");
+  }
+
+  /**
+   * U-ARCH-02: {@code publication} declares the ports {@code bondyield} implements ({@code
+   * SummaryYieldRecorder}, {@code SecurityYieldRecomputer}, {@code PriceBasisReviewer}) and names
+   * no {@code bondyield} type (LLD sections 24.1 and 26.5).
+   */
+  static ArchRule publicationDoesNotDependOnBondYield(String basePackage) {
+    return featureDoesNotDependOn(basePackage, "publication", "bondyield");
+  }
+
+  /**
+   * U-ARCH-02: {@code publication} holds the price-basis counts as text, so it names no {@code
+   * screener} type, the price-basis enums included (LLD section 26.5).
+   */
+  static ArchRule publicationDoesNotDependOnScreener(String basePackage) {
+    return featureDoesNotDependOn(basePackage, "publication", "screener");
+  }
+
+  private static ArchRule featureDoesNotDependOn(
+      String basePackage, String feature, String forbidden) {
     return noClasses()
         .that()
-        .resideInAPackage(basePackage + ".screener..")
+        .resideInAPackage(basePackage + "." + feature + "..")
         .should()
         .dependOnClassesThat()
-        .resideInAPackage(basePackage + ".bondyield..")
+        .resideInAPackage(basePackage + "." + forbidden + "..")
         .allowEmptyShould(true);
   }
 

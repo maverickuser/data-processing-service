@@ -8,7 +8,11 @@ import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
+import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BondYieldConfigurationTest {
@@ -33,5 +37,15 @@ class BondYieldConfigurationTest {
                 clock))
         .isNotNull();
     verifyNoInteractions(inputs, store, clock);
+  }
+
+  // U-YLD-24 (publication part): until the review is wired, the reviewer decides nothing
+  @Test
+  void priceBasisReviewerReviewsNothingUntilTheReviewIsWired() {
+    assertThat(
+            configuration
+                .priceBasisReviewer()
+                .reviewFor(List.of(Isin.of("INE090A08UF5")), Instant.EPOCH))
+        .isEqualTo(PriceBasisCounts.none());
   }
 }
