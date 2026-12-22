@@ -140,12 +140,22 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_worker securities_data.security_listings SELECT
       processing_worker securities_data.security_ratings INSERT
       processing_worker securities_data.security_ratings SELECT
+      processing_worker securities_data.security_price_bases INSERT
+      processing_worker securities_data.security_price_bases SELECT
+      processing_worker securities_data.security_price_bases UPDATE
+      processing_worker securities_data.security_reported_trade_summaries INSERT
+      processing_worker securities_data.security_reported_trade_summaries SELECT
+      processing_worker securities_data.security_reported_trade_summaries UPDATE
       processing_worker securities_data.security_yields INSERT
       processing_worker securities_data.security_yields SELECT
       processing_worker securities_data.security_yields UPDATE
       processing_yield_recompute securities_data.securities SELECT
       processing_yield_recompute securities_data.security_cash_flows SELECT
       processing_yield_recompute securities_data.security_daily_market_summaries SELECT
+      processing_yield_recompute securities_data.security_price_bases INSERT
+      processing_yield_recompute securities_data.security_price_bases SELECT
+      processing_yield_recompute securities_data.security_price_bases UPDATE
+      processing_yield_recompute securities_data.security_reported_trade_summaries SELECT
       processing_yield_recompute securities_data.security_yields INSERT
       processing_yield_recompute securities_data.security_yields SELECT
       processing_yield_recompute securities_data.security_yields UPDATE

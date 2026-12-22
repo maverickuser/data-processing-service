@@ -106,8 +106,8 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
                         + " AND table_name <> 'flyway_schema_history'")
                 .query(Long.class)
                 .single())
-        .as("since V16 (decision 0022) security_guarantees makes fourteen")
-        .isEqualTo(14);
+        .as("V16 (decision 0022) makes fourteen, V17 (decisions 0027, 0028) sixteen")
+        .isEqualTo(16);
     assertThat(
             jdbc.sql("SELECT count(*) FROM pg_roles WHERE rolname = :role")
                 .param("role", ROLE)
@@ -139,7 +139,10 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
             "street_yield_reason text",
             "vwap_yield numeric",
             "vwap_yield_reason text",
-            "computed_at timestamp with time zone NOT NULL");
+            "computed_at timestamp with time zone NOT NULL",
+            // V17 (decision 0028)
+            "price_basis text",
+            "price_basis_source text");
   }
 
   // I-YLD-08, AC-1
@@ -422,6 +425,88 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
     assertThatThrownBy(() -> worker.sql("DELETE FROM securities_data.security_yields").update())
         .rootCause()
         .hasMessageContaining("permission denied");
+  }
+
+  // I-DB-09
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          price_basis = 'CLEAN', price_basis_source = NULL|a basis without a source
+          price_basis = NULL, price_basis_source = 'DEFAULT'|a source without a basis
+          price_basis = 'NET', price_basis_source = 'DEFAULT'|an unknown basis
+          price_basis = 'CLEAN', price_basis_source = 'GUESSED'|an unknown source
+          """)
+  void theDatabaseRefusesABasisWithoutItsSourceAndTheReverse(String change, String reason) {
+    insertValidYield();
+
+    assertThatThrownBy(
+            () -> jdbc.sql("UPDATE securities_data.security_yields SET " + change).update())
+        .as(reason)
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(
+            jdbc.sql(
+                    "UPDATE securities_data.security_yields SET price_basis = 'ACCRETED',"
+                        + " price_basis_source = 'INFERRED'")
+                .update())
+        .isEqualTo(1);
+  }
+
+  // I-DB-09, AC-1 failure mode: the previous release's version 1 upsert after a rollback
+  @Test
+  void versionOneUpsertOverVersionTwoRowSucceedsAndKeepsTheBasis() {
+    insertValidYield();
+    jdbc.sql(
+            "UPDATE securities_data.security_yields SET calculation_version = 2,"
+                + " price_basis = 'DIRTY', price_basis_source = 'SOURCE'")
+        .update();
+
+    new JdbcBondYieldStore(asRecompute().template).upsert(List.of(fullRecord()), COMPUTED_AT);
+
+    Map<String, Object> stored =
+        jdbc.sql("SELECT * FROM securities_data.security_yields").query().singleRow();
+    assertThat(stored)
+        .containsEntry("calculation_version", 1)
+        .containsEntry("street_yield_reason", "OUT_OF_RANGE")
+        .containsEntry("price_basis", "DIRTY")
+        .containsEntry("price_basis_source", "SOURCE");
+  }
+
+  // I-DB-09, I-YLD-08: least privilege on the two new tables
+  @Test
+  void onlyTheWorkerAndTheRecomputeRoleReachTheNewTables() {
+    for (String role : List.of("processing_worker", "processing_reader")) {
+      jdbc.sql("ALTER ROLE " + role + " PASSWORD '" + PASSWORD + "'").update();
+    }
+    for (String table : List.of("security_reported_trade_summaries", "security_price_bases")) {
+      String select = "SELECT count(*) FROM securities_data." + table;
+      assertThatThrownBy(() -> clientFor("processing_reader").sql(select).query().listOfRows())
+          .as("reader on " + table)
+          .rootCause()
+          .hasMessageContaining("permission denied");
+      assertThat(clientFor("processing_worker").sql(select).query(Long.class).single()).isZero();
+      assertThat(JdbcClient.create(asRecompute().dataSource).sql(select).query(Long.class).single())
+          .isZero();
+      for (String role : List.of("processing_worker", ROLE)) {
+        assertThat(
+                jdbc.sql("SELECT has_table_privilege(:role, :table, 'DELETE')")
+                    .param("role", role)
+                    .param("table", "securities_data." + table)
+                    .query(Boolean.class)
+                    .single())
+            .as(role + " DELETE on " + table)
+            .isFalse();
+      }
+    }
+    assertThat(
+            jdbc.sql("SELECT has_table_privilege(:role, :table, 'INSERT')")
+                .param("role", ROLE)
+                .param("table", "securities_data.security_reported_trade_summaries")
+                .query(Boolean.class)
+                .single())
+        .as("the recompute role only reads reported trades")
+        .isFalse();
   }
 
   private JdbcClient clientFor(String role) {

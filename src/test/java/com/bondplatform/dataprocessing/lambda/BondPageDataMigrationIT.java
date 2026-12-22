@@ -63,7 +63,7 @@ class BondPageDataMigrationIT extends PostgresIntegrationTest {
     List<String> rowsBefore = rowVersions();
 
     String applied =
-        new MigrationHandler(masterFlyway(), MigrationHandler::catalogOf)
+        new MigrationHandler(() -> migrationTo("16"), MigrationHandler::catalogOf)
             .handleRequest(Map.of(), new FixedLambdaContext());
 
     assertThat(applied).isEqualTo("applied migrations=1 schemaVersion=16");
@@ -143,10 +143,14 @@ class BondPageDataMigrationIT extends PostgresIntegrationTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure(applicationFlyway.getConfiguration().getClassLoader())
+    migrationTo(version).migrate();
+  }
+
+  /** The migration function's Flyway, stopping at the given version (V17 is not under test). */
+  private Flyway migrationTo(String version) {
+    return Flyway.configure(applicationFlyway.getConfiguration().getClassLoader())
         .configuration(masterFlyway().get().getConfiguration())
         .target(version)
-        .load()
-        .migrate();
+        .load();
   }
 }

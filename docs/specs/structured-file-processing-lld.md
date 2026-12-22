@@ -3226,9 +3226,11 @@ The BSE `fgroup` close price is not always clean. On 21 September and 1 October 
 
 ### 26.2 Data (migration V17)
 
-V17 follows `bond-page-data`'s V16 and is additive: two new tables, two nullable columns on `security_yields`, grants. A plain transactional script; the column `CHECK`s scan `security_yields` once (one row per BSE summary, about 450 a trade day) under its `ACCESS EXCLUSIVE` lock, and the new foreign keys take a lock on `securities`, while the previous release keeps running. Like V16 it therefore merges only under the owner-confirmed condition of the plan (task D-1a): no job queued or processing, not between 20:00 IST and that day's bhavcopy processing, and no `recompute-yields` or `reprocess-sources` run.
+V17 follows `bond-page-data`'s V16 and is additive: two new tables, two nullable columns on `security_yields`, grants. A plain transactional script; the column `CHECK`s scan `security_yields` once (one row per BSE summary, about 450 a trade day) under its `ACCESS EXCLUSIVE` lock, and the new foreign keys take a lock on `securities`, while the previous release keeps running. The script's first statement, `SET LOCAL lock_timeout = '10s'` (added by D-1a; V16 has none), makes a lock it cannot get in time fail the whole transaction with nothing applied, so the deployment is rerun once the database is quiet, instead of the `ALTER TABLE` queueing every other statement on `security_yields` behind it (I-DB-09). Like V16 it therefore merges only under the owner-confirmed condition of the plan (task D-1a): no job queued or processing, not between 20:00 IST and that day's bhavcopy processing, and no `recompute-yields` or `reprocess-sources` run.
 
 ```sql
+SET LOCAL lock_timeout = '10s';
+
 CREATE TABLE securities_data.security_reported_trade_summaries (
   isin                    TEXT NOT NULL REFERENCES securities_data.securities(isin) ON DELETE RESTRICT,
   trade_date              DATE NOT NULL,

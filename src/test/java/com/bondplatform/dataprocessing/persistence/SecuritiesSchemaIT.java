@@ -14,9 +14,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * Test cases I-DB-01 (securities part), I-DB-02, I-DB-03, I-DB-04 and I-DB-08 (the shapes V16
- * adds), and the indexes of migrations V12 to V14 (I-DB-05 builds them). The expected shapes below
- * are the LLD section 22.1 definitions written out; a migration that drifts from them fails here.
+ * Test cases I-DB-01 (securities part), I-DB-02, I-DB-03, I-DB-04 and I-DB-08 and I-DB-09 (the
+ * shapes V16 and V17 add), and the indexes of migrations V12 to V14 (I-DB-05 builds them). The
+ * expected shapes below are the LLD section 22.1 definitions written out; a migration that drifts
+ * from them fails here.
  */
 class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
@@ -42,7 +43,7 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
   // I-DB-01
   @Test
-  void schemaHoldsExactlyTheEightBusinessTables() {
+  void schemaHoldsExactlyTheTenBusinessTables() {
     assertThat(schema.tables(SCHEMA))
         .containsExactly(
             "securities",
@@ -51,7 +52,9 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "security_daily_market_summaries",
             "security_guarantees",
             "security_listings",
+            "security_price_bases",
             "security_ratings",
+            "security_reported_trade_summaries",
             "security_yields");
   }
 
@@ -270,6 +273,125 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
     assertThat(schema.indexes(SCHEMA, table)).allMatch(index -> index.startsWith("CREATE UNIQUE"));
   }
 
+  // I-DB-09
+  @Test
+  void reportedTradesAndPriceBasesMatchTheDesign() {
+    assertThat(schema.columns(SCHEMA, "security_reported_trade_summaries"))
+        .containsExactly(
+            "isin text NOT NULL",
+            "trade_date date NOT NULL",
+            "exchange_name text NOT NULL",
+            "security_code text",
+            "coupon_rate_value numeric",
+            "maturity_date date",
+            "last_traded_price numeric",
+            "weighted_average_price numeric",
+            "weighted_average_yield numeric",
+            "turnover_lakh numeric",
+            "face_value numeric",
+            "source_request_id uuid NOT NULL",
+            "source_file text NOT NULL",
+            "source_location text NOT NULL",
+            "created_at timestamp with time zone NOT NULL",
+            "updated_at timestamp with time zone NOT NULL");
+    assertThat(schema.indexes(SCHEMA, "security_reported_trade_summaries"))
+        .containsExactly(
+            "CREATE UNIQUE INDEX security_reported_trade_summaries_pkey"
+                + " ON securities_data.security_reported_trade_summaries"
+                + " USING btree (isin, trade_date, exchange_name)");
+    assertThat(schema.columns(SCHEMA, "security_price_bases"))
+        .containsExactly(
+            "isin text NOT NULL",
+            "price_basis text NOT NULL",
+            "price_basis_source text NOT NULL",
+            "evidence_through date NOT NULL",
+            "source_clean_days integer NOT NULL",
+            "source_dirty_days integer NOT NULL",
+            "inferred_points integer NOT NULL",
+            "inferred_slope numeric",
+            "inferred_slope_error numeric",
+            "calculation_version integer NOT NULL",
+            "decided_at timestamp with time zone NOT NULL");
+    assertThat(schema.indexes(SCHEMA, "security_price_bases"))
+        .containsExactly(
+            "CREATE UNIQUE INDEX security_price_bases_pkey ON securities_data.security_price_bases"
+                + " USING btree (isin)");
+  }
+
+  // I-DB-09
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          coupon_rate_value|0|-0.01
+          last_traded_price|0|-0.01
+          weighted_average_price|0|-1
+          turnover_lakh|0|-1
+          face_value|0|-1
+          """)
+  void reportedTradeNumbersCannotBeNegativeAndTheKeyIsUnique(
+      String column, String allowed, String refused) {
+    String sql =
+        ("INSERT INTO securities_data.security_reported_trade_summaries"
+                + " (isin, trade_date, exchange_name, %s, source_request_id, source_file,"
+                + " source_location, created_at, updated_at) VALUES (?, ?::date, 'BSE',"
+                + " ?::numeric, ?, 'BSE_icdm01012026.csv', '2', now(), now())")
+            .formatted(column);
+
+    assertThat(jdbc.sql(sql).params(ISIN, "2026-01-01", allowed, UUID.randomUUID()).update())
+        .isEqualTo(1);
+    assertThatThrownBy(
+            () -> jdbc.sql(sql).params(ISIN, "2026-01-02", refused, UUID.randomUUID()).update())
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(
+            () -> jdbc.sql(sql).params(ISIN, "2026-01-01", allowed, UUID.randomUUID()).update())
+        .as("the key (isin, trade_date, exchange_name)")
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(
+            () ->
+                jdbc.sql(sql)
+                    .params("INE000000000", "2026-01-03", allowed, UUID.randomUUID())
+                    .update())
+        .as("the security must exist")
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  // I-DB-09
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '"',
+      textBlock =
+          """
+          'CLEAN','DEFAULT',0,0,0,NULL,NULL,2|true
+          'DIRTY','SOURCE',3,1,0,NULL,NULL,2|true
+          'ACCRETED','INFERRED',9,0,12,-0.0123,0.0045,3|true
+          'NET','DEFAULT',0,0,0,NULL,NULL,2|false
+          'CLEAN','GUESS',0,0,0,NULL,NULL,2|false
+          'CLEAN','DEFAULT',-1,0,0,NULL,NULL,2|false
+          'CLEAN','DEFAULT',0,-1,0,NULL,NULL,2|false
+          'CLEAN','DEFAULT',0,0,-1,NULL,NULL,2|false
+          'CLEAN','DEFAULT',0,0,0,0.12345,NULL,2|false
+          'CLEAN','DEFAULT',0,0,0,NULL,-0.1,2|false
+          'CLEAN','DEFAULT',0,0,0,NULL,0.12345,2|false
+          'CLEAN','DEFAULT',0,0,0,NULL,NULL,1|false
+          """)
+  void priceBasisRowsAreCheckedAsTheDesignSays(String values, boolean accepted) {
+    String insert =
+        "INSERT INTO securities_data.security_price_bases (isin, price_basis, price_basis_source,"
+            + " source_clean_days, source_dirty_days, inferred_points, inferred_slope,"
+            + " inferred_slope_error, calculation_version, evidence_through, decided_at)"
+            + " VALUES ('%s', %s, DATE '2026-12-18', now())".formatted(ISIN, values);
+
+    if (accepted) {
+      assertThat(jdbc.sql(insert).update()).isEqualTo(1);
+    } else {
+      assertThatThrownBy(() -> jdbc.sql(insert).update())
+          .isInstanceOf(DataIntegrityViolationException.class);
+    }
+  }
+
   // I-DB-04
   @Test
   void everyChildTableRefusesToLoseItsSecurity() {
@@ -280,7 +402,9 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "security_daily_market_summaries.isin -> securities.isin ON DELETE RESTRICT",
             "security_guarantees.isin -> securities.isin ON DELETE RESTRICT",
             "security_listings.isin -> securities.isin ON DELETE RESTRICT",
+            "security_price_bases.isin -> securities.isin ON DELETE RESTRICT",
             "security_ratings.isin -> securities.isin ON DELETE RESTRICT",
+            "security_reported_trade_summaries.isin -> securities.isin ON DELETE RESTRICT",
             "security_yields.isin -> security_daily_market_summaries.isin ON DELETE RESTRICT");
   }
 
