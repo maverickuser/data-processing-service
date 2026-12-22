@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -93,7 +94,7 @@ public class AdmitSubmission {
     Optional<AcceptedRequest> stored =
         requests.insertIfAbsent(newRequest(submission, event, canonicalEvent, payloadHash));
     if (stored.isPresent()) {
-      outbox.append(dispatchEvent(stored.get()));
+      outbox.append(dispatchEvent(idSupplier.nextId(), stored.get()));
       logOnCommit("Submission accepted", stored.get());
       return receiptOf(stored.get());
     }
@@ -157,9 +158,10 @@ public class AdmitSubmission {
         Instant.now(clock));
   }
 
-  private NewOutboxEvent dispatchEvent(AcceptedRequest request) {
+  /** Returns the event that queues the stored job, in its group after every earlier job. */
+  static NewOutboxEvent dispatchEvent(UUID eventId, AcceptedRequest request) {
     return new NewOutboxEvent(
-        idSupplier.nextId(),
+        eventId,
         OutboxDestination.FILE_PROCESSING,
         request.orderingGroup().value(),
         request.acceptanceSequence(),

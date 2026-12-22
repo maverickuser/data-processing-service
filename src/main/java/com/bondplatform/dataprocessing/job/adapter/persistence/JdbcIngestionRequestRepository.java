@@ -1,19 +1,28 @@
 package com.bondplatform.dataprocessing.job.adapter.persistence;
 
+import com.bondplatform.dataprocessing.contract.domain.ContractId;
+import com.bondplatform.dataprocessing.contract.domain.DatasetUrn;
 import com.bondplatform.dataprocessing.job.application.IngestionRequestRepository;
 import com.bondplatform.dataprocessing.job.domain.AcceptedRequest;
 import com.bondplatform.dataprocessing.job.domain.JobStatus;
+import com.bondplatform.dataprocessing.job.domain.ManifestLocation;
 import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
+import com.bondplatform.dataprocessing.job.domain.StoredSubmission;
+import com.bondplatform.dataprocessing.shared.adapter.json.StrictJsonParser;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.RowMapper;
@@ -53,6 +62,38 @@ public class JdbcIngestionRequestRepository implements IngestionRequestRepositor
       WHERE idempotency_key = :idempotencyKey
          OR (event_source = :eventSource AND event_id = :eventId)
       ORDER BY acceptance_sequence
+      """;
+
+  /** Byte order, so the cursor of a resumed walk never depends on the database's collation. */
+  static final String FIND_ORDERING_GROUPS =
+      """
+      SELECT DISTINCT ordering_group COLLATE "C" AS ordering_group
+      FROM data_processing.ingestion_requests
+      WHERE dataset_urn = :datasetUrn
+        AND (CAST(:afterGroup AS TEXT) IS NULL OR ordering_group COLLATE "C" > :afterGroup)
+      ORDER BY 1
+      LIMIT :limit
+      """;
+
+  static final String FIND_LATEST_COMPLETED =
+      """
+      SELECT id, dataset_urn, subject, ordering_group, event_source, run_id, inputs::text AS inputs,
+        manifest_bucket, manifest_key, manifest_version_id, dataset_fingerprint,
+        submission_event::text AS submission_event, source_contract_id, source_contract_version,
+        acceptance_sequence, submitted_at
+      FROM data_processing.ingestion_requests
+      WHERE ordering_group = :orderingGroup AND dataset_urn = :datasetUrn
+        AND status IN ('COMPLETED', 'COMPLETED_WITH_ERRORS')
+      ORDER BY acceptance_sequence DESC
+      LIMIT 1
+      """;
+
+  static final String HAS_LATER_JOB_NOT_FAILED =
+      """
+      SELECT EXISTS (
+        SELECT 1 FROM data_processing.ingestion_requests
+        WHERE ordering_group = :orderingGroup AND dataset_urn = :datasetUrn
+          AND acceptance_sequence > :acceptanceSequence AND status <> 'FAILED')
       """;
 
   /** Bounds every lock wait of the transaction, so a stuck admission cannot hold others up. */
@@ -140,6 +181,69 @@ public class JdbcIngestionRequestRepository implements IngestionRequestRepositor
             .addValue("eventSource", eventSource)
             .addValue("eventId", eventId);
     return jdbc.query(FIND_BY_KEY_OR_EVENT, parameters, ROW_MAPPER);
+  }
+
+  @Override
+  public List<OrderingGroup> findOrderingGroups(
+      DatasetUrn dataset, @Nullable OrderingGroup after, int limit) {
+    MapSqlParameterSource parameters =
+        new MapSqlParameterSource()
+            .addValue("datasetUrn", dataset.value())
+            .addValue("afterGroup", after == null ? null : after.value(), Types.VARCHAR)
+            .addValue("limit", limit);
+    return jdbc.query(
+        FIND_ORDERING_GROUPS,
+        parameters,
+        (row, rowNumber) -> new OrderingGroup(row.getString("ordering_group")));
+  }
+
+  @Override
+  public Optional<StoredSubmission> findLatestCompleted(DatasetUrn dataset, OrderingGroup group) {
+    MapSqlParameterSource parameters =
+        new MapSqlParameterSource()
+            .addValue("datasetUrn", dataset.value())
+            .addValue("orderingGroup", group.value());
+    return jdbc
+        .query(FIND_LATEST_COMPLETED, parameters, JdbcIngestionRequestRepository::stored)
+        .stream()
+        .findFirst();
+  }
+
+  @Override
+  public boolean hasLaterJobNotFailed(
+      DatasetUrn dataset, OrderingGroup group, long acceptanceSequence) {
+    MapSqlParameterSource parameters =
+        new MapSqlParameterSource()
+            .addValue("datasetUrn", dataset.value())
+            .addValue("orderingGroup", group.value())
+            .addValue("acceptanceSequence", acceptanceSequence);
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(HAS_LATER_JOB_NOT_FAILED, parameters, Boolean.class));
+  }
+
+  private static StoredSubmission stored(ResultSet row, int rowNumber) throws SQLException {
+    // The event was parsed strictly when it was admitted, so failing to parse it now is a defect.
+    Map<String, Object> event =
+        StrictJsonParser.parse(row.getString("submission_event").getBytes(StandardCharsets.UTF_8))
+            .orElseThrow(() -> new IllegalStateException("A stored submission event is not JSON"));
+    return new StoredSubmission(
+        new JobId(row.getObject("id", UUID.class)),
+        new DatasetUrn(row.getString("dataset_urn")),
+        row.getString("subject"),
+        new OrderingGroup(row.getString("ordering_group")),
+        row.getString("event_source"),
+        row.getString("run_id"),
+        row.getString("inputs"),
+        new ManifestLocation(
+            row.getString("manifest_bucket"),
+            row.getString("manifest_key"),
+            row.getString("manifest_version_id")),
+        row.getString("dataset_fingerprint"),
+        event,
+        new ContractId(
+            row.getString("source_contract_id"), row.getString("source_contract_version")),
+        row.getLong("acceptance_sequence"),
+        row.getObject("submitted_at", OffsetDateTime.class).toInstant());
   }
 
   private static AcceptedRequest map(ResultSet row, int rowNumber) throws SQLException {

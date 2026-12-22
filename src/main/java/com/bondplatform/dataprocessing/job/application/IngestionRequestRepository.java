@@ -1,10 +1,13 @@
 package com.bondplatform.dataprocessing.job.application;
 
+import com.bondplatform.dataprocessing.contract.domain.DatasetUrn;
 import com.bondplatform.dataprocessing.job.domain.AcceptedRequest;
 import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
+import com.bondplatform.dataprocessing.job.domain.StoredSubmission;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Stores ingestion requests. */
 public interface IngestionRequestRepository {
@@ -39,4 +42,23 @@ public interface IngestionRequestRepository {
    */
   List<AcceptedRequest> findByIdempotencyKeyOrEvent(
       String idempotencyKey, String eventSource, String eventId);
+
+  /**
+   * Returns at most {@code limit} ordering groups holding a job of the dataset, in ascending text
+   * order, after {@code after} when it is given.
+   */
+  List<OrderingGroup> findOrderingGroups(
+      DatasetUrn dataset, @Nullable OrderingGroup after, int limit);
+
+  /**
+   * Returns the group's latest job of the dataset, by acceptance order, whose status is {@code
+   * COMPLETED} or {@code COMPLETED_WITH_ERRORS}; jobs of other datasets in the group are ignored.
+   */
+  Optional<StoredSubmission> findLatestCompleted(DatasetUrn dataset, OrderingGroup group);
+
+  /**
+   * Returns whether the group holds a job of the dataset accepted after {@code acceptanceSequence}
+   * whose status is anything but {@code FAILED}; jobs of other datasets are ignored.
+   */
+  boolean hasLaterJobNotFailed(DatasetUrn dataset, OrderingGroup group, long acceptanceSequence);
 }

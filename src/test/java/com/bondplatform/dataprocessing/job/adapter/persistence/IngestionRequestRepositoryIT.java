@@ -2,10 +2,15 @@ package com.bondplatform.dataprocessing.job.adapter.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bondplatform.dataprocessing.contract.domain.ContractId;
+import com.bondplatform.dataprocessing.contract.domain.DatasetUrn;
 import com.bondplatform.dataprocessing.job.application.IngestionRequestRepository;
 import com.bondplatform.dataprocessing.job.domain.AcceptedRequest;
 import com.bondplatform.dataprocessing.job.domain.JobStatus;
+import com.bondplatform.dataprocessing.job.domain.ManifestLocation;
 import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest;
+import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
+import com.bondplatform.dataprocessing.job.domain.StoredSubmission;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import java.util.Map;
 import java.util.Optional;
@@ -17,6 +22,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 class IngestionRequestRepositoryIT extends PostgresIntegrationTest {
 
   private static final String SOURCE = "urn:bond-platform:service:data-fetch-service";
+  private static final DatasetUrn NSDL = new DatasetUrn("urn:bond-platform:dataset:nsdl-security");
+  private static final DatasetUrn BSE = new DatasetUrn("urn:bond-platform:dataset:bse-debt-trades");
+  private static final DatasetUrn ICDM =
+      new DatasetUrn("urn:bond-platform:dataset:bse-icdm-trades");
 
   @Autowired private IngestionRequestRepository requests;
 
@@ -106,6 +115,110 @@ class IngestionRequestRepositoryIT extends PostgresIntegrationTest {
     assertThat(requests.findByIdempotencyKeyOrEvent("run_1", SOURCE, "event-2"))
         .containsExactly(first, second);
     assertThat(requests.findByIdempotencyKeyOrEvent("run_9", "other-source", "event-1")).isEmpty();
+  }
+
+  // I-ADM-08 (LLD 25.2 as amended by decision 0027): the readmission reads, each limited to the
+  // selected dataset
+  @Test
+  void listsTheDatasetsOrderingGroupsInByteOrderAfterTheCursor() {
+    job("k1", NSDL, "isin:b", "COMPLETED");
+    job("k2", NSDL, "isin:B", "FAILED");
+    job("k3", NSDL, "isin:a", "QUEUED");
+    job("k4", NSDL, "isin:a", "COMPLETED");
+    job("k5", NSDL, "isin:c", "COMPLETED");
+    job("k6", ICDM, "trade-date:2026-12-01", "COMPLETED");
+
+    assertThat(requests.findOrderingGroups(NSDL, null, 10))
+        .extracting(OrderingGroup::value)
+        .containsExactly("isin:B", "isin:a", "isin:b", "isin:c");
+    // A linguistic collation orders these groups otherwise, so the case tells byte order apart.
+    assertThat(
+            jdbc.sql(
+                    "SELECT g FROM (SELECT DISTINCT ordering_group AS g"
+                        + " FROM data_processing.ingestion_requests WHERE dataset_urn = :dataset)"
+                        + " AS groups ORDER BY g COLLATE \"en-US-x-icu\"")
+                .param("dataset", NSDL.value())
+                .query(String.class)
+                .list())
+        .containsExactly("isin:a", "isin:b", "isin:B", "isin:c");
+    assertThat(requests.findOrderingGroups(NSDL, new OrderingGroup("isin:a"), 1))
+        .extracting(OrderingGroup::value)
+        .containsExactly("isin:b");
+    assertThat(requests.findOrderingGroups(NSDL, new OrderingGroup("isin:c"), 10)).isEmpty();
+    assertThat(requests.findOrderingGroups(BSE, null, 10)).isEmpty();
+  }
+
+  @Test
+  void readsTheLatestCompletedJobOfTheDatasetOnly() {
+    job("k1", NSDL, "trade-date:2026-12-01", "COMPLETED");
+    final UUID latest = job("k2", NSDL, "trade-date:2026-12-01", "COMPLETED_WITH_ERRORS");
+    job("k3", NSDL, "trade-date:2026-12-01", "QUEUED");
+    job("k4", NSDL, "trade-date:2026-12-01", "FAILED");
+    job("k5", ICDM, "trade-date:2026-12-01", "COMPLETED");
+    OrderingGroup group = new OrderingGroup("trade-date:2026-12-01");
+
+    StoredSubmission candidate = requests.findLatestCompleted(NSDL, group).orElseThrow();
+
+    assertThat(candidate.id().value()).isEqualTo(latest);
+    assertThat(candidate.dataset()).isEqualTo(NSDL);
+    assertThat(candidate.subject()).isEqualTo("isin/INE121A07QY9");
+    assertThat(candidate.orderingGroup()).isEqualTo(group);
+    assertThat(candidate.eventSource()).isEqualTo(SOURCE);
+    assertThat(candidate.runId()).isEqualTo("k2");
+    assertThat(candidate.inputsJson()).isEqualTo("{\"isin_code\": \"INE121A07QY9\"}");
+    assertThat(candidate.manifest())
+        .isEqualTo(
+            new ManifestLocation(
+                "data-fetch-service-artifacts", "runs/run_202/manifest.json", null));
+    assertThat(candidate.datasetFingerprint()).isEqualTo("sha256:fingerprint");
+    assertThat(candidate.submissionEvent())
+        .containsEntry("id", "event-k2")
+        .containsEntry("specversion", "1.0")
+        .containsEntry("data", Map.of("event_type", "nsdl-bond-data", "event_id", "evt_k2"));
+    assertThat(candidate.sourceContract()).isEqualTo(new ContractId("nsdl-security-json", "v1"));
+    assertThat(candidate.submittedAt()).isEqualTo(IngestionRequests.SUBMITTED_AT);
+    assertThat(requests.findLatestCompleted(ICDM, group).orElseThrow().runId()).isEqualTo("k5");
+    assertThat(requests.findLatestCompleted(BSE, group)).isEmpty();
+  }
+
+  @Test
+  void laterJobBlocksOnlyWhenItIsOfTheDatasetAndHasNotFailed() {
+    job("k1", NSDL, "isin:a", "COMPLETED");
+    final long candidate = sequenceOf("k1");
+    final OrderingGroup group = new OrderingGroup("isin:a");
+    job("k2", ICDM, "isin:a", "QUEUED");
+    job("k3", NSDL, "isin:a", "FAILED");
+    job("k4", NSDL, "isin:other", "QUEUED");
+
+    assertThat(requests.hasLaterJobNotFailed(NSDL, group, candidate)).isFalse();
+
+    job("k5", NSDL, "isin:a", "RETRY_PENDING");
+
+    assertThat(requests.hasLaterJobNotFailed(NSDL, group, candidate)).isTrue();
+    assertThat(requests.hasLaterJobNotFailed(NSDL, group, sequenceOf("k5"))).isFalse();
+  }
+
+  /** Stores a job of the dataset in the group with the given status; returns its ID. */
+  private UUID job(String key, DatasetUrn dataset, String group, String status) {
+    UUID id = insert(key, "event-" + key).id().value();
+    jdbc.sql(
+            "UPDATE data_processing.ingestion_requests SET dataset_urn = :dataset,"
+                + " ordering_group = :group, status = :status WHERE id = :id")
+        .param("dataset", dataset.value())
+        .param("group", group)
+        .param("status", status)
+        .param("id", id)
+        .update();
+    return id;
+  }
+
+  private long sequenceOf(String key) {
+    return jdbc.sql(
+            "SELECT acceptance_sequence FROM data_processing.ingestion_requests"
+                + " WHERE idempotency_key = :key")
+        .param("key", key)
+        .query(Long.class)
+        .single();
   }
 
   private AcceptedRequest insert(String idempotencyKey, String eventId) {
