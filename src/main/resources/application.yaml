@@ -101,3 +101,5 @@ data-processing:
       mapping: bse-debt-bhavcopy-mapping-v3
     - source: nsdl-security-json-v5
       mapping: nsdl-security-mapping-v5
+    - source: bse-icdm-csv-v1
+      mapping: bse-icdm-mapping-v1

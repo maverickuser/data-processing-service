@@ -13,7 +13,10 @@ public final class SubmissionEvents {
 
   private static final DatasetUrn BSE = new DatasetUrn("urn:bond-platform:dataset:bse-debt-trades");
   private static final DatasetUrn NSDL = new DatasetUrn("urn:bond-platform:dataset:nsdl-security");
-  private static final SubmissionValidator VALIDATOR = new SubmissionValidator(Set.of(BSE, NSDL));
+  private static final DatasetUrn ICDM =
+      new DatasetUrn("urn:bond-platform:dataset:bse-icdm-trades");
+  private static final SubmissionValidator VALIDATOR =
+      new SubmissionValidator(Set.of(BSE, NSDL, ICDM));
 
   private SubmissionEvents() {}
 
@@ -30,6 +33,14 @@ public final class SubmissionEvents {
     inputs.put("exchangeName", "BSE");
     inputs.put("tradeDate", tradeDate);
     return event(runId, BSE, "exchange/BSE/trade-date/" + tradeDate, "daily-bhavcopy", inputs);
+  }
+
+  /** Returns a valid BSE reported-trades event for the run and trade date, as mutable JSON. */
+  public static Map<String, Object> icdm(String runId, String tradeDate) {
+    Map<String, Object> inputs = new LinkedHashMap<>();
+    inputs.put("exchangeName", "BSE");
+    inputs.put("tradeDate", tradeDate);
+    return event(runId, ICDM, "exchange/BSE/trade-date/" + tradeDate, "daily-icdm", inputs);
   }
 
   /** Returns the typed submission for a valid event whose key is its run ID. */

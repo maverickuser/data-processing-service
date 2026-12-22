@@ -41,6 +41,21 @@ final class SubmissionOpenApi {
         .toList();
   }
 
+  /** Returns the named request example of the submission operation, as JSON text. */
+  static String requestExample(String name) {
+    return DOCUMENT
+        .get("paths")
+        .get("/v1/event-ingestions")
+        .get("post")
+        .get("requestBody")
+        .get("content")
+        .get("application/cloudevents+json")
+        .get("examples")
+        .get(name)
+        .get("value")
+        .toString();
+  }
+
   /** Returns the documented response of the submission operation for a status. */
   static JsonNode documentedResponse(int status) {
     JsonNode response =
