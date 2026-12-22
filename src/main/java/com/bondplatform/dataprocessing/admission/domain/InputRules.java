@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.admission.domain;
 
 import com.bondplatform.dataprocessing.admission.domain.Submission.Inputs;
 import com.bondplatform.dataprocessing.admission.domain.SubmissionError.Code;
+import com.bondplatform.dataprocessing.shared.domain.DatasetUrns;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.TradeDate;
@@ -17,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 enum InputRules {
 
   /** A day's bhavcopy from BSE. */
-  BSE_DEBT_TRADES("urn:bond-platform:dataset:bse-debt-trades", "daily-bhavcopy") {
+  BSE_DEBT_TRADES(DatasetUrns.BSE_DEBT_TRADES, "daily-bhavcopy") {
 
     private static final String EXCHANGE = "BSE";
     private static final String SUBJECT_PREFIX = "exchange/BSE/trade-date/";
@@ -46,7 +47,7 @@ enum InputRules {
   },
 
   /** The details of one security from NSDL. */
-  NSDL_SECURITY("urn:bond-platform:dataset:nsdl-security", "nsdl-bond-data") {
+  NSDL_SECURITY(DatasetUrns.NSDL_SECURITY, "nsdl-bond-data") {
 
     private static final String SUBJECT_PREFIX = "isin/";
 

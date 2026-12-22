@@ -43,6 +43,9 @@ class ArchitectureTest {
         rule(
             "the screener does not depend on the bond yield",
             ArchitectureRules.screenerDoesNotDependOnBondYield(BASE_PACKAGE)),
+        rule(
+            "the publication does not depend on the bond yield",
+            ArchitectureRules.publicationDoesNotDependOnBondYield(BASE_PACKAGE)),
         rule("lambda types stay at the edge", ArchitectureRules.LAMBDA_TYPES_STAY_AT_THE_EDGE),
         rule("no framework status exceptions", ArchitectureRules.NO_FRAMEWORK_STATUS_EXCEPTIONS),
         rule("no floating-point fields", ArchitectureRules.NO_FLOATING_POINT_FIELDS),
@@ -90,6 +93,11 @@ class ArchitectureTest {
             ArchitectureRules.screenerDoesNotDependOnBondYield(FIXTURES + "featureban"),
             "featureban",
             "ScreenerUsingYields"),
+        violation(
+            "publication depending on the bond yield",
+            ArchitectureRules.publicationDoesNotDependOnBondYield(FIXTURES + "featureban"),
+            "featureban",
+            "PublicationUsingYields"),
         violation(
             "package cycle",
             ArchitectureRules.packagesAreFreeOfCycles(FIXTURES + "cycle"),

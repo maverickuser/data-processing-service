@@ -13,6 +13,7 @@ import com.bondplatform.dataprocessing.pipeline.application.NsdlHandler;
 import com.bondplatform.dataprocessing.publication.application.PublishDailyMarketSummaries;
 import com.bondplatform.dataprocessing.publication.application.PublishSecurityDetails;
 import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
+import com.bondplatform.dataprocessing.shared.domain.DatasetUrns;
 import com.bondplatform.dataprocessing.source.application.LoadManifest;
 import com.bondplatform.dataprocessing.source.application.SourceObjectReader;
 import org.springframework.context.annotation.Bean;
@@ -24,11 +25,10 @@ import org.springframework.transaction.support.TransactionOperations;
 public class PipelineConfiguration {
 
   /** The BSE debt bhavcopy dataset. */
-  static final DatasetUrn BSE_DEBT_TRADES =
-      new DatasetUrn("urn:bond-platform:dataset:bse-debt-trades");
+  static final DatasetUrn BSE_DEBT_TRADES = new DatasetUrn(DatasetUrns.BSE_DEBT_TRADES);
 
   /** The NSDL security-details dataset. */
-  static final DatasetUrn NSDL_SECURITY = new DatasetUrn("urn:bond-platform:dataset:nsdl-security");
+  static final DatasetUrn NSDL_SECURITY = new DatasetUrn(DatasetUrns.NSDL_SECURITY);
 
   /** Processes NSDL security-details jobs with the deployed NSDL contracts. */
   @Bean

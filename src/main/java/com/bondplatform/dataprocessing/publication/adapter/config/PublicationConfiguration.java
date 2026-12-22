@@ -3,8 +3,11 @@ package com.bondplatform.dataprocessing.publication.adapter.config;
 import com.bondplatform.dataprocessing.job.application.JobCompletion;
 import com.bondplatform.dataprocessing.outbox.application.OutboxEventStore;
 import com.bondplatform.dataprocessing.publication.application.DailyMarketSummaryRepository;
+import com.bondplatform.dataprocessing.publication.application.PriceBasisReviewer;
 import com.bondplatform.dataprocessing.publication.application.PublishDailyMarketSummaries;
+import com.bondplatform.dataprocessing.publication.application.PublishReportedTrades;
 import com.bondplatform.dataprocessing.publication.application.PublishSecurityDetails;
+import com.bondplatform.dataprocessing.publication.application.ReportedTradeRepository;
 import com.bondplatform.dataprocessing.publication.application.SecurityCollectionRepository;
 import com.bondplatform.dataprocessing.publication.application.SecurityRepository;
 import com.bondplatform.dataprocessing.publication.application.SecurityYieldRecomputer;
@@ -46,6 +49,16 @@ public class PublicationConfiguration {
       JobCompletion completion,
       Clock clock) {
     return new PublishSecurityDetails(securities, collections, yields, completion, clock);
+  }
+
+  /** Publishes completely evaluated reported-trades files. */
+  @Bean
+  public PublishReportedTrades publishReportedTrades(
+      ReportedTradeRepository trades,
+      PriceBasisReviewer reviewer,
+      JobCompletion completion,
+      Clock clock) {
+    return new PublishReportedTrades(trades, reviewer, completion, clock);
   }
 
   /** Records the yield metrics of a publication after it commits. */

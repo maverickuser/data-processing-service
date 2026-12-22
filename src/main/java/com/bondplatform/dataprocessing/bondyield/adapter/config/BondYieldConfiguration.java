@@ -9,7 +9,9 @@ import com.bondplatform.dataprocessing.bondyield.application.RecordBondYields;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
+import com.bondplatform.dataprocessing.publication.application.PriceBasisReviewer;
 import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
+import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,5 +55,15 @@ public class BondYieldConfiguration {
   public RecomputeStoredYields recomputeStoredYields(
       BondYieldInputs inputs, RecomputeBondYields recomputer, YieldMetrics metrics, Clock clock) {
     return new RecomputeStoredYields(inputs, recomputer, metrics, clock);
+  }
+
+  /**
+   * Reviews nothing yet: the reported-trades publication's reviewer until the review is wired into
+   * the write paths (LLD section 26.6, plan task D-2b2), so a reported-trades job stores its rows
+   * and decides no price basis.
+   */
+  @Bean
+  public PriceBasisReviewer priceBasisReviewer() {
+    return (isins, now) -> PriceBasisCounts.none();
   }
 }

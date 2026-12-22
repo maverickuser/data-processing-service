@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.review.domain;
 
+import com.bondplatform.dataprocessing.shared.domain.DatasetUrns;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,11 +15,11 @@ public final class JobCounts {
 
   private static final Map<String, List<String>> NAMES =
       Map.of(
-          "urn:bond-platform:dataset:bse-debt-trades",
+          DatasetUrns.BSE_DEBT_TRADES,
           List.of("sourceRecords", "acceptedRows", "invalidRows", "supersededRows"),
-          "urn:bond-platform:dataset:bse-icdm-trades",
+          DatasetUrns.BSE_ICDM_TRADES,
           List.of("sourceRecords", "acceptedRows", "invalidRows", "supersededRows"),
-          "urn:bond-platform:dataset:nsdl-security",
+          DatasetUrns.NSDL_SECURITY,
           List.of(
               "filesListed",
               "filesProcessed",

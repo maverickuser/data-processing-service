@@ -168,9 +168,22 @@ final class ArchitectureRules {
    * {@code bondyield} (LLD section 24.1); {@code bondyield} may depend on the screener's domain.
    */
   static ArchRule screenerDoesNotDependOnBondYield(String basePackage) {
+    return doesNotDependOnBondYield(basePackage, "screener");
+  }
+
+  /**
+   * U-ARCH-02: {@code publication} declares the ports {@code bondyield} implements ({@code
+   * SummaryYieldRecorder}, {@code SecurityYieldRecomputer}, {@code PriceBasisReviewer}) and names
+   * no {@code bondyield} type (LLD sections 24.1 and 26.5).
+   */
+  static ArchRule publicationDoesNotDependOnBondYield(String basePackage) {
+    return doesNotDependOnBondYield(basePackage, "publication");
+  }
+
+  private static ArchRule doesNotDependOnBondYield(String basePackage, String feature) {
     return noClasses()
         .that()
-        .resideInAPackage(basePackage + ".screener..")
+        .resideInAPackage(basePackage + "." + feature + "..")
         .should()
         .dependOnClassesThat()
         .resideInAPackage(basePackage + ".bondyield..")

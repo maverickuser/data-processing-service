@@ -3400,6 +3400,8 @@ The rule reads only stored inputs and is deterministic: the same summaries, repo
 
 AGENTS.md's purpose list and contract count change in the PR that adds the dataset (D-1b); no package is added or renamed.
 
+**Delivered by D-1b2a (corrections to the table above).** (1) `PublishReportedTrades.publish(job, accepted, outcome)` takes the claimed job and its final outcome, like `PublishDailyMarketSummaries.publish`, and reads the transaction's time from the injected clock; it returns `PublishedReportedTrades` (rows published, untracked rows, the review's `PriceBasisCounts`, the publication's milliseconds). (2) Stage 2 of the dataset is `mapping.domain.ReportedTradeSummaryMapper`, as `DailyMarketSummaryMapper` is the bhavcopy's. (3) The publication hands the reviewer every locked ISIN; the reviewer reviews only those with a BSE summary (the `PriceBasisReviewer` contract), so that check is tested with `ReviewReportedTradeBases` in D-2b2. (4) `PriceBasisCounts` holds the decisions in force per basis and source pair (`Decision`, only the pairs of 26.4), the count per change and the summaries recomputed, as text, so `publication` names no `bondyield` or `screener` type; ArchUnit's `publicationDoesNotDependOnBondYield` checks the first. (5) The ports' JDBC adapter is `JdbcReportedTradeRepository` (`lockTracked`, `upsertAll`). (6) Until D-2b2 the reviewer bean is a no-op in `BondYieldConfiguration` returning `PriceBasisCounts.none()`. (7) The dataset URNs are written once, in `shared.domain.DatasetUrns`.
+
 ### 26.6 Writes, ordering and idempotency
 
 **The history read** (one statement per transaction, bounded by the window: at most about 250 rows per bond):

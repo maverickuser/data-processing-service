@@ -7,6 +7,7 @@ import com.bondplatform.dataprocessing.contract.domain.SourceContract.CsvField;
 import com.bondplatform.dataprocessing.contract.domain.SourceContract.JsonCollection;
 import com.bondplatform.dataprocessing.contract.domain.SourceContract.JsonField;
 import com.bondplatform.dataprocessing.contract.domain.SourceContract.RowRule;
+import com.bondplatform.dataprocessing.shared.domain.DatasetUrns;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -39,7 +40,6 @@ public final class ContractValidator {
   private static final Set<String> PERCENT_NORMALIZERS =
       Set.of("stripTrailingPercent", "keepBeforeFirstPercent");
   private static final String NON_NEGATIVE = "nonNegative";
-  private static final String REPORTED_TRADES = "urn:bond-platform:dataset:bse-icdm-trades";
   private static final Set<FieldType> JSON_TYPES =
       Set.of(FieldType.TEXT, FieldType.DATE, FieldType.DECIMAL, FieldType.PERCENT);
   private static final Set<FieldType> NUMERIC_TYPES =
@@ -244,7 +244,7 @@ public final class ContractValidator {
                 canonical ->
                     problems.add(
                         "'" + canonical + "' is mapped by both fields and securityFields"));
-    boolean reported = source.dataset().value().equals(REPORTED_TRADES);
+    boolean reported = source.dataset().value().equals(DatasetUrns.BSE_ICDM_TRADES);
     problems.addAll(
         recordProblems(
             mapping.primary(),
