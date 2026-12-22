@@ -1,6 +1,6 @@
 # Yield price basis — high-level design
 
-Status: proposed (G2 pending; revised 2026-12-22 after design review round 1) · Requirement: [requirement.md](../plans/active/yield-price-basis/requirement.md) (G1 approved 2026-12-22) · Plan: [yield-price-basis.md](../plans/active/yield-price-basis.md)
+Status: accepted (G2 approved 2026-12-22, G3 approved 2026-12-22; revised after design review rounds 1 to 4) · Requirement: [requirement.md](../plans/active/yield-price-basis/requirement.md) (G1 approved 2026-12-22) · Plan: [yield-price-basis.md](../plans/active/yield-price-basis.md)
 
 This document is authoritative for the cross-repository design of the feature. Each repository's LLD is authoritative for its internals: this repository's [LLD section 26](structured-file-processing-lld.md#26-price-basis-and-bse-reported-trades) and the sections it changes (2.1, 5.1, 17, 20.3, 20.12, 22.1, 23.5, 23.8, 24 and 25.2), the [data-fetch-service LLD](https://github.com/maverickuser/data-fetch-service/blob/main/docs/specs/data-puller-service-lld.md) sections 1, 5, 6, 11 and 16, and the [bond-screener-web LLD](https://github.com/maverickuser/bond-screener-web/blob/main/docs/specs/bond-screener-web-lld.md) sections 3.1, 4.2 and 5. Decisions: this repository's [0027](../decisions/0027-bse-reported-trades-dataset.md), [0028](../decisions/0028-bond-price-basis.md) and [0029](../decisions/0029-yield-calculation-version-2.md), and the amendment of [0026](../decisions/0026-reprocess-stored-source-files.md)'s selection; data-fetch-service's 0006; bond-screener-web's 0019.
 
@@ -196,7 +196,7 @@ New ID ranges: data-processing-service U-YLD-17 to U-YLD-26, U-CSV-15, U-CON-07,
 
 Every merge to `main` deploys data-processing-service (`deploy.yml`, then `smoke.yml`) and bond-screener-web (`deploy.yml`); a fetch merge runs only `quality.yml`, and the fetch service deploys only when the owner runs `release.yml` (stages package, plan, apply). `load.yml` runs on DPS pull requests touching `bondyield/**`, `screener/**` or a migration.
 
-The requirement lists the fetch service first. It cannot go first: until this service knows the URN, every `daily-icdm` submission is refused with `400`, which the fetch service treats as terminal, so the runs fail and the owner reruns them. The consumer of the submission therefore ships first (owner decision proposed for G2).
+The requirement lists the fetch service first. It cannot go first: until this service knows the URN, every `daily-icdm` submission is refused with `400`, which the fetch service treats as terminal, so the runs fail and the owner reruns them. The consumer of the submission therefore ships first (owner decision, accepted at G2 on 2026-12-22).
 
 | Step | Repository | What | Triggers | Waits for |
 |---|---|---|---|---|

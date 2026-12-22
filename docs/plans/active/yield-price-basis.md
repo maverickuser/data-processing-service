@@ -17,7 +17,7 @@ Goal: data-processing-service ingests BSE's reported trades (`icdm`), decides fo
 |---|---|---|
 | G1 | Requirement | approved 2026-12-22 |
 | G2 | HLD, LLD sections, decision records 0027–0029 and the 0026 amendment (and fetch 0006, web 0019), test IDs, plans, the answers below | approved 2026-12-22 (owner answers below) |
-| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | pending |
+| G3 | Task DAG and stack layout (after it, merges proceed without per-merge approval) | approved 2026-12-22 |
 
 ## Owner decisions at G2 (2026-12-22)
 
@@ -72,7 +72,7 @@ Owner steps (agents never run them):
 
 ## Task DAG
 
-Generated from [yield-price-basis/tasks.json](yield-price-basis/tasks.json) by `dag.py mermaid` and `dag.py waves`. G3 pending.
+Generated from [yield-price-basis/tasks.json](yield-price-basis/tasks.json) by `dag.py mermaid` and `dag.py waves`. G3 approved 2026-12-22.
 
 Task split against the HLD's rollout (section 8), to keep each PR within about 400 production lines and safe to deploy alone: D-1b is D-1b1 (contracts, footer rule, fixture; loaded but unused) and D-1b2 (admission, handler, publication, `PriceBasisCounts` and the no-op reviewer port, submission OpenAPI 1.1.0); **D-1c** is the reprocess selection by dataset (LLD 25.2), blocked until bond-page-data's D-3a has merged; D-2a is D-2a1 (`AccrualTimeline`, the enums, no call site), D-2a2 (calculation version 2 on `CLEAN`/`DEFAULT`) and D-2a3 (decider, history read, 450-bond I-YLD-07); D-2b is D-2b1 (ports, adapter, `ReviewPriceBases`, not wired, 250-summary I-YLD-07 with the review, fit-cap fallback) and D-2b2 (wiring, logs, metrics); D-3 is the harness and **D-3b** its report in its own PR. R-DATA is R-DATA-1 and R-DATA-2. Every implementation task updates `docs/plans/implementation-status.md` in its own PR. The fetch and web tasks are in the same DAG and in their own plans.
 
@@ -271,7 +271,7 @@ What each workflow does when a PR merges:
 | F-1 | nothing (the fetch service deploys only on R-FETCH) |
 | D-5 | redeploys unchanged code |
 
-**Before each DPS merge** (this feature's and bond-page-data's), check that no Deploy is running or pending on `main`. **One at a time:** merge one PR (squash, each rebased onto `main`); wait for Deploy and Smoke to succeed on the merge SHA; then retarget, rebase onto `main`, rerun CI (and `load.yml` where it applies) and re-review the next PR; repeat. Merging deploys in this repository and the web, so there is no "merge without deploy". Fetch merges run `quality.yml` only, so the fetch stack may merge as soon as it is approved, after its dependencies. Spurious CI failures (for example Maven Central `429`) are rerun.
+**Hold (G3, Q-C):** D-2a2 and D-2a3 are not merged until R-FETCH is done; the orchestrator does not start them before then, although the DAG would allow it. **Before each DPS merge** (this feature's and bond-page-data's), check that no Deploy is running or pending on `main`. **One at a time:** merge one PR (squash, each rebased onto `main`); wait for Deploy and Smoke to succeed on the merge SHA; then retarget, rebase onto `main`, rerun CI (and `load.yml` where it applies) and re-review the next PR; repeat. Merging deploys in this repository and the web, so there is no "merge without deploy". Fetch merges run `quality.yml` only, so the fetch stack may merge as soon as it is approved, after its dependencies. Spurious CI failures (for example Maven Central `429`) are rerun.
 
 **Cross-repository order.** D-1a, D-1b1, D-1b2 (deployed, smoke green) then F-1; then the owner's R-FETCH (after D-1c, or D-3a's filter), R-ICDM-BACKFILL (to the weekday before the first scheduled run's trade date after the release; never while bond-page-data's R-RUN is reprocessing), R-DATA-2; D-2a1, D-2a2, D-2a3 can merge from D-1a onward, in parallel with the fetch work; D-3 then R-VALIDATE; D-2b1 any time after D-2a3 and D-1b2; D-2b2 after R-VALIDATE and R-ICDM-BACKFILL; R-RECOMPUTE; D-4 (after bond-page-data's D-4b3) and R-GATE; web W-1 (after bond-page-data's W-1) and W-2; F-2; D-5.
 
@@ -285,11 +285,13 @@ The orchestrator reads D-3b's report with the owner. Met: D-2b2 proceeds. Not me
 
 **Stop variant of the close-out.** If R-VALIDATE ends in "stop": D-2b1 may stay merged (unwired); D-2b2, D-4, R-RECOMPUTE, R-GATE and W-1/W-2 are not built. D-5, F-2 and W-2 become close-outs of a stopped feature: each plan moves to `docs/plans/completed/` with the outcome, the status file says so, and `tech-debt.md` gets entries: version 2 `CLEAN`/`DEFAULT` records stay live (D-2a2) and older records stay version 1 until a recompute; reported trades are stored and unused; the fetch `daily-icdm` schedule keeps running (or the owner releases it off); no basis in the API; dirty-quoted bonds keep double-counted interest. W-2 is replaced by a docs-only web close-out.
 
-### Open owner choices (G3)
+### Owner decisions at G3 (2026-12-22)
 
-- **Q-B, deploy per merge.** Every DPS and web merge deploys, as in the merge procedure above (no `[skip ci]`). The owner may instead choose batching merges without deploying; not adopted.
-- **Q-C, when D-2a2 merges.** D-2a2 deploys version 2 records on `CLEAN`/`DEFAULT` before the validation. Planner's proposal: hold D-2a2 and D-2a3 until R-FETCH is done, so the window before D-2b2 and R-RECOMPUTE is short. The alternative (as the DAG allows) is to merge D-2a1 to D-2a3 as soon as D-1a is deployed.
-- **R-FETCH before D-3a.** The design makes R-FETCH wait for the dataset filter. The owner may allow R-FETCH earlier if the filter is guaranteed before bond-page-data's R-RUN; the DAG keeps the design's order.
+The owner approved G3 on 2026-12-22 with the recommended answers:
+
+- **Q-B, deploy per merge.** Every DPS and web merge deploys, as in the merge procedure above (no `[skip ci]`).
+- **Q-C, when D-2a2 merges.** D-2a2 and D-2a3 are **held until R-FETCH is done**, so the window of version 2 records on `CLEAN`/`DEFAULT` before D-2b2 and R-RECOMPUTE is short. D-2a1 may merge earlier (no call site).
+- **R-FETCH waits for the dataset filter**, from D-1c or from bond-page-data's D-3a (D-1c skipped if D-3a shipped it); it does not go ahead before it.
 
 ### dag.py warnings
 
@@ -297,7 +299,7 @@ The orchestrator reads D-3b's report with the owner. Met: D-2b2 proceeds. Not me
 - Stacks starting with a release task (bottom task not a design task): owner-only one-task stacks, no PR.
 - D-1c is created `blocked` (waits for bond-page-data's D-3a; the orchestrator unblocks it or skips it).
 - Stacks S-DPS-DB, S-DPS-ICDM, S-DPS-REPROCESS, S-DPS-YIELD, S-DPS-VAL, S-DPS-REVIEW, S-DPS-READ, S-DPS-CLOSE, S-FETCH, S-FETCH-CLOSE and S-WEB (bottom task not a design task): short stacks that branch from `main` after their repository's design PR (D-0, F-0, W-0) has merged, which each depends on directly or through its dependencies; this replaces one tall stack, because every merge in DPS and the web deploys and each PR rebases onto `main` anyway.
-- The local design branches are named after the tasks: `docs/yield-price-basis` (D-0), `docs/yield-price-basis-fetch` (F-0), `docs/yield-price-basis-web` (W-0); none is pushed.
+- The design branches are named after the tasks: `docs/yield-price-basis` (D-0), `docs/yield-price-basis-fetch` (F-0), `docs/yield-price-basis-web` (W-0); pushed as PRs #151 (D-0, data-processing-service), #33 (F-0, data-fetch-service) and #58 (W-0, bond-screener-web).
 
 ## Progress log
 
@@ -309,3 +311,4 @@ The orchestrator reads D-3b's report with the owner. Met: D-2b2 proceeds. Not me
 - 2026-12-22: task DAG written (`yield-price-basis/tasks.json` in data-processing-service; 25 tasks; G3 pending); merge triggers and procedure recorded.
 - 2026-12-22: G3 critic round 1 addressed: D-1c, D-3b added; test and fixture splits, I-YLD-07 split between D-2a3 and D-2b1, R-RECOMPUTE before D-4, merge conditions, R-VALIDATE outcomes and stop variant, open owner choices Q-B and Q-C; task DAG now 27 tasks.
 - 2026-12-22: G3 critic round 2 addressed: D-1c created blocked (skip path: merged with D-3a's PR URL); the fit-cap fallback applies in D-2a3 if its own run misses and in D-2b1 only if its own run misses; backfill end wording and design branch names aligned.
+- 2026-12-22: G3 approved by the owner with the recommended answers (every DPS and web merge deploys; D-2a2 and D-2a3 held until R-FETCH is done; R-FETCH waits for the dataset filter from D-1c or D-3a). Stale G2-pending status text corrected.

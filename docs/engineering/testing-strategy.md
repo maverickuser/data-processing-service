@@ -240,7 +240,7 @@ Golden inputs and values live in `src/test/resources/fixtures/yield/` with the s
 
 ### Price basis and BSE reported trades (`bondyield`, `publication`, `pipeline`, decisions 0027 to 0029)
 
-IDs reserved by the yield-price-basis design (G2 pending); each task's PR states which it delivers. Fixtures: `src/test/resources/fixtures/bse/BSE_icdm01102026.csv` (real header, rows and tail) and, for the real bonds, histories of the 13 Oct–18 Dec 2026 bhavcopies with their NSDL schedules (`INE027E07AL1`, `INE039A09OG1`, `INE532F07GZ4`, `INE733E07JI1`, `INE787H07420`, `INE423A07534`).
+IDs reserved by the yield-price-basis design (G2 approved 2026-12-22); each task's PR states which it delivers. Fixtures: `src/test/resources/fixtures/bse/BSE_icdm01102026.csv` (real header, rows and tail) and, for the real bonds, histories of the 13 Oct–18 Dec 2026 bhavcopies with their NSDL schedules (`INE027E07AL1`, `INE039A09OG1`, `INE532F07GZ4`, `INE733E07JI1`, `INE787H07420`, `INE423A07534`).
 
 | ID | Case | LLD |
 |---|---|---|
