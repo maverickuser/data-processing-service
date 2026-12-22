@@ -268,6 +268,11 @@ class AdmitSubmissionTest {
     }
 
     @Override
+    public List<OrderingGroup> findGroupsWithPendingDispatch(String keyPrefix, int limit) {
+      throw new UnsupportedOperationException("admission does not read pending dispatches");
+    }
+
+    @Override
     public List<AcceptedRequest> findByIdempotencyKeyOrEvent(
         String idempotencyKey, String eventSource, String eventId) {
       calls.add("find");

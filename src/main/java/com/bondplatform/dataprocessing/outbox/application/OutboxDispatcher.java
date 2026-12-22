@@ -131,8 +131,13 @@ public class OutboxDispatcher {
     return delivered;
   }
 
-  /** Sends one event and records the outcome; returns whether it was delivered. */
-  private boolean deliver(OutboxEvent event) {
+  /**
+   * Sends one pending event now, due or not, and records the outcome as the sweep does: delivered,
+   * or a failed attempt with a later due time. The caller keeps the order of its group.
+   *
+   * @return whether it was delivered
+   */
+  public boolean deliver(OutboxEvent event) {
     try {
       publisher.publish(event);
     } catch (QueuePublishException e) {

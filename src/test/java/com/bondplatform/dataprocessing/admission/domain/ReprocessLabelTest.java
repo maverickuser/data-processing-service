@@ -21,6 +21,9 @@ class ReprocessLabelTest {
 
     assertThat(label.idempotencyKeyFor(ORIGINAL))
         .isEqualTo("reprocess:bond-page-data-1:0b6f0a52-6b1e-4d0c-9f43-2f3a5d1c7e10");
+    // The catch-up finds the label's jobs by this prefix; the closing colon keeps label l1 from
+    // matching l10.
+    assertThat(label.keyPrefix()).isEqualTo("reprocess:bond-page-data-1:");
     assertThat(label.eventIdFor(ORIGINAL))
         .isEqualTo(
             "urn:bond-platform:reprocess:bond-page-data-1:0b6f0a52-6b1e-4d0c-9f43-2f3a5d1c7e10");

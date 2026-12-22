@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.admission.application;
 import com.bondplatform.dataprocessing.admission.domain.ReadmissionOutcome;
 import com.bondplatform.dataprocessing.admission.domain.ReprocessDataset;
 import com.bondplatform.dataprocessing.admission.domain.ReprocessLabel;
+import com.bondplatform.dataprocessing.admission.domain.ReprocessStopReason;
 import com.bondplatform.dataprocessing.contract.application.ContractRegistry;
 import com.bondplatform.dataprocessing.contract.application.PinnedContracts;
 import com.bondplatform.dataprocessing.contract.domain.ContractHash;
@@ -13,6 +14,7 @@ import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest;
 import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest.PinnedContractVersions;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
 import com.bondplatform.dataprocessing.job.domain.StoredSubmission;
+import com.bondplatform.dataprocessing.outbox.application.OutboxDeliveryStore;
 import com.bondplatform.dataprocessing.outbox.application.OutboxEventStore;
 import com.bondplatform.dataprocessing.shared.domain.CanonicalJson;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
@@ -26,7 +28,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -39,6 +48,12 @@ import org.springframework.transaction.support.TransactionOperations;
  * {@link AdmitSubmission}'s, so the reads after the lock see every job committed before it. A new
  * job's dispatch event is recorded in that transaction and sent after it commits, as for a
  * submission.
+ *
+ * <p>An invocation first delivers what earlier invocations with its label left unsent ({@link
+ * ReprocessCatchUp}) and admits nothing while any of it stays pending. It stops starting groups at
+ * its deadline, after a send that failed after a commit, and after a lock timeout or another
+ * temporary database failure, which roll back only the group in progress (LLD section 25.3). Any
+ * other failure propagates.
  */
 public class ReadmitStoredJobs {
 
@@ -54,6 +69,8 @@ public class ReadmitStoredJobs {
   private final ContractRegistry contracts;
   private final IngestionRequestRepository requests;
   private final OutboxEventStore outbox;
+  private final OutboxDeliveryStore deliveries;
+  private final ReprocessCatchUp catchUp;
   private final TransactionOperations transactions;
   private final Clock clock;
   private final IdSupplier idSupplier;
@@ -63,36 +80,80 @@ public class ReadmitStoredJobs {
       ContractRegistry contracts,
       IngestionRequestRepository requests,
       OutboxEventStore outbox,
+      OutboxDeliveryStore deliveries,
+      ReprocessCatchUp catchUp,
       TransactionOperations transactions,
       Clock clock,
       IdSupplier idSupplier) {
     this.contracts = contracts;
     this.requests = requests;
     this.outbox = outbox;
+    this.deliveries = deliveries;
+    this.catchUp = catchUp;
     this.transactions = transactions;
     this.clock = clock;
     this.idSupplier = idSupplier;
   }
 
   /**
-   * Readmits the candidate of every ordering group of the dataset after {@code afterGroup}.
+   * Delivers the label's pending events, then readmits the candidate of every ordering group of the
+   * dataset after {@code afterGroup}, starting no group at or after {@code deadline}.
    *
    * @param afterGroup the last group already handled, or {@code null} to start at the first
-   * @return how many groups had each outcome
+   * @return what was done, and where and why it stopped
    */
-  public ReadmissionCounts readmit(
-      ReprocessDataset dataset, ReprocessLabel label, @Nullable OrderingGroup afterGroup) {
+  public ReadmissionBatch readmit(
+      ReprocessDataset dataset,
+      ReprocessLabel label,
+      @Nullable OrderingGroup afterGroup,
+      Instant deadline) {
     ReadmissionCounts counts = ReadmissionCounts.NONE;
     OrderingGroup cursor = afterGroup;
-    List<OrderingGroup> page;
-    do {
-      page = requests.findOrderingGroups(dataset.urn(), cursor, GROUP_PAGE_SIZE);
-      for (OrderingGroup group : page) {
-        counts = counts.plus(readmitGroup(dataset, label, group));
-        cursor = group;
+    int delivered = 0;
+    try {
+      ReprocessCatchUp.Result caughtUp = catchUp.deliver(label, deadline);
+      delivered = caughtUp.delivered();
+      if (caughtUp.stopReason() != null) {
+        return stopped(cursor, caughtUp.stopReason(), counts, 0, delivered);
       }
-    } while (page.size() == GROUP_PAGE_SIZE);
-    return counts;
+      List<OrderingGroup> page;
+      do {
+        page = requests.findOrderingGroups(dataset.urn(), cursor, GROUP_PAGE_SIZE);
+        for (OrderingGroup group : page) {
+          if (!clock.instant().isBefore(deadline)) {
+            return stopped(cursor, ReprocessStopReason.TIME_BUDGET, counts, 0, delivered);
+          }
+          Admission admission = admitGroup(dataset, label, group);
+          counts = counts.plus(admission.outcome());
+          cursor = group;
+          UUID event = admission.event();
+          if (event != null && !deliveries.findPending(List.of(event)).isEmpty()) {
+            return stopped(cursor, ReprocessStopReason.SEND_FAILED, counts, 1, delivered);
+          }
+        }
+      } while (page.size() == GROUP_PAGE_SIZE);
+      return new ReadmissionBatch(true, null, null, counts, 0, delivered);
+    } catch (CannotAcquireLockException e) {
+      return stopped(cursor, ReprocessStopReason.LOCK_TIMEOUT, counts, 0, delivered);
+    } catch (TransientDataAccessException
+        | DataAccessResourceFailureException
+        | RecoverableDataAccessException
+        | CannotCreateTransactionException
+        | TransactionSystemException e) {
+      // A lost connection fails the commit or the rollback (TransactionSystemException). One lost
+      // at commit may have committed the group; the next invocation then skips it by step 4, and
+      // its catch-up sends its event.
+      return stopped(cursor, ReprocessStopReason.DATABASE_ERROR, counts, 0, delivered);
+    }
+  }
+
+  private static ReadmissionBatch stopped(
+      @Nullable OrderingGroup nextGroup,
+      ReprocessStopReason reason,
+      ReadmissionCounts counts,
+      int unsent,
+      int delivered) {
+    return new ReadmissionBatch(false, nextGroup, reason, counts, unsent, delivered);
   }
 
   /**
@@ -101,16 +162,29 @@ public class ReadmitStoredJobs {
    */
   public ReadmissionOutcome readmitGroup(
       ReprocessDataset dataset, ReprocessLabel label, OrderingGroup group) {
+    return admitGroup(dataset, label, group).outcome();
+  }
+
+  private Admission admitGroup(
+      ReprocessDataset dataset, ReprocessLabel label, OrderingGroup group) {
     return Objects.requireNonNull(
         transactions.execute(transaction -> decideAndAdmit(dataset, label, group)));
   }
 
-  private ReadmissionOutcome decideAndAdmit(
+  /** A group's outcome and, when a job was admitted, the ID of its dispatch event. */
+  private record Admission(ReadmissionOutcome outcome, @Nullable UUID event) {
+
+    Admission(ReadmissionOutcome outcome) {
+      this(outcome, null);
+    }
+  }
+
+  private Admission decideAndAdmit(
       ReprocessDataset dataset, ReprocessLabel label, OrderingGroup group) {
     requests.lockOrderingGroup(group);
     Optional<StoredSubmission> found = requests.findLatestCompleted(dataset.urn(), group);
     if (found.isEmpty()) {
-      return ReadmissionOutcome.SKIPPED;
+      return new Admission(ReadmissionOutcome.SKIPPED);
     }
     StoredSubmission candidate = found.get();
     PinnedContracts current = contracts.contractsFor(dataset.urn());
@@ -118,22 +192,24 @@ public class ReadmitStoredJobs {
     if (candidate.sourceContract().equals(current.source().id())
         || candidate.submittedAt().isBefore(now.minus(FILES_KEPT))
         || requests.hasLaterJobNotFailed(dataset.urn(), group, candidate.acceptanceSequence())) {
-      return ReadmissionOutcome.SKIPPED;
+      return new Admission(ReadmissionOutcome.SKIPPED);
     }
     NewIngestionRequest request = readmissionOf(candidate, label, current, now);
     Optional<ReadmissionOutcome> earlier = earlierOutcome(request);
     if (earlier.isPresent()) {
-      return earlier.get();
+      return new Admission(earlier.get());
     }
     Optional<AcceptedRequest> stored = requests.insertIfAbsent(request);
     if (stored.isEmpty()) {
       // Something with the same key or event identity was committed after the lookup.
       return earlierOutcome(request)
+          .map(Admission::new)
           .orElseThrow(
               () -> new IllegalStateException("A readmission was neither stored nor found"));
     }
-    outbox.append(AdmitSubmission.dispatchEvent(idSupplier.nextId(), stored.get()));
-    return ReadmissionOutcome.ADMITTED;
+    UUID event = idSupplier.nextId();
+    outbox.append(AdmitSubmission.dispatchEvent(event, stored.get()));
+    return new Admission(ReadmissionOutcome.ADMITTED, event);
   }
 
   /**

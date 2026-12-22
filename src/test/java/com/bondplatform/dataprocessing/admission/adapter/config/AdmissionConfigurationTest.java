@@ -21,6 +21,8 @@ import com.bondplatform.dataprocessing.contract.domain.ContractValidator;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.job.application.IngestionRequestRepository;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
+import com.bondplatform.dataprocessing.outbox.application.OutboxDeliveryStore;
+import com.bondplatform.dataprocessing.outbox.application.OutboxDispatcher;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -60,7 +62,14 @@ class AdmissionConfigurationTest {
     ReadmitStoredJobs readmit =
         new AdmissionConfiguration()
             .readmitStoredJobs(
-                CONTRACTS, requests, event -> {}, manager, Clock.systemUTC(), UUID::randomUUID);
+                CONTRACTS,
+                requests,
+                event -> {},
+                mock(OutboxDeliveryStore.class),
+                mock(OutboxDispatcher.class),
+                manager,
+                Clock.systemUTC(),
+                UUID::randomUUID);
 
     ReadmissionOutcome outcome =
         readmit.readmitGroup(

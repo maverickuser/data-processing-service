@@ -198,6 +198,45 @@ class IngestionRequestRepositoryIT extends PostgresIntegrationTest {
     assertThat(requests.hasLaterJobNotFailed(NSDL, group, sequenceOf("k5"))).isFalse();
   }
 
+  // I-ADM-08 (LLD 25.3): the catch-up finds the groups holding a pending FILE_PROCESSING event of
+  // a job with the label's key, in byte order
+  @Test
+  void findsGroupsWithAPendingDispatchOfTheLabelOnly() {
+    dispatch(job("reprocess:l1:x1", NSDL, "isin:b", "QUEUED"), "isin:b", "FILE_PROCESSING", false);
+    dispatch(job("reprocess:l1:x2", NSDL, "isin:B", "QUEUED"), "isin:B", "FILE_PROCESSING", false);
+    dispatch(job("reprocess:l1:x3", NSDL, "isin:a", "QUEUED"), "isin:a", "FILE_PROCESSING", true);
+    dispatch(job("reprocess:l1:x4", NSDL, "isin:c", "QUEUED"), "isin:c", "SECURITY_DETAILS", false);
+    dispatch(job("reprocess:l10:x5", NSDL, "isin:d", "QUEUED"), "isin:d", "FILE_PROCESSING", false);
+    dispatch(job("run_6", NSDL, "isin:e", "QUEUED"), "isin:e", "FILE_PROCESSING", false);
+    dispatch(job("reprocess:l1:x7", NSDL, "isin:b", "QUEUED"), "isin:b", "FILE_PROCESSING", false);
+
+    assertThat(requests.findGroupsWithPendingDispatch("reprocess:l1:", 10))
+        .extracting(OrderingGroup::value)
+        .containsExactly("isin:B", "isin:b");
+    assertThat(requests.findGroupsWithPendingDispatch("reprocess:l1:", 1))
+        .extracting(OrderingGroup::value)
+        .containsExactly("isin:B");
+  }
+
+  /** Records a dispatch event for the job in the group, pending or delivered. */
+  private void dispatch(UUID job, String group, String destination, boolean delivered) {
+    jdbc.sql(
+            """
+            INSERT INTO data_processing.outbox_events
+              (id, destination, message_group, ordering_key, payload, status, next_attempt_at,
+               created_at, delivered_at)
+            VALUES (:id, :destination, :group, 1, CAST(:payload AS jsonb), :status, now(), now(),
+              CASE WHEN :delivered THEN now() END)
+            """)
+        .param("id", UUID.randomUUID())
+        .param("destination", destination)
+        .param("group", group)
+        .param("payload", "{\"jobId\":\"" + job + "\"}")
+        .param("status", delivered ? "DELIVERED" : "PENDING")
+        .param("delivered", delivered)
+        .update();
+  }
+
   /** Stores a job of the dataset in the group with the given status; returns its ID. */
   private UUID job(String key, DatasetUrn dataset, String group, String status) {
     UUID id = insert(key, "event-" + key).id().value();
