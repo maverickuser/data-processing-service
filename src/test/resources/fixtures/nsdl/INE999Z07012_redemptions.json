@@ -1,0 +1,29 @@
+{
+  "redemptionType": "Full Redemption",
+  "totalQuantity": "-",
+  "netQuantity": "500",
+  "earlyRedemptionDetails": "-",
+  "redemptionPremiumDetails": "N.A.",
+  "maturityType": null,
+  "reasonForRedemption": null,
+  "putIndicator": null,
+  "callIndicator": null,
+  "defaultedRedemption": "Not applicable",
+  "redemption": [],
+  "putOption": {
+    "specifiedDates": "12-07-2026",
+    "discount": "N.A.",
+    "deadlineDate": "-",
+    "notificationTime": "Not Applicable",
+    "redemptionDate": "-",
+    "additionalDetails": "-"
+  },
+  "callOption": {
+    "specifiedDates": "NA;NA;NA;As per Term Sheet",
+    "discount": "At par",
+    "deadlineDate": "30 days before the call date ",
+    "notificationTime": "Nil",
+    "redemptionDate": "-",
+    "additionalDetails": "-"
+  }
+}

@@ -34,6 +34,9 @@ public final class InternalModel {
   /** The table that holds the assets securing a security. */
   public static final String COLLATERAL_ASSETS = "securities_data.security_collateral_assets";
 
+  /** The table that holds a security's guarantees (decision 0022). */
+  public static final String GUARANTEES = "securities_data.security_guarantees";
+
   private static final Map<String, Target> TARGETS =
       Map.of(
           DAILY_MARKET_SUMMARIES,
@@ -66,6 +69,33 @@ public final class InternalModel {
                   Map.entry("assetCoverage", FieldType.PERCENT),
                   Map.entry("couponRate", FieldType.PERCENT),
                   Map.entry("couponType", FieldType.TEXT),
+                  Map.entry("securityName", FieldType.TEXT),
+                  Map.entry("formerIssuerName1", FieldType.TEXT),
+                  Map.entry("formerIssuerName2", FieldType.TEXT),
+                  Map.entry("formerIssuerName3", FieldType.TEXT),
+                  Map.entry("issuerCin", FieldType.TEXT),
+                  Map.entry("issuerNature", FieldType.TEXT),
+                  Map.entry("industryMacro", FieldType.TEXT),
+                  Map.entry("industrySector", FieldType.TEXT),
+                  Map.entry("industry", FieldType.TEXT),
+                  Map.entry("industryBasic", FieldType.TEXT),
+                  Map.entry("issueMode", FieldType.TEXT),
+                  Map.entry("taxFree", FieldType.TEXT),
+                  Map.entry("incomeTaxSection", FieldType.TEXT),
+                  Map.entry("subscriptionOpeningDate", FieldType.DATE),
+                  Map.entry("subscriptionScheduledClosingDate", FieldType.DATE),
+                  Map.entry("subscriptionActualClosingDate", FieldType.DATE),
+                  Map.entry("guaranteeStatus", FieldType.TEXT),
+                  Map.entry("redemptionType", FieldType.TEXT),
+                  Map.entry("defaultedRedemption", FieldType.TEXT),
+                  Map.entry("callOptionDates", FieldType.TEXT),
+                  Map.entry("callOptionDeadline", FieldType.TEXT),
+                  Map.entry("callOptionNotice", FieldType.TEXT),
+                  Map.entry("callOptionPriceBasis", FieldType.TEXT),
+                  Map.entry("putOptionDates", FieldType.TEXT),
+                  Map.entry("putOptionDeadline", FieldType.TEXT),
+                  Map.entry("putOptionNotice", FieldType.TEXT),
+                  Map.entry("putOptionPriceBasis", FieldType.TEXT),
                   Map.entry("listingStatus", FieldType.TEXT))),
           CASH_FLOWS,
           Target.collection(
@@ -97,7 +127,15 @@ public final class InternalModel {
               Map.of(
                   "assetType", FieldType.TEXT,
                   "collateralDescription", FieldType.TEXT,
-                  "remarks", FieldType.TEXT)));
+                  "remarks", FieldType.TEXT)),
+          GUARANTEES,
+          Target.collection(
+              Map.of(),
+              Map.of(
+                  "guaranteedBy", FieldType.TEXT,
+                  "guaranteeNature", FieldType.TEXT,
+                  "otherDetails", FieldType.TEXT,
+                  "guaranteePercent", FieldType.DECIMAL)));
 
   private InternalModel() {}
 

@@ -17,6 +17,7 @@ import com.bondplatform.dataprocessing.job.domain.JobOutcome;
 import com.bondplatform.dataprocessing.job.domain.JobStatus;
 import com.bondplatform.dataprocessing.publication.domain.CashFlow;
 import com.bondplatform.dataprocessing.publication.domain.CouponSource;
+import com.bondplatform.dataprocessing.publication.domain.Guarantee;
 import com.bondplatform.dataprocessing.publication.domain.JsonFileCounts;
 import com.bondplatform.dataprocessing.publication.domain.Listing;
 import com.bondplatform.dataprocessing.publication.domain.LockedSecurity;
@@ -110,6 +111,26 @@ class PublishSecurityDetailsTest {
     order.verify(yields).recomputeFor(ISIN, STORED_NOW);
     order.verify(completion).complete(job, outcome);
     assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 1, 1, 0));
+  }
+
+  // I-JSON-13: guarantees are appended with the other collections and counted as entries
+  @Test
+  void appendsGuaranteesAndCountsThem() {
+    SecurityEntry<Guarantee> guarantee =
+        new SecurityEntry<>(ISIN, new Guarantee("Acme Ltd", "Corporate", null, null), SOURCE);
+    SecurityDetails details =
+        details(
+            new SecurityScalars(Map.of()),
+            new SecurityCollections(
+                List.of(), List.of(), List.of(), List.of(), List.of(guarantee)));
+    when(securities.lockValues(ISIN)).thenReturn(Map.of());
+    when(collections.appendGuarantees(any(), any())).thenReturn(1);
+
+    JobOutcome outcome = publish.publish(job, details, FILES, JobStatus.COMPLETED, 0).outcome();
+
+    verify(collections).appendGuarantees(List.of(guarantee), STORED_NOW);
+    assertThat(outcome).isEqualTo(FILES.outcome(JobStatus.COMPLETED, 0, 1, 0));
+    verify(yields, never()).recomputeFor(any(), any());
   }
 
   // The status is decided by the caller: unchanged valid data still completes, with zero changes

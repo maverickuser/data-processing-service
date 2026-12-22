@@ -22,6 +22,7 @@ import com.bondplatform.dataprocessing.canonical.domain.JsonRejection;
 import com.bondplatform.dataprocessing.canonical.domain.NsdlContract;
 import com.bondplatform.dataprocessing.canonical.domain.ValidationIssue;
 import com.bondplatform.dataprocessing.contract.application.PinnedContracts;
+import com.bondplatform.dataprocessing.contract.domain.ContractId;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.job.application.JobCompletion;
 import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
@@ -169,9 +170,10 @@ class NsdlHandlerTest {
     assertThat(published.details().collections().listings()).isNotEmpty();
   }
 
-  // I-JSON-01 at the handler: the golden manifest's exact collections; redemptions adds nothing
+  // I-JSON-01 at the handler: the golden manifest's exact collections; redemptions adds scalars
+  // only
   @Test
-  void goldenManifestMapsEveryCollectionAndRedemptionsAddsNothing() {
+  void goldenManifestMapsEveryCollectionAndRedemptionsAddsOnlyScalars() {
     for (String suffix :
         List.of(
             "isin-details",
@@ -191,6 +193,7 @@ class NsdlHandlerTest {
     assertThat(details.collections().listings()).hasSize(2);
     assertThat(details.collections().ratings()).hasSize(15);
     assertThat(details.collections().collateralAssets()).isEmpty();
+    assertThat(details.collections().guarantees()).isEmpty();
     assertThat(details.scalars().fields().get("redemptionDate"))
         .extracting(SecurityScalars.Field::value)
         .isEqualTo(new SecurityValue.Date(LocalDate.of(2029, 6, 8)));
@@ -205,7 +208,12 @@ class NsdlHandlerTest {
             details.collections().listings(),
             details.collections().ratings())
         .forEach(entries -> entries.forEach(entry -> sourceFiles.add(entry.source().sourceFile())));
-    assertThat(sourceFiles).isNotEmpty().noneMatch(file -> file.endsWith("_redemptions.json"));
+    assertThat(details.scalars().fields())
+        .extractingByKey("redemptionType")
+        .extracting(field -> field.source().sourceFile())
+        .asString()
+        .endsWith("_redemptions.json");
+    assertThat(sourceFiles).isNotEmpty();
   }
 
   // I-JSON-04 at the handler: a malformed file is skipped and the others still publish
@@ -327,6 +335,24 @@ class NsdlHandlerTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(ISIN + "_isin-details.json");
     verifyNoInteractions(publication);
+  }
+
+  // Decision 0022: a job admitted under v4 fails once v5 is deployed, and nothing is read or stored
+  @Test
+  void jobPinnedToVersionFourIsNotProcessedByVersionFive() {
+    ClaimedJob pinnedToFour =
+        claimed(
+            new PinnedContractVersions(
+                new ContractId("nsdl-security-json", "v4"),
+                CONTRACTS.sourceHash(),
+                new ContractId("nsdl-security-mapping", "v4"),
+                CONTRACTS.mappingHash()));
+
+    assertThatThrownBy(() -> handler.process(pinnedToFour))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("pinned to nsdl-security-json-v4")
+        .hasMessageContaining("holds nsdl-security-json-v5");
+    verifyNoInteractions(manifests, sources, publication);
   }
 
   @Test

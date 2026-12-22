@@ -20,6 +20,7 @@ import com.bondplatform.dataprocessing.contract.domain.SourceValue;
 import com.bondplatform.dataprocessing.mapping.domain.CollectionEntryMapper.EntrySource;
 import com.bondplatform.dataprocessing.publication.domain.CashFlow;
 import com.bondplatform.dataprocessing.publication.domain.CollateralAsset;
+import com.bondplatform.dataprocessing.publication.domain.Guarantee;
 import com.bondplatform.dataprocessing.publication.domain.Listing;
 import com.bondplatform.dataprocessing.publication.domain.Rating;
 import com.bondplatform.dataprocessing.publication.domain.SecurityCollections;
@@ -126,6 +127,50 @@ class CollectionEntryMapperTest {
             new Listing("BSE", LocalDate.of(2019, 6, 13)));
     assertThat(collections.ratings()).isEmpty();
     assertThat(collections.collateralAssets()).isEmpty();
+  }
+
+  // U-JSON-20, I-JSON-13 at the mapper: each named guarantee is one entry, an equal number written
+  // another way and a repeat in a second file are the same entry, and the all-null entry is none
+  @Test
+  void guaranteesAreDeduplicatedAndTheAllNullEntryIsLeftOut() {
+    EntrySource instrument = sample("INE999Z07012_instrument-details.json");
+
+    SecurityCollections collections =
+        mapper.map(
+            ISIN,
+            JOB,
+            List.of(
+                instrument,
+                new EntrySource("nsdl/job-1/other.json", instrument.entries()),
+                source(
+                    "nsdl/job-1/third.json",
+                    entry(
+                        "guarantees",
+                        "$.g[0]",
+                        text("guaranteed_by", "SAMPLE HOLDINGS LIMITED"),
+                        text("guarantee_nature", "Corporate"),
+                        text("other_details", "Unconditional and irrevocable"),
+                        text("guarantee_percent", "100.00", FieldType.DECIMAL)))));
+
+    assertThat(collections.guarantees())
+        .extracting(SecurityEntry::value)
+        .containsExactly(
+            new Guarantee(
+                "SAMPLE HOLDINGS LIMITED",
+                "Corporate",
+                "Unconditional and irrevocable",
+                new BigDecimal("100.0")),
+            new Guarantee("Test Person One", "Personal", null, new BigDecimal("50")));
+    assertThat(collections.guarantees().getFirst().source().sourceFile())
+        .isEqualTo("INE999Z07012_instrument-details.json");
+    assertThat(collections.isEmpty()).isFalse();
+    assertThat(collections.withoutCollateralAssets().guarantees()).hasSize(2);
+  }
+
+  @Test
+  void guaranteeTextNeverCarriesTheGuarantor() {
+    assertThat(new Guarantee("Test Person One", "Personal", "x", BigDecimal.ONE).toString())
+        .doesNotContain("Test Person");
   }
 
   // U-COLL-01: missing, null, placeholder, and invalid are all "no value"; 89400 equals

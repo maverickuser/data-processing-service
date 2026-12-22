@@ -89,7 +89,9 @@ class CollectionExtractorTest {
         .containsExactly(
             ordered("exchange_name", "NSE", "listing_date", "2019-06-14"),
             ordered("exchange_name", "BSE", "listing_date", "2019-06-13"));
-    assertThat(sample("INE831R08076_instrument-details.json")).isEmpty();
+    assertThat(sample("INE831R08076_instrument-details.json"))
+        .extracting(entry -> entry.disposition())
+        .containsExactly(EntryDisposition.SKIPPED);
   }
 
   // U-JSON-02

@@ -20,7 +20,14 @@ public sealed interface SourceValue {
   record Null() implements SourceValue {}
 
   /** The path holds text. */
-  record Text(String value) implements SourceValue {}
+  record Text(String value) implements SourceValue {
+
+    /** Returns a text without the value, which may name a person (LLD section 16). */
+    @Override
+    public String toString() {
+      return "Text[withheld]";
+    }
+  }
 
   /** The path holds a number, kept exactly. */
   record Decimal(BigDecimal value) implements SourceValue {}

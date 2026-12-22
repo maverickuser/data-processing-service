@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.publication.adapter.persistence;
 import com.bondplatform.dataprocessing.publication.application.SecurityCollectionRepository;
 import com.bondplatform.dataprocessing.publication.domain.CashFlow;
 import com.bondplatform.dataprocessing.publication.domain.CollateralAsset;
+import com.bondplatform.dataprocessing.publication.domain.Guarantee;
 import com.bondplatform.dataprocessing.publication.domain.Listing;
 import com.bondplatform.dataprocessing.publication.domain.Rating;
 import com.bondplatform.dataprocessing.publication.domain.SecurityEntry;
@@ -20,7 +21,7 @@ import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Repository;
 
 /**
- * Stores the append-only collections in the four {@code securities_data.security_*} collection
+ * Stores the append-only collections in the five {@code securities_data.security_*} collection
  * tables.
  *
  * <p>Each table has a unique index over the security and every business column that treats empty
@@ -81,6 +82,17 @@ public class JdbcSecurityCollectionRepository implements SecurityCollectionRepos
           "security_collateral_assets",
           "asset_type, collateral_description, remarks",
           ":assetType, :collateralDescription, :remarks");
+
+  /**
+   * The guarantee's identity is the security and its four values; the unique index is {@code NULLS
+   * NOT DISTINCT}, so an empty value equals another (V16). {@code FunctionRolesIT} runs this
+   * statement as the worker role.
+   */
+  public static final String INSERT_GUARANTEE =
+      insertInto(
+          "security_guarantees",
+          "guaranteed_by, guarantee_nature, other_details, guarantee_percent",
+          ":guaranteedBy, :guaranteeNature, :otherDetails, :guaranteePercent");
 
   private final NamedParameterJdbcOperations jdbc;
   private final IdSupplier idSupplier;
@@ -151,6 +163,20 @@ public class JdbcSecurityCollectionRepository implements SecurityCollectionRepos
                 .addValue("assetType", asset.assetType())
                 .addValue("collateralDescription", asset.collateralDescription())
                 .addValue("remarks", asset.remarks()));
+  }
+
+  @Override
+  public int appendGuarantees(Collection<SecurityEntry<Guarantee>> entries, Instant recordedAt) {
+    return append(
+        INSERT_GUARANTEE,
+        entries,
+        recordedAt,
+        (guarantee, parameters) ->
+            parameters
+                .addValue("guaranteedBy", guarantee.guaranteedBy())
+                .addValue("guaranteeNature", guarantee.guaranteeNature())
+                .addValue("otherDetails", guarantee.otherDetails())
+                .addValue("guaranteePercent", guarantee.guaranteePercent()));
   }
 
   /**

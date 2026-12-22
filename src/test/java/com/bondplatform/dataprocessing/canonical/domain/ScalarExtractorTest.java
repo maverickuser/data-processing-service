@@ -30,7 +30,34 @@ class ScalarExtractorTest {
           "asset_coverage",
           "coupon_rate",
           "coupon_type",
-          "listing_status");
+          "listing_status",
+          "security_name",
+          "former_issuer_name_1",
+          "former_issuer_name_2",
+          "former_issuer_name_3",
+          "issuer_cin",
+          "issuer_nature",
+          "industry_macro",
+          "industry_sector",
+          "industry",
+          "industry_basic",
+          "issue_mode",
+          "tax_free",
+          "income_tax_section",
+          "subscription_opening_date",
+          "subscription_scheduled_closing_date",
+          "subscription_actual_closing_date",
+          "guarantee_status",
+          "redemption_type",
+          "defaulted_redemption",
+          "call_option_dates",
+          "call_option_deadline",
+          "call_option_notice",
+          "call_option_price_basis",
+          "put_option_dates",
+          "put_option_deadline",
+          "put_option_notice",
+          "put_option_price_basis");
 
   private final ScalarExtractor extractor =
       new ScalarExtractor(NsdlContract.CONTRACT, RuleRegistry.standard());
@@ -45,7 +72,17 @@ class ScalarExtractorTest {
             ordered(
                 "issuer_name", "ADITYA BIRLA HOUSING FINANCE LIMITED",
                 "issuer_ownership_type", "Non PSU",
-                "instrument_type", "Debentures"));
+                "instrument_type", "Debentures",
+                "security_name",
+                    "ADITYA BIRLA HOUSING FINANCE LIMITED SR SD C1 FY2019-20 8.94 NCD 08JU29"
+                        + " FVRS10LAC",
+                "former_issuer_name_1", "LIL INVESTMENT LIMITED",
+                "issuer_cin", "U65922GJ2009PLC083779",
+                "issuer_nature", "NBFC",
+                "industry_macro", "Financial Services",
+                "industry_sector", "Financial Services",
+                "industry", "Finance",
+                "industry_basic", "Housing Finance Company"));
   }
 
   // U-JSON-01 (scalars), U-JSON-11, U-JSON-17
@@ -61,7 +98,10 @@ class ScalarExtractorTest {
                 "original_face_value", "1000000",
                 "total_issue_size", "200",
                 "seniority_repayment", "Subordinate Tier 1",
-                "collateral_status", "Unsecured"));
+                "collateral_status", "Unsecured",
+                "issue_mode", "Private Placement",
+                "tax_free", "No",
+                "guarantee_status", "Not guaranteed"));
     assertThat(field(fields, "asset_coverage").presence()).isEqualTo(FieldPresence.NULL);
     assertThat(field(fields, "asset_coverage").validationStatus())
         .isEqualTo(ValidationStatus.PASSED);
@@ -83,7 +123,10 @@ class ScalarExtractorTest {
     assertThat(usable(extract("INE831R08076_listings.json")))
         .containsExactlyEntriesOf(ordered("listing_status", "Listed"));
     assertThat(usable(extract("INE831R08076_credit-ratings.json"))).isEmpty();
-    assertThat(usable(extract("INE831R08076_redemptions.json"))).isEmpty();
+    assertThat(usable(extract("INE831R08076_redemptions.json")))
+        .containsExactlyEntriesOf(
+            ordered(
+                "redemption_type", "Full Redemption", "defaulted_redemption", "Not applicable"));
   }
 
   @Test

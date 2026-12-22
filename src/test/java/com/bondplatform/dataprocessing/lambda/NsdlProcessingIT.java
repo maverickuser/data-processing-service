@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.lambda;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.bondplatform.dataprocessing.admission.SubmissionEvents;
 import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
@@ -33,6 +34,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -62,6 +66,13 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
           "credit-ratings",
           "listings",
           "redemptions");
+
+  /** The sanitised six-file set of decision 0022 (guarantees, options, former names). */
+  static final String V5_ISIN = "INE999Z07012";
+
+  private static final String ALL_NULL_GUARANTEE =
+      "{\"guaranteedBy\": null, \"guaranteeNature\": null, \"otherDetails\": null,"
+          + " \"guaranteePercent\": null}";
   private static final S3Client S3 = S3Mock.client();
   private static final SqsClient SQS = ElasticMq.client();
   private static final String JOBS =
@@ -76,6 +87,7 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
 
   @Autowired private AdmitSubmission admitSubmission;
   @Autowired private RunJob runJob;
+  @Autowired private WebApplicationContext context;
 
   private WorkerPump pump;
 
@@ -142,8 +154,10 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
         .allSatisfy(amount -> assertThat(amount).isEqualByComparingTo("4.47"));
     assertThat(count("security_listings")).isEqualTo(2);
     assertThat(count("security_ratings")).isEqualTo(15);
-    // The redemptions file has no usable selected value, so nothing refers to it
-    assertThat((String) security.get("field_sources")).doesNotContain("_redemptions.json");
+    // The redemptions file gives only the two scalars of decision 0022, and no collection entry
+    assertThat((String) security.get("field_sources"))
+        .contains("\"redemptionType\"")
+        .contains("_redemptions.json");
     for (String table : List.of("security_cash_flows", "security_listings", "security_ratings")) {
       assertThat(
               jdbc.sql(
@@ -375,6 +389,179 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
         .satisfies(line -> assertThat(line.path("Trigger").asString()).isEqualTo("nsdl"));
   }
 
+  // I-JSON-12 (decision 0022): a real-shaped six-file set stores every field of LLD 15.3 and 15.8;
+  // the same files again change nothing; a later file of dashes and nulls erases nothing
+  @Test
+  void bondPageFieldsAreStoredOnceAndNeverErased(CapturedOutput output) {
+    JobId job = process("run_v5a", V5_ISIN, samples(V5_ISIN));
+
+    assertThat(statusOf(job)).isEqualTo("COMPLETED");
+    assertThat(errorCount(job)).isZero();
+    Map<String, Object> stored = bondPage();
+    assertThat(stored)
+        .containsEntry("security_name", "SAMPLE HOUSING FINANCE LIMITED TR-I SR-V 9.4 NCD 12JL28")
+        .containsEntry("former_issuer_name_1", "SAMPLE INVESTMENT LIMITED")
+        .containsEntry("former_issuer_name_2", "SAMPLE CAPITAL LIMITED")
+        .containsEntry("former_issuer_name_3", "SAMPLE HOLDINGS LIMITED")
+        .containsEntry("issuer_cin", "U65922XX2009PLC000001")
+        .containsEntry("issuer_nature", "NBFC")
+        .containsEntry("industry_macro", "Financial Services")
+        .containsEntry("industry_sector", "Financial Services")
+        .containsEntry("industry", "Finance")
+        .containsEntry("industry_basic", "Housing Finance Company")
+        .containsEntry("issue_mode", "Private Placement (EBP)")
+        .containsEntry("tax_free", "Yes")
+        .containsEntry("income_tax_section", "Under Section 10(15)(iv)(h)")
+        .containsEntry("subscription_opening_date", Date.valueOf("2019-06-03"))
+        .containsEntry("subscription_scheduled_closing_date", Date.valueOf("2019-06-07"))
+        .containsEntry("subscription_actual_closing_date", Date.valueOf("2019-06-07"))
+        .containsEntry("guarantee_status", "Guaranteed")
+        .containsEntry("redemption_type", "Full Redemption")
+        .containsEntry("defaulted_redemption", "Not applicable")
+        .containsEntry("call_option_dates", "NA;NA;NA;As per Term Sheet")
+        .containsEntry("call_option_deadline", "30 days before the call date")
+        .containsEntry("call_option_notice", "Nil")
+        .containsEntry("call_option_price_basis", "At par")
+        .containsEntry("put_option_dates", "12-07-2026")
+        .containsEntry("put_option_notice", "Not Applicable")
+        .containsEntry("put_option_deadline", null)
+        .containsEntry("put_option_price_basis", null);
+    assertThat(
+            jdbc.sql(
+                    "SELECT guaranteed_by || '|' || guarantee_nature || '|'"
+                        + " || coalesce(other_details, '-') || '|' || guarantee_percent"
+                        + " FROM securities_data.security_guarantees WHERE isin = :isin"
+                        + " ORDER BY guarantee_percent DESC")
+                .param("isin", V5_ISIN)
+                .query(String.class)
+                .list())
+        .containsExactly(
+            "SAMPLE HOLDINGS LIMITED|Corporate|Unconditional and irrevocable|100.0",
+            "Test Person One|Personal|-|50");
+
+    JobId again = process("run_v5b", V5_ISIN, samples(V5_ISIN));
+
+    assertThat(countsOf(again).get("scalarFieldsChanged").asInt()).isZero();
+    assertThat(countsOf(again).get("collectionEntriesAppended").asInt()).isZero();
+    assertThat(bondPage()).isEqualTo(stored);
+    assertThat(count("security_guarantees")).isEqualTo(2);
+
+    JobId empty =
+        process(
+            "run_v5c",
+            V5_ISIN,
+            Map.of(
+                "isin-details",
+                bytes(
+                    "{\"issuerName\": \"SAMPLE HOUSING FINANCE LIMITED\", \"secType\": \"-\","
+                        + " \"formerNameOne\": null, \"cin\": \"N.A.\","
+                        + " \"industry\": \"  \"}"),
+                "redemptions",
+                bytes("{\"redemptionType\": null, \"callOption\": {\"discount\": \"-\"}}")));
+
+    assertThat(statusOf(empty)).isEqualTo("COMPLETED");
+    assertThat(bondPage()).isEqualTo(stored);
+    // A valid personal guarantor is stored but never logged (LLD 15.8)
+    assertThat(output.getAll()).doesNotContain("Test Person One");
+  }
+
+  // I-JSON-13 (decision 0022): guarantee dedupe across files and jobs; the all-null entry stores
+  // nothing; one differing value appends
+  @Test
+  void guaranteesAreAppendOnlyAndDeduplicated() {
+    String entry =
+        "{\"guaranteedBy\": \"SAMPLE HOLDINGS LIMITED\", \"guaranteeNature\": \"Corporate\","
+            + " \"otherDetails\": null, \"guaranteePercent\": 100.0}";
+    byte[] file = guaranteeFile(entry + ", " + ALL_NULL_GUARANTEE);
+
+    JobId first =
+        process("run_g1", V5_ISIN, Map.of("instrument-details", file, "credit-ratings", file));
+
+    assertThat(statusOf(first)).isEqualTo("COMPLETED");
+    assertThat(count("security_guarantees")).isOne();
+    process("run_g2", V5_ISIN, Map.of("instrument-details", file));
+    assertThat(count("security_guarantees")).isOne();
+    JobId changed =
+        process(
+            "run_g3",
+            V5_ISIN,
+            Map.of("instrument-details", guaranteeFile(entry.replace("100.0", "75"))));
+    assertThat(countsOf(changed).get("collectionEntriesAppended").asInt()).isOne();
+    assertThat(count("security_guarantees")).isEqualTo(2);
+    process("run_g4", V5_ISIN, Map.of("instrument-details", guaranteeFile(ALL_NULL_GUARANTEE)));
+    assertThat(count("security_guarantees")).isEqualTo(2);
+  }
+
+  // I-JSON-13 (LLD 16): a guarantor name in an invalid field is never served by the job routes
+  @Test
+  void invalidGuarantorValuesAreNotServedByTheJobErrorRoutes(CapturedOutput output)
+      throws Exception {
+    JobId job =
+        process(
+            "run_g5",
+            V5_ISIN,
+            Map.of(
+                "instrument-details",
+                guaranteeFile(
+                    "{\"guaranteedBy\": {\"name\": \"Ramesh Kumar Sharma\"},"
+                        + " \"guaranteeNature\": \"Personal\", \"otherDetails\": null,"
+                        + " \"guaranteePercent\": \"abc\"}")));
+
+    assertThat(statusOf(job)).isEqualTo("COMPLETED_WITH_ERRORS");
+    MockMvc http = MockMvcBuilders.webAppContextSetup(context).build();
+    for (String route :
+        List.of(
+            "/v1/processing-jobs/" + job.value(),
+            "/v1/processing-jobs/" + job.value() + "/errors")) {
+      String body = http.perform(get(route)).andReturn().getResponse().getContentAsString();
+      JsonNode root = JSON.readTree(body);
+      JsonNode errors = root.has("errors") ? root.get("errors") : root.get("items");
+      JsonNode by = errorAt(errors, ".guaranteedBy");
+      JsonNode percent = errorAt(errors, ".guaranteePercent");
+
+      assertThat(body).doesNotContain("Ramesh").doesNotContain("Sharma");
+      assertThat(by.get("code").asString()).isEqualTo("INVALID_TYPE");
+      assertThat(by.has("rawValue")).isFalse();
+      assertThat(by.get("rawValueTruncated").asBoolean()).isFalse();
+      assertThat(percent.get("rawValue").asString()).isEqualTo("abc");
+    }
+    assertThat(count("security_guarantees")).isOne();
+    assertThat(output.getAll()).doesNotContain("Ramesh").doesNotContain("Sharma");
+  }
+
+  private static JsonNode errorAt(JsonNode errors, String pathSuffix) {
+    for (JsonNode error : errors) {
+      if (error.get("path").asString().endsWith(pathSuffix)) {
+        return error;
+      }
+    }
+    throw new AssertionError("No error at " + pathSuffix + " in " + errors);
+  }
+
+  private static byte[] guaranteeFile(String entries) {
+    return bytes(
+        "{\"instrumentsVo\": {\"creditEnhancement\": {\"guaranteeDetails\": [" + entries + "]}}}");
+  }
+
+  private Map<String, Object> bondPage() {
+    return jdbc.sql(
+            """
+            SELECT security_name, former_issuer_name_1, former_issuer_name_2, former_issuer_name_3,
+                   issuer_cin, issuer_nature, industry_macro, industry_sector, industry,
+                   industry_basic, issue_mode, tax_free, income_tax_section,
+                   subscription_opening_date, subscription_scheduled_closing_date,
+                   subscription_actual_closing_date, guarantee_status, redemption_type,
+                   defaulted_redemption, call_option_dates, call_option_deadline,
+                   call_option_notice, call_option_price_basis, put_option_dates,
+                   put_option_deadline, put_option_notice, put_option_price_basis, updated_at,
+                   field_sources::text AS field_sources
+            FROM securities_data.securities WHERE isin = :isin
+            """)
+        .param("isin", V5_ISIN)
+        .query()
+        .singleRow();
+  }
+
   private JobId process(String runId, String isin, Map<String, byte[]> files) {
     return process(runId, isin, files, Set.of());
   }
@@ -504,8 +691,12 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
   }
 
   static Map<String, byte[]> samples() {
+    return samples(ISIN);
+  }
+
+  private static Map<String, byte[]> samples(String isin) {
     Map<String, byte[]> files = new LinkedHashMap<>();
-    SAMPLES.forEach(suffix -> files.put(suffix, sample(suffix)));
+    SAMPLES.forEach(suffix -> files.put(suffix, sample(isin, suffix)));
     return files;
   }
 

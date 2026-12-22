@@ -8,6 +8,7 @@ import com.bondplatform.dataprocessing.publication.application.SecurityCollectio
 import com.bondplatform.dataprocessing.publication.application.SecurityRepository;
 import com.bondplatform.dataprocessing.publication.domain.CashFlow;
 import com.bondplatform.dataprocessing.publication.domain.CollateralAsset;
+import com.bondplatform.dataprocessing.publication.domain.Guarantee;
 import com.bondplatform.dataprocessing.publication.domain.Listing;
 import com.bondplatform.dataprocessing.publication.domain.Rating;
 import com.bondplatform.dataprocessing.publication.domain.Rating.SourceCategory;
@@ -276,6 +277,62 @@ class SecurityCollectionRepositoryIT extends PostgresIntegrationTest {
 
     assertThat(appended).isZero();
     assertThat(count("security_collateral_assets")).isEqualTo(1);
+  }
+
+  // I-JSON-13: equal guarantees are one row whatever their absent fields and trailing zeros; a
+  // differing percent is a new row; the entries keep their first source
+  @Test
+  void guaranteesAreAppendOnlyOnAllFourValues() {
+    Guarantee full = new Guarantee("Acme Ltd", "Corporate", "Letter", new BigDecimal("100.0"));
+    Guarantee withoutDetails = new Guarantee("Acme Ltd", "Corporate", null, new BigDecimal("100"));
+
+    int first =
+        collections.appendGuarantees(
+            List.of(entry(ISIN, full, "$.g[0]"), entry(ISIN, withoutDetails, "$.g[1]")), FIRST);
+    int repeat =
+        collections.appendGuarantees(
+            List.of(
+                entry(ISIN, full, "$.g[5]"),
+                entry(
+                    ISIN,
+                    new Guarantee("Acme Ltd", "Corporate", "Letter", new BigDecimal("100.00")),
+                    "$.g[6]"),
+                entry(ISIN, withoutDetails, "$.g[7]")),
+            LATER);
+    int differing =
+        collections.appendGuarantees(
+            List.of(
+                entry(
+                    ISIN,
+                    new Guarantee("Acme Ltd", "Corporate", "Letter", new BigDecimal("75")),
+                    "$.g[8]")),
+            LATER);
+
+    assertThat(first).isEqualTo(2);
+    assertThat(repeat).isZero();
+    assertThat(differing).isOne();
+    assertThat(count("security_guarantees")).isEqualTo(3);
+    assertThat(
+            jdbc.sql(
+                    "SELECT source_location FROM securities_data.security_guarantees"
+                        + " WHERE guarantee_percent = 100 AND other_details = 'Letter'")
+                .query(String.class)
+                .single())
+        .isEqualTo("$.g[0]");
+  }
+
+  @Test
+  void guaranteeForUnknownSecurityIsRefused() {
+    assertThatThrownBy(
+            () ->
+                collections.appendGuarantees(
+                    List.of(
+                        entry(
+                            Isin.of("UNKNOWN00001"),
+                            new Guarantee("Acme Ltd", null, null, null),
+                            "$.g[0]")),
+                    FIRST))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test

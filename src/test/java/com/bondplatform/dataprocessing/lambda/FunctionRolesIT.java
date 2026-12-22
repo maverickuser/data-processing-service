@@ -13,6 +13,7 @@ import com.bondplatform.dataprocessing.operations.application.StuckJobFailer;
 import com.bondplatform.dataprocessing.outbox.adapter.aws.ElasticMq;
 import com.bondplatform.dataprocessing.outbox.application.OutboxDispatcher;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
+import com.bondplatform.dataprocessing.publication.adapter.persistence.JdbcSecurityCollectionRepository;
 import com.bondplatform.dataprocessing.review.application.GetJobStatus;
 import com.bondplatform.dataprocessing.review.application.GetSecurity;
 import com.bondplatform.dataprocessing.review.application.GetSecurityMetrics;
@@ -24,16 +25,20 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
 import com.bondplatform.dataprocessing.source.adapter.aws.S3Mock;
+import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +46,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -298,8 +305,8 @@ class FunctionRolesIT extends PostgresIntegrationTest {
         .hasMessageContaining("permission denied");
   }
 
-  // I-DB-08: the worker appends a guarantee once, with the collection writers' statement form;
-  // the reader may only read it
+  // I-DB-08: the worker appends a guarantee once, with the guarantee writer's own statement; the
+  // reader may only read it
   @Test
   void workerAppendsAGuaranteeOnceAndReaderOnlyReadsIt() {
     jdbc.sql(
@@ -310,32 +317,46 @@ class FunctionRolesIT extends PostgresIntegrationTest {
         JdbcClient.create(new DriverManagerDataSource(databaseUrl, "processing_worker", PASSWORD));
     JdbcClient reader =
         JdbcClient.create(new DriverManagerDataSource(databaseUrl, "processing_reader", PASSWORD));
-    String append =
-        """
-        INSERT INTO securities_data.security_guarantees
-          (id, isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent,
-           source_request_id, source_file, source_location, first_recorded_at)
-        VALUES
-          (gen_random_uuid(), 'INE831R08076', 'Acme Ltd', 'Corporate', NULL, 100,
-           gen_random_uuid(), 'INE831R08076_instrument-details.json',
-           '$.instrumentsVo.instruments.creditEnhancement.guaranteeDetails[0]', now())
-        ON CONFLICT (isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent)
-          DO NOTHING
-        """;
+    // The writer's own statement, bound as the writer binds it (decision 0022).
+    String append = JdbcSecurityCollectionRepository.INSERT_GUARANTEE;
+    MapSqlParameterSource values = guaranteeValues();
+    MapSqlParameterSource repeat = guaranteeValues();
+    // otherDetails binds as NULL in both, and the NULLs compare equal.
+    NamedParameterJdbcTemplate namedWorker =
+        new NamedParameterJdbcTemplate(
+            new DriverManagerDataSource(databaseUrl, "processing_worker", PASSWORD));
+    NamedParameterJdbcTemplate namedReader =
+        new NamedParameterJdbcTemplate(
+            new DriverManagerDataSource(databaseUrl, "processing_reader", PASSWORD));
 
-    assertThat(worker.sql(append).update()).isEqualTo(1);
-    assertThat(worker.sql(append).update()).as("a repeat stores nothing").isZero();
+    assertThat(namedWorker.update(append, values)).isEqualTo(1);
+    assertThat(namedWorker.update(append, repeat)).as("a repeat stores nothing").isZero();
     assertThat(
             reader
                 .sql("SELECT count(*) FROM securities_data.security_guarantees")
                 .query(Long.class)
                 .single())
         .isEqualTo(1);
-    assertThatThrownBy(() -> reader.sql(append).update())
+    assertThatThrownBy(() -> namedReader.update(append, repeat))
         .hasMessageMatching("(?s).*(permission denied|read-only transaction).*");
     assertThatThrownBy(() -> worker.sql("DELETE FROM securities_data.security_guarantees").update())
         .rootCause()
         .hasMessageContaining("permission denied");
+  }
+
+  /** The values the guarantee writer binds for one entry; {@code otherDetails} is absent. */
+  private static MapSqlParameterSource guaranteeValues() {
+    return new MapSqlParameterSource()
+        .addValue("id", UUID.randomUUID())
+        .addValue("isin", "INE831R08076")
+        .addValue("guaranteedBy", "Acme Ltd")
+        .addValue("guaranteeNature", "Corporate")
+        .addValue("otherDetails", null)
+        .addValue("guaranteePercent", new BigDecimal("100"))
+        .addValue("sourceRequestId", UUID.randomUUID())
+        .addValue("sourceFile", "INE831R08076_instrument-details.json")
+        .addValue("sourceLocation", "$.instrumentsVo.creditEnhancement.guaranteeDetails[0]")
+        .addValue("recordedAt", OffsetDateTime.now(ZoneOffset.UTC));
   }
 
   @Test

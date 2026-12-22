@@ -24,7 +24,7 @@ public final class NsdlContract {
   public static final PinnedContracts PINNED =
       new ClasspathContractCatalog(
               new YamlContractLoader(), new ContractValidator(RuleRegistry.standard()))
-          .load(List.of(new ContractPair("nsdl-security-json-v4", "nsdl-security-mapping-v4")))
+          .load(List.of(new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")))
           .contractsFor(new DatasetUrn("urn:bond-platform:dataset:nsdl-security"));
 
   /** The real NSDL source contract. */
@@ -35,6 +35,14 @@ public final class NsdlContract {
   /** Returns a sample payload from {@code fixtures/nsdl}, parsed. */
   public static JsonValue sample(String fileName) {
     return parse(sampleBytes(fileName));
+  }
+
+  /** Returns the collection entries stage 1 reads from a sample file of {@code fixtures/nsdl}. */
+  public static List<JsonCollectionEntry> sampleEntries(String fileName) {
+    return ((JsonFileCanonical.Read)
+            new JsonCanonicalizer(CONTRACT, RuleRegistry.standard())
+                .canonicalize(Isin.of("INE999Z07012"), new JsonRead.Parsed(sample(fileName))))
+        .entries();
   }
 
   /** Returns JSON text parsed strictly. */

@@ -91,13 +91,23 @@ class YamlContractLoaderTest {
   @Test
   void loadsTheCommittedNsdlSourceContract() {
     SourceContract.Json contract =
-        (SourceContract.Json) loader.loadSourceContract(committed("nsdl-security-json-v4"));
+        (SourceContract.Json) loader.loadSourceContract(committed("nsdl-security-json-v5"));
 
-    assertThat(contract.id().name()).isEqualTo("nsdl-security-json-v4");
+    assertThat(contract.id().name()).isEqualTo("nsdl-security-json-v5");
     assertThat(contract.dataset().value()).isEqualTo("urn:bond-platform:dataset:nsdl-security");
     assertThat(contract.maxCombinedBytes()).isEqualTo(10_485_760L);
     assertThat(contract.scalars())
-        .hasSize(14)
+        .hasSize(41)
+        .contains(new JsonField("security_name", "$.secType", FieldType.TEXT, false))
+        .contains(new JsonField("industry_basic", "$.basicIndusrty", FieldType.TEXT, false))
+        .contains(
+            new JsonField(
+                "subscription_actual_closing_date",
+                "$.instrumentsVo.instruments.actualClosingDate",
+                FieldType.DATE,
+                false))
+        .contains(
+            new JsonField("put_option_price_basis", "$.putOption.discount", FieldType.TEXT, false))
         .contains(new JsonField("issuer_name", "$.issuerName", FieldType.TEXT, false))
         .contains(
             new JsonField(
@@ -134,7 +144,17 @@ class YamlContractLoaderTest {
             "listings",
             "current_ratings",
             "earlier_ratings",
-            "collateral_assets");
+            "collateral_assets",
+            "guarantees");
+    JsonCollection guarantees = contract.collections().get(6);
+    assertThat(guarantees.path())
+        .isEqualTo("$.instrumentsVo.creditEnhancement.guaranteeDetails[*]");
+    assertThat(guarantees.fields())
+        .containsExactly(
+            new JsonField("guaranteed_by", "guaranteedBy", FieldType.TEXT, true),
+            new JsonField("guarantee_nature", "guaranteeNature", FieldType.TEXT, true),
+            new JsonField("other_details", "otherDetails", FieldType.TEXT, true),
+            new JsonField("guarantee_percent", "guaranteePercent", FieldType.DECIMAL, false));
     JsonCollection cashFlows = contract.collections().get(0);
     assertThat(cashFlows.path())
         .isEqualTo("$.coupensVo.cashFlowScheduleDetails.cashFlowSchedule[*]");
@@ -146,7 +166,7 @@ class YamlContractLoaderTest {
   @Test
   void earlierRatingsReuseTheCurrentRatingFields() {
     SourceContract.Json contract =
-        (SourceContract.Json) loader.loadSourceContract(committed("nsdl-security-json-v4"));
+        (SourceContract.Json) loader.loadSourceContract(committed("nsdl-security-json-v5"));
 
     assertThat(contract.collections().get(4).fields())
         .hasSize(7)
@@ -173,12 +193,15 @@ class YamlContractLoaderTest {
 
   @Test
   void loadsTheCommittedNsdlMappingContract() {
-    MappingContract contract = loader.loadMappingContract(committed("nsdl-security-mapping-v4"));
+    MappingContract contract = loader.loadMappingContract(committed("nsdl-security-mapping-v5"));
 
-    assertThat(contract.sourceContract()).isEqualTo("nsdl-security-json-v4");
+    assertThat(contract.sourceContract()).isEqualTo("nsdl-security-json-v5");
     assertThat(contract.primary().target()).isEqualTo("securities_data.securities");
     assertThat(contract.primary().fields())
-        .hasSize(14)
+        .hasSize(41)
+        .containsEntry("security_name", "securityName")
+        .containsEntry("former_issuer_name_1", "formerIssuerName1")
+        .containsEntry("call_option_price_basis", "callOptionPriceBasis")
         .containsEntry("total_issue_size", "totalIssueSize")
         .containsEntry("seniority_repayment", "seniorityRepayment")
         .containsEntry("issuer_ownership_type", "issuerOwnershipType")
@@ -191,7 +214,10 @@ class YamlContractLoaderTest {
             "listings",
             "current_ratings",
             "earlier_ratings",
-            "collateral_assets");
+            "collateral_assets",
+            "guarantees");
+    assertThat(contract.collections().get(6).target())
+        .isEqualTo("securities_data.security_guarantees");
     CollectionMapping earlierRatings = contract.collections().get(4);
     assertThat(contract.collections().get(1).constants())
         .containsEntry("sourceCategory", "INTEREST");
@@ -280,7 +306,7 @@ class YamlContractLoaderTest {
 
   @Test
   void unsupportedKeyInJsonContractIsRejected() {
-    String json = committed("nsdl-security-json-v4");
+    String json = committed("nsdl-security-json-v5");
 
     assertRejected(json + "types:\n  decimal: { normalize: [evaluateExpression] }\n", "types");
     assertRejected(
@@ -301,7 +327,7 @@ class YamlContractLoaderTest {
   // U-JSON-22: the field key withholdRawValue is read, and is false unless set
   @Test
   void jsonFieldMayWithholdItsRawValue() {
-    String json = committed("nsdl-security-json-v4");
+    String json = committed("nsdl-security-json-v5");
 
     SourceContract.Json contract =
         (SourceContract.Json)
@@ -318,7 +344,9 @@ class YamlContractLoaderTest {
         .containsExactly(new JsonField("issuer_name", "$.issuerName", FieldType.TEXT, true));
     assertThat(contract.collections())
         .flatExtracting(JsonCollection::fields)
-        .noneMatch(JsonField::withholdRawValue);
+        .filteredOn(JsonField::withholdRawValue)
+        .extracting(JsonField::name)
+        .containsExactly("guaranteed_by", "guarantee_nature", "other_details");
     assertThat(((SourceContract.Json) loader.loadSourceContract(json)).scalars())
         .as("absent means false")
         .noneMatch(JsonField::withholdRawValue);
@@ -327,7 +355,7 @@ class YamlContractLoaderTest {
   // U-JSON-22
   @Test
   void withholdRawValueMustBeTrueOrFalse() {
-    String json = committed("nsdl-security-json-v4");
+    String json = committed("nsdl-security-json-v5");
 
     assertThatThrownBy(
             () ->
@@ -348,7 +376,7 @@ class YamlContractLoaderTest {
   @Test
   void unsupportedKeyInMappingContractIsRejected() {
     String csvMapping = committed("bse-debt-bhavcopy-mapping-v3");
-    String jsonMapping = committed("nsdl-security-mapping-v4");
+    String jsonMapping = committed("nsdl-security-mapping-v5");
 
     assertMappingRejected(csvMapping + "eligibleDisposition: FAILED\n", "eligibleDisposition");
     assertMappingRejected(jsonMapping + "rules:\n  - { rule: bogusRule }\n", "rules");

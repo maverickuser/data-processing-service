@@ -66,7 +66,24 @@ class SecurityFieldMapperTest {
                 Map.entry("collateralStatus", new SecurityValue.Text("Unsecured")),
                 Map.entry("couponRate", new SecurityValue.Percentage(Percent.parse("8.94"))),
                 Map.entry("couponType", new SecurityValue.Text("Simple")),
-                Map.entry("listingStatus", new SecurityValue.Text("Listed"))));
+                Map.entry("listingStatus", new SecurityValue.Text("Listed")),
+                Map.entry(
+                    "securityName",
+                    new SecurityValue.Text(
+                        "ADITYA BIRLA HOUSING FINANCE LIMITED SR SD C1 FY2019-20 8.94 NCD 08JU29"
+                            + " FVRS10LAC")),
+                Map.entry("formerIssuerName1", new SecurityValue.Text("LIL INVESTMENT LIMITED")),
+                Map.entry("issuerCin", new SecurityValue.Text("U65922GJ2009PLC083779")),
+                Map.entry("issuerNature", new SecurityValue.Text("NBFC")),
+                Map.entry("industryMacro", new SecurityValue.Text("Financial Services")),
+                Map.entry("industrySector", new SecurityValue.Text("Financial Services")),
+                Map.entry("industry", new SecurityValue.Text("Finance")),
+                Map.entry("industryBasic", new SecurityValue.Text("Housing Finance Company")),
+                Map.entry("issueMode", new SecurityValue.Text("Private Placement")),
+                Map.entry("taxFree", new SecurityValue.Text("No")),
+                Map.entry("guaranteeStatus", new SecurityValue.Text("Not guaranteed")),
+                Map.entry("redemptionType", new SecurityValue.Text("Full Redemption")),
+                Map.entry("defaultedRedemption", new SecurityValue.Text("Not applicable"))));
   }
 
   // U-MAP-03: each value keeps its own file and JSONPath
@@ -103,7 +120,7 @@ class SecurityFieldMapperTest {
     MappingContract contract =
         new MappingContract(
             NsdlContract.PINNED.mapping().id(),
-            "nsdl-security-json-v4",
+            "nsdl-security-json-v5",
             new MappingContract.RecordMapping(
                 InternalModel.SECURITIES, Map.of("issuer_name", "issuer")),
             List.of());
