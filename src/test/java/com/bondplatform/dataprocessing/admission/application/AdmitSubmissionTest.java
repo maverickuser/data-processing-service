@@ -10,12 +10,14 @@ import com.bondplatform.dataprocessing.contract.adapter.config.ContractPropertie
 import com.bondplatform.dataprocessing.contract.adapter.yaml.YamlContractLoader;
 import com.bondplatform.dataprocessing.contract.application.ContractRegistry;
 import com.bondplatform.dataprocessing.contract.domain.ContractValidator;
+import com.bondplatform.dataprocessing.contract.domain.DatasetUrn;
 import com.bondplatform.dataprocessing.contract.domain.RuleRegistry;
 import com.bondplatform.dataprocessing.job.application.IngestionRequestRepository;
 import com.bondplatform.dataprocessing.job.domain.AcceptedRequest;
 import com.bondplatform.dataprocessing.job.domain.JobStatus;
 import com.bondplatform.dataprocessing.job.domain.NewIngestionRequest;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
+import com.bondplatform.dataprocessing.job.domain.StoredSubmission;
 import com.bondplatform.dataprocessing.outbox.domain.NewOutboxEvent;
 import com.bondplatform.dataprocessing.outbox.domain.OutboxDestination;
 import java.time.Clock;
@@ -28,6 +30,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** Test case U-ADM-02, with in-memory stores. */
@@ -279,6 +282,24 @@ class AdmitSubmissionTest {
                       || (request.eventSource().equals(eventSource)
                           && request.eventId().equals(eventId)))
           .toList();
+    }
+
+    // Admission of a submission never reads stored jobs back.
+    @Override
+    public List<OrderingGroup> findOrderingGroups(
+        DatasetUrn dataset, @Nullable OrderingGroup after, int limit) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Optional<StoredSubmission> findLatestCompleted(DatasetUrn dataset, OrderingGroup group) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public boolean hasLaterJobNotFailed(
+        DatasetUrn dataset, OrderingGroup group, long acceptanceSequence) {
+      throw new UnsupportedOperationException();
     }
   }
 }
