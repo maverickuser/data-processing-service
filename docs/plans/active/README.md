@@ -7,7 +7,9 @@ A change that takes more than one PR, or more than one session, gets a plan here
 - Keep a short progress log at the end: what merged, what was found, and what changed in the plan. Update it in every PR of the change, so a new session can resume from the file alone.
 - When the last PR merges, move the file to [`../completed/`](../completed) in that PR and record the outcome in [`implementation-status.md`](../implementation-status.md).
 
-No plan is active.
+Active plans:
+
+- [bond-page-data.md](bond-page-data.md): the bond page's stored fields, industry filter, search over bond names, Previous and Next, and the reprocessing of stored source files (decisions 0022 to 0026), with its approved requirement in [bond-page-data/](bond-page-data/requirement.md). Ships after `bond-yield`.
 
 The bond yield plan (decisions 0020 and 0021) is [completed](../completed/bond-yield.md) as of 2026-12-22, with its approved requirement in [bond-yield/](../completed/bond-yield/requirement.md).
 

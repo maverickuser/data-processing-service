@@ -27,6 +27,11 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0019 — NSDL's spelling of a public sector issuer](0019-psu-issuer-type-spelling.md)
 - [0020 — Store a yield for every BSE summary when it is published](0020-store-bond-yields-at-publication.md)
 - [0021 — How a bond's yield is computed](0021-bond-yield-method.md)
+- [0022 — Store NSDL's bond page fields: names, industry, issue, tax, guarantees and options](0022-store-nsdl-bond-page-fields.md)
+- [0023 — Store BSE's short name of each traded bond](0023-store-bse-short-name.md)
+- [0024 — The screener sends the bond page fields, filters by industry, tax treatment and listed shares, and searches bond names](0024-screener-bond-page-fields.md)
+- [0025 — The screener answers a bond's position in a list, for Previous and Next](0025-screener-bond-position.md)
+- [0026 — Process stored source files again under the current contracts](0026-reprocess-stored-source-files.md)
 
 ## Template
 

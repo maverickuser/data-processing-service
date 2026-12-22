@@ -1,0 +1,867 @@
+{
+  "feature": "bond-page-data",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-20",
+    "G2": "2026-12-22",
+    "G3": "2026-12-22"
+  },
+  "stacks": [
+    {
+      "id": "S-DPS",
+      "repo": "data-processing-service",
+      "order": [
+        "D-0",
+        "D-1a",
+        "D-1b",
+        "D-3a",
+        "D-3b1",
+        "D-3b2",
+        "D-3c"
+      ]
+    },
+    {
+      "id": "S-BSE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-2"
+      ]
+    },
+    {
+      "id": "S-SCR-LIST",
+      "repo": "data-processing-service",
+      "order": [
+        "D-4a1"
+      ]
+    },
+    {
+      "id": "S-SCR-PAGE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-4a2"
+      ]
+    },
+    {
+      "id": "S-SCR-INFRA",
+      "repo": "data-processing-service",
+      "order": [
+        "D-4b2"
+      ]
+    },
+    {
+      "id": "S-SCR-READ",
+      "repo": "data-processing-service",
+      "order": [
+        "D-4b1",
+        "D-4b3"
+      ]
+    },
+    {
+      "id": "S-RUN",
+      "repo": "data-processing-service",
+      "order": [
+        "R-RUN"
+      ]
+    },
+    {
+      "id": "S-REFETCH",
+      "repo": "data-processing-service",
+      "order": [
+        "R-REFETCH"
+      ]
+    },
+    {
+      "id": "S-GATE",
+      "repo": "data-processing-service",
+      "order": [
+        "R-GATE"
+      ]
+    },
+    {
+      "id": "S-WEB",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-0",
+        "W-1"
+      ]
+    },
+    {
+      "id": "S-WEB-PAGE",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-2a"
+      ]
+    },
+    {
+      "id": "S-WEB-LIST",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-2b"
+      ]
+    },
+    {
+      "id": "S-WEB-NAV",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-3"
+      ]
+    },
+    {
+      "id": "S-CLOSE",
+      "repo": "data-processing-service",
+      "order": [
+        "D-5"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "D-0",
+      "title": "Design documents: HLD, LLD sections 2.2, 13.2, 15.3, 15.8, 16, 20.6-20.14, 22.1, 23, 25, decisions 0022-0026, test IDs, tech debt, plan, tasks.json",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S-DPS",
+      "branch": "docs/bond-page-data",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md",
+        "docs/specs/structured-file-processing-lld.md",
+        "docs/decisions/0022..0026"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/146",
+      "reviewed_sha": "88689881b8fcfce102489a2e903938cb336b49d2",
+      "notes": "Docs only; the merge redeploys unchanged code. Merge first."
+    },
+    {
+      "id": "D-1a",
+      "title": "Migration V16 (27 nullable securities columns, security_short_name on summaries, security_guarantees with NULLS NOT DISTINCT identity, login role processing_reprocess and grants); contract-model key withholdRawValue and field errors stored and served without rawValue when the contract withholds it (no shipped contract sets it yet)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-schema",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 150,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.4, 6.4",
+        "docs/specs/structured-file-processing-lld.md 15.3, 15.8, 16, 22.1, 23.5, 25.7",
+        "decisions 0022, 0026"
+      ],
+      "acceptance": [
+        "FM migration/roles: V16 on a V15 database with rows adds columns and table without rewriting a row; worker may insert guarantees, reader only read; processing_reprocess has exactly the grants of LLD 23.5",
+        "Privacy of job errors (unit level): a withholdRawValue field's error is stored with NULL raw value and sent without rawValue; the value is not logged"
+      ],
+      "test_ids": [
+        "I-DB-08",
+        "I-DB-01",
+        "U-JSON-22"
+      ],
+      "nfr": [
+        "security",
+        "compatibility",
+        "logging"
+      ],
+      "status": "in_progress",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "MERGE CONDITION (owner confirms before the merge; V16 runs without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Touches db/migration, so load.yml runs. Additive: the previous release ignores every new object. Must deploy before D-1b, D-2 and D-4b1. Critical path for the 2027-01-18 file expiry."
+    },
+    {
+      "id": "D-1b",
+      "title": "NSDL contracts v5: nsdl-security-json-v5 and nsdl-security-mapping-v5 (C1-C9 scalars, option texts, guarantees collection to security_guarantees; guaranteedBy, guaranteeNature, otherDetails marked withholdRawValue), append-only guarantee writer target, sanitised real six-file NSDL fixtures",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-nsdl-v5",
+      "depends_on": [
+        "D-1a"
+      ],
+      "estimated_prod_lines": 260,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.3, 6.2, 6.4, 8",
+        "docs/specs/structured-file-processing-lld.md 13.2, 13.4, 13.5, 15.3, 15.8, 16, 19",
+        "decision 0022"
+      ],
+      "acceptance": [
+        "AC-1: a bond processed under v5 has every field of LLD 15.3 stored and trimmed; null, blank, '-' and 'N.A.' erase nothing; NA/Nil/Not Applicable stored as sent",
+        "AC-2: each named guaranteeDetails entry stored once (append-only, deduplicated); the all-null entry stores nothing",
+        "Privacy of job errors: GET /v1/processing-jobs/{jobId} and /errors never carry a guarantor raw value",
+        "FM: a redemptions file holding an NSDL error body updates nothing; a bad guarantee field fails that field only"
+      ],
+      "test_ids": [
+        "U-CON-01",
+        "U-CON-06",
+        "U-JSON-18",
+        "U-JSON-19",
+        "U-JSON-20",
+        "U-JSON-21",
+        "I-JSON-12",
+        "I-JSON-13"
+      ],
+      "nfr": [
+        "reliability",
+        "security",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "MERGE CONDITION (owner confirms before the merge; NSDL jobs pinned to v4 fail after the deploy): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Line count includes the full v5 YAML files (copies of v4 plus new paths). SLIP RULE: if not merged and deployed by 2027-01-08, the owner decides that day on the full NSDL refetch (HLD section 8)."
+    },
+    {
+      "id": "D-3a",
+      "title": "ReadmitStoredJobs selection and admission, not yet invoked: per ordering group under the admission lock, latest completed candidate, SKIPPED rules (current version, older than 29 days, newer non-failed job), reprocess identity (key reprocess:{label}:{jobId}, event id urn:bond-platform:reprocess:..., copied event), payload hash, pinned current contracts, FILE_PROCESSING outbox event and the ordinary send of that event after the group's commit through the existing dispatcher; admission repository reads",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-readmit",
+      "depends_on": [
+        "D-1b"
+      ],
+      "estimated_prod_lines": 385,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.3, 6.2",
+        "docs/specs/structured-file-processing-lld.md 25.1-25.3",
+        "decision 0026"
+      ],
+      "acceptance": [
+        "AC-10: stored manifests readmitted under a new event id, never repeating a submission; a rerun with the same label admits nothing (ALREADY_ADMITTED / PREVIOUSLY_FAILED / SKIPPED)",
+        "FM expired files and newer job: a group with a newer non-failed job is skipped; a readmitted job whose manifest is gone fails SOURCE_NOT_FOUND and changes no data"
+      ],
+      "test_ids": [
+        "U-ADM-05",
+        "U-ADM-06",
+        "I-ADM-08"
+      ],
+      "nfr": [
+        "reliability",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Estimate 385: about 360 for selection, admission and repository reads plus about 25 for the ordinary send after a group's commit, which reuses the existing outbox dispatcher as AdmitSubmission does and stays here because I-ADM-08's end-to-end cases need the event sent; if the diff exceeds about 400, move the send into D-3b1 and stop to ask. D-3b1 adds what happens when it fails. I-ADM-08 here covers the NSDL v4->v5 readmission, identity, rerun, newer-job and expired-manifest cases; D-3b1 adds the BSE v2->v3 readmission and the failure-injection cases. Unused by any entry point: deploys no behaviour."
+    },
+    {
+      "id": "D-3b1",
+      "title": "ReadmitStoredJobs catch-up delivery and stop reasons, not yet invoked: catch-up of the label's pending FILE_PROCESSING events per group (500 sends or 60 s cap, delivered count), SEND_FAILED on a failed send after commit (unsent count, nextGroup), LOCK_TIMEOUT and DATABASE_ERROR roll back one group, CATCH_UP_LIMIT, TIME_BUDGET from an injected deadline",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-reprocess-failures",
+      "depends_on": [
+        "D-3a",
+        "D-2"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 6.2",
+        "docs/specs/structured-file-processing-lld.md 25.3",
+        "decision 0026"
+      ],
+      "acceptance": [
+        "AC-10: rerunnable and resumable by afterGroup; each group admitted once",
+        "FM failed send after commit: batch stops SEND_FAILED; the next invocation with the label delivers the group's pending events (live ones behind included) before admitting",
+        "FM lock timeout and database failure mid-batch: group rolled back, nextGroup returned; resume admits it once; a commit whose connection is lost resumes ALREADY_ADMITTED and catch-up sends its event"
+      ],
+      "test_ids": [
+        "U-ADM-07",
+        "I-ADM-08"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "U-ADM-07 here covers the use case's stop reasons; D-3b2 adds the handler's input cases. I-ADM-08 here adds the BSE v2->v3 readmission (needs D-2 merged) and every failure-injection case. Deploys no behaviour."
+    },
+    {
+      "id": "D-3b2",
+      "title": "JdbcRefetchList (one read-only statement, 10 s timeout), SourceReprocessHandler (both payloads, strict validation, 4-minute budget passed to the use case), ReadmittedJobs metric and the log lines Stored job readmitted, Reprocess event not sent, Reprocess batch; check_lambda_package.sh handler list; AGENTS.md lambda/ map line",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-reprocess-handler",
+      "depends_on": [
+        "D-3b1"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.3, 6.1",
+        "docs/specs/structured-file-processing-lld.md 23.8, 25.4-25.6",
+        "decision 0026"
+      ],
+      "acceptance": [
+        "AC-10: invoked only as a Lambda payload, never an HTTP route; a payload outside the shapes fails naming the member, never a value",
+        "Refetch list: universe ISINs without a completed current-version NSDL job, or without bond name and industry, 1,000 per page",
+        "Both payloads succeed logged in as processing_reprocess with that role's privileges alone"
+      ],
+      "test_ids": [
+        "U-ADM-07",
+        "U-ADM-08",
+        "I-OPS-07"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "reliability",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Handler exists in the package but no function uses it until D-3c: deploys no behaviour."
+    },
+    {
+      "id": "D-3c",
+      "title": "source-reprocess function (handler SourceReprocessHandler, 300 s, reserved concurrency 1, no trigger) and least-privilege role (sqs:SendMessage on the processing queue, rds-db:connect as processing_reprocess, logs, ENIs; no S3); .github/workflows/reprocess-sources.yml (workflow_dispatch, main only, prod, OIDC); scripts/reprocess_sources.sh (AWS_MAX_ATTEMPTS=1, --cli-read-timeout 360, cursor loop, 30 s waits, refetch-isins artifact) with script tests; AGENTS.md workflow and script lists; runbook pointer (LLD 25.5)",
+      "repo": "data-processing-service",
+      "type": "infra",
+      "stack": "S-DPS",
+      "branch": "feat/bond-page-data-reprocess-function",
+      "depends_on": [
+        "D-3b2"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 6.1, 6.2, 6.4, 8",
+        "docs/specs/structured-file-processing-lld.md 23.1, 25.5, 25.7",
+        "decision 0026"
+      ],
+      "acceptance": [
+        "AC-10: the command is internal: no route, trigger, event source mapping or service permission; the workflow is the only caller",
+        "FM: the script never retries an invocation itself, fails on SEND_FAILED, a failed invocation or three temporary failures in a row, printing the last nextGroup"
+      ],
+      "test_ids": [
+        "I-ADM-07e",
+        "U-ADM-09"
+      ],
+      "nfr": [
+        "config",
+        "security",
+        "runbook",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Deploy adds the function without a trigger. U-ADM-09: the script's tests in scripts/test_release_scripts.py with a fake aws. CHECKPOINT: deployed by about 2027-01-13. After this deploys, R-RUN may start."
+    },
+    {
+      "id": "D-2",
+      "title": "BSE contracts v3: bse-debt-bhavcopy-csv-v3 and bse-debt-bhavcopy-mapping-v3 (sc_name trimmed to security_short_name), summary upsert writes the column, real-header fixture replacing BSE_fgroup01012026.csv",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S-BSE",
+      "branch": "feat/bond-page-data-bse-v3",
+      "depends_on": [
+        "D-1a"
+      ],
+      "estimated_prod_lines": 110,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.3, 6.2, 8",
+        "docs/specs/structured-file-processing-lld.md 2.2, 5.1, 7, 15.7",
+        "decision 0023"
+      ],
+      "acceptance": [
+        "AC-3 (storage): the BSE contract reads sc_name into each daily summary; a later file with a blank sc_name sets it null like other summary columns",
+        "FM: a bhavcopy without the sc_name header fails as any missing selected header; Maturity Date ignored"
+      ],
+      "test_ids": [
+        "U-CON-01",
+        "U-CON-06",
+        "U-CSV-14",
+        "I-CSV-10"
+      ],
+      "nfr": [
+        "reliability",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "MERGE CONDITION (owner confirms before the merge; BSE jobs pinned to v2 fail after the deploy): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Parallel with D-1b once D-1a has merged."
+    },
+    {
+      "id": "D-4a1",
+      "title": "Screener list domain, unused by any route: ScreenerSecurityRow/ScreenerBond fields (bond name, latest BSE short name, former names, finest industry, TaxTreatment, SharesListed), ScreenerFilters (industry group, taxTreatment and sharesListed chip groups; 18 filter rows), ScreenerBondMatcher (q over bond name, short name, former names; industry OR group; two chip groups), ScreenerFacets (industries top 40 plus selected, industryNotKnownCount, two groups)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-SCR-LIST",
+      "branch": "feat/bond-page-data-list-domain",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 300,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.1",
+        "docs/specs/structured-file-processing-lld.md 20.6, 20.7, 20.8",
+        "decision 0024"
+      ],
+      "acceptance": [
+        "AC-4 (domain): q matches bond name, short name and former names, case-insensitive, by word, 64-character cap kept",
+        "AC-5 (domain): industry filter and facet on the finest level with a not-known bucket",
+        "AC-9 (domain): tax treatment and listed-shares chip groups matched OR within, AND across, counted in groups"
+      ],
+      "test_ids": [
+        "U-SCR-02",
+        "U-SCR-32",
+        "U-SCR-36",
+        "U-SCR-37",
+        "U-SCR-40"
+      ],
+      "nfr": [
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Not dormant: ScreenerBondMatcher and ScreenerFacets run on every live list and facets request from this deploy, with the new row fields null until D-4b1. The reviewer confirms the null handling (a null name, short name or industry never matches and never throws) and that the facets response is unchanged (new groups computed but not serialised). Rebases onto main with bond-yield's ytm on the same row types. Touches screener/**, so load.yml runs. Parallel with D-4a2 and with the whole ingest stack."
+    },
+    {
+      "id": "D-4a2",
+      "title": "Screener details and position domain, unused by any route: OptionDates (one distinct date from the deadline text or none), OptionTerms (on-record rule, firstDate, firstDatePassed against asOfDate), Guarantor (allow-list CORPORATE/GOVERNMENT, else no name, nature or details), BondPosition (one O(n) pass with the list's matcher and ScreenerPage comparator)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-SCR-PAGE",
+      "branch": "feat/bond-page-data-page-domain",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 290,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.3, 5, 6.4",
+        "docs/specs/structured-file-processing-lld.md 20.12, 20.14",
+        "decisions 0024, 0025"
+      ],
+      "acceptance": [
+        "AC-6 (domain): option first date only when the text states exactly one date; firstDatePassed null without a date; NA;NA;NA;As per Term Sheet not on record",
+        "AC-6 privacy (domain): a personal or unknown-nature guarantor yields no name, nature or details",
+        "AC-7 (domain): position, total, previous and next equal those of the sorted, filtered list for every sort (ytm included), both orders, ties; null position when filtered out"
+      ],
+      "test_ids": [
+        "U-SCR-33",
+        "U-SCR-34",
+        "U-SCR-35",
+        "U-SCR-38"
+      ],
+      "nfr": [
+        "security",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Pure domain; parallel with D-4a1."
+    },
+    {
+      "id": "D-4b1",
+      "title": "Screener read plumbing, not exposed: copy statement 1 reads names, industry, tax_free, issuer_cin and the latest summary's security_short_name; JdbcBondDetailSource reads the LLD 15.3 fields and guarantees (four statements, one transaction, 5 s timeout) into BondDetail with OptionTerms and Guarantor; ScreenerListScope takes the new filters (old tokens unchanged without them); GetScreenerBondPosition use case; I-SCR-15a seed at worst-case lengths; LLD 20.9 memory figures verified",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-SCR-READ",
+      "branch": "feat/bond-page-data-read-plumbing",
+      "depends_on": [
+        "D-1a",
+        "D-4a1",
+        "D-4a2"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.4, 6.2, 6.3",
+        "docs/specs/structured-file-processing-lld.md 20.6, 20.9, 20.12, 20.14",
+        "decisions 0024, 0025"
+      ],
+      "acceptance": [
+        "AC-3 (row): the screener row carries the latest summary's short name, never an earlier one",
+        "AC-5/AC-9: a request without the new parameters keeps its scope, so earlier page tokens stay valid",
+        "NFR: copy load <= 10 s, <= 200 MiB retained, credit share unchanged at 10^4 rows with every new field at worst-case length"
+      ],
+      "test_ids": [
+        "U-SCR-32",
+        "U-SCR-37",
+        "U-SCR-40",
+        "I-SCR-20",
+        "I-SCR-15a"
+      ],
+      "nfr": [
+        "performance",
+        "reliability",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "OPERATIONAL EFFECT (approved by the owner at G3, 2026-12-22, HLD 4.3 gap 2): from this deploy until D-4b3's, q also matches bond names, BSE short names and former names while the deployed 1.8.0 document describes the old matching; response shapes unchanged, old tokens valid. Needs V16 deployed (D-1a merged) because statement 1 reads the new columns. Parser still refuses the new parameters; responses unchanged. load.yml runs I-SCR-15a; reviewer checks it (Maven Central 429s can fail it spuriously: rerun)."
+    },
+    {
+      "id": "D-4b2",
+      "title": "Position route infrastructure: API Gateway route GET /v1/screener/bonds/{isin}/position with throttle 10/s burst 20, alarms screener-position-latency (p95 > 300 ms, 3 of 5, Refreshed=false) and screener-position-5xx (> 1% for 5 min), smoke S-08 in smoke.yml",
+      "repo": "data-processing-service",
+      "type": "infra",
+      "stack": "S-SCR-INFRA",
+      "branch": "feat/bond-page-data-position-route",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 30,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 6.1, 6.3",
+        "docs/specs/structured-file-processing-lld.md 20.10, 20.14, 23.2",
+        "decision 0025"
+      ],
+      "acceptance": [
+        "AC-7 (access): the route has the volume route's origin check, throttle and alarms; a direct call without the origin header is a 403 no-store"
+      ],
+      "test_ids": [
+        "I-ADM-07c",
+        "S-08"
+      ],
+      "nfr": [
+        "alarms",
+        "runbook",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Safe before the code: the origin filter guards every /v1/screener path, so S-08 passes (403) and an origin-signed call is a 404 until D-4b3. Alarms have no data until then. Split out of the HLD's D-4b to keep D-4b3 under budget."
+    },
+    {
+      "id": "D-4b3",
+      "title": "Expose and document: ScreenerQueryParser (industry 20x256, industryNotKnown, taxTreatment, sharesListed; position parameters as the list's, groupBy/group/pageToken/quantity refused), controller position route, row fields bseShortName/industry/taxTreatment/sharesListed, facets industries/industryNotKnownCount/groups, details names/issuer/issue/tax/guarantee/redemption, position response, request log and metrics Route=position, read OpenAPI 1.9.0 (YAML and JSON twin, JobError.rawValue 'or withheld by its contract'), AGENTS.md routes",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-SCR-READ",
+      "branch": "feat/bond-page-data-read-api",
+      "depends_on": [
+        "D-4b1",
+        "D-4b2"
+      ],
+      "estimated_prod_lines": 370,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.3, 6.1, 6.3, 6.4, 6.5",
+        "docs/specs/structured-file-processing-lld.md 20.7, 20.8, 20.10, 20.12, 20.14",
+        "decisions 0024, 0025"
+      ],
+      "acceptance": [
+        "AC-3: list rows send bseShortName",
+        "AC-4: q matches bond name, short name and former names through the route",
+        "AC-5: industry filter, facet and row industry; old tokens accepted",
+        "AC-6: details carry every new field (null without source), listed status from the CIN, no person's name anywhere in the body",
+        "AC-7: position route validated as the list, total equals facets totals.matching, null position outside the list, 404 for an ISIN outside the copy",
+        "AC-9 (API): taxTreatment and sharesListed filters and facets",
+        "NFR: p95 <= 300 ms, p99 <= 800 ms on bonds, facets and position (I-SCR-15b with name searches)"
+      ],
+      "test_ids": [
+        "U-SCR-07",
+        "U-SCR-35",
+        "U-SCR-36",
+        "U-SCR-37",
+        "U-SCR-39",
+        "U-SCR-40",
+        "I-SCR-20",
+        "I-SCR-21",
+        "I-SCR-15b",
+        "I-OPS-05",
+        "I-READ-06"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "performance",
+        "security",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Estimate excludes the OpenAPI documents (counted as contract docs, as for bond-yield's D-4b). Additive 1.9.0; may merge before R-RUN (fields null / NOT_KNOWN until reprocessed). load.yml runs; reviewer checks I-SCR-15a/15b. If the diff exceeds about 400 production lines, stop and ask."
+    },
+    {
+      "id": "R-RUN",
+      "title": "OWNER: read securitiesCountWithoutDetails; Actions -> Reprocess sources on main: dataset BSE, then NSDL, one label; a new label for previouslyFailed groups after the 22:00 IST sweep. Before 2027-01-18, never 20:00-22:00 IST (agents never run it)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-RUN",
+      "branch": "owner-only/R-RUN-no-branch",
+      "depends_on": [
+        "D-3c"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 6.2, 8",
+        "docs/specs/structured-file-processing-lld.md 25.5 runbook steps 1-4, 6, 7"
+      ],
+      "acceptance": [
+        "AC-11: the 808 bonds with stored NSDL files have the new fields; the 13 Oct-18 Dec bhavcopies have sc_name"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "D-1b, D-2 and D-3c must be deployed. CHECKPOINT: first pass (BSE and NSDL) by 2027-01-15 at the latest (D-3c deployed by about 2027-01-13). If missed: the full NSDL refetch is the fallback (forced NSDL runs for every universe ISIN after the files expire), and BSE short names come only from bhavcopies processed after D-2. Watch JobOutcome, the FAILED alarm and database-cpu-credits."
+    },
+    {
+      "id": "R-REFETCH",
+      "title": "OWNER: Reprocess sources in list-refetch mode, then forced NSDL runs at the fetch service (POST /v1/events/nsdl-bond-data/runs, force: true) for the listed ISINs, slowly (fetch decision 0005)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-REFETCH",
+      "branch": "owner-only/R-REFETCH-no-branch",
+      "depends_on": [
+        "R-RUN"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 4.2, 8",
+        "docs/specs/structured-file-processing-lld.md 25.4, 25.5 runbook step 5"
+      ],
+      "acceptance": [
+        "Requirement decision 2: the remaining (about 900) bonds are fetched again from NSDL at a slow pace"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Long-running and paced by the owner; does not block R-GATE, the web or D-5 (question Q1 in the report)."
+    },
+    {
+      "id": "R-GATE",
+      "title": "OWNER GATE (D-GATE): D-4b3 deployed and smoke (S-01, S-02, S-06 to S-08) green, R-RUN done (done: true for BSE and NSDL), a live GET https://bonds.kagent.app/v1/screener/bonds/{isin} shows names, and a live .../position answers",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-GATE",
+      "branch": "owner-only/R-GATE-no-branch",
+      "depends_on": [
+        "D-4b3",
+        "R-RUN"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-page-data-hld.md 8 step 8"
+      ],
+      "acceptance": [
+        "AC-7 live: S-08 and a live position call",
+        "AC-11 checked live"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Unblocks the web resync W-1."
+    },
+    {
+      "id": "W-0",
+      "title": "Design documents: LLD sections 1, 3.1-3.4, 4.2, 5, 11; decision 0018 (supersedes parts of 0006 and 0013); test IDs U-WEB-40 to 46, I-WEB-24 to 26; plan",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "S-WEB",
+      "branch": "docs/bond-page-data-web",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md",
+        "docs/decisions/0018-bond-page-data-and-previous-next.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/57",
+      "reviewed_sha": "a18cda113b1a9ef6fa345f812317fdb85e376c59",
+      "notes": "Docs only; may merge any time (redeploys the unchanged site). Rebase after web PR #56 (YTM column ticked by default) merges; rerun make check-docs.",
+      "actual_branch": "docs/bond-page-data"
+    },
+    {
+      "id": "W-1",
+      "title": "Resync to read OpenAPI 1.9.0: sync script copy and provenance, regenerated types, view types, shape checks, fixtures with the 1.9.0 properties and position- fixtures (bond-detail-page-data.json); renders nothing new",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "S-WEB",
+      "branch": "feat/bond-page-data-resync",
+      "depends_on": [
+        "W-0",
+        "R-GATE"
+      ],
+      "estimated_prod_lines": 120,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 3.1, 3.2, 5",
+        "decision 0018 (Contract)"
+      ],
+      "acceptance": [
+        "Contract: the copy equals DPS main's 1.9.0 file byte for byte; every fixture, position ones included, validates"
+      ],
+      "test_ids": [
+        "C-WEB-01",
+        "C-WEB-02"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Only after R-GATE: the sync copies DPS origin/main and the API must be live."
+    },
+    {
+      "id": "W-2a",
+      "title": "Bond page fields and the option flag: src/domain/bondFields.ts (sharesListedText, taxTreatmentText, taxText, guarantorText, optionFlag), Bond details rows (names, former names, four industry levels, CIN, shares listed, nature, issue mode and dates, tax, guarantee and guarantors, redemption type, call and put option texts), call/put flags under the YTM key figure (call first) and leading each option row",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB-PAGE",
+      "branch": "feat/bond-page-data-bond-page",
+      "depends_on": [
+        "W-1"
+      ],
+      "estimated_prod_lines": 280,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 4.2, 11",
+        "decision 0018 (Bond page fields, Option flag)"
+      ],
+      "acceptance": [
+        "AC-6 (web): the bond page shows every new field as sent; 'Personal guarantee' without a name; templates chosen only by null, booleans and enums (no browser arithmetic)",
+        "AC-9 (web, bond page): 'Not on record' placeholders replaced by sent values",
+        "Option flag: 'Callable on {date}', 'First call date {date} has passed', 'Callable (see terms)', likewise Puttable; nothing for a null option"
+      ],
+      "test_ids": [
+        "U-WEB-41",
+        "U-WEB-42",
+        "U-WEB-14",
+        "I-WEB-24"
+      ],
+      "nfr": [
+        "security",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Parallel with W-2b after W-1. I-WEB-24 here covers the bond-page assertions of tests/e2e/bond-page-data.spec.ts; W-2b adds the list assertions (rebase conflict on that file expected and trivial)."
+    },
+    {
+      "id": "W-2b",
+      "title": "List filters and rows: IndustryFilter (facets industries with counts, Not known, 20-value cap, active tags, URL), Tax treatment chip group under More filters and Issuer's shares under Issuer (facet counts, tags, URL, no empty-state suggestion), industry as the Bond cell's second line on rows and cards, row detail BSE short name / tax treatment / issuer's shares, NSE symbol line and the four 'needs data' entries removed, search label and placeholder 'Search bond name, issuer, ISIN or BSE code'",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB-LIST",
+      "branch": "feat/bond-page-data-list-filters",
+      "depends_on": [
+        "W-1"
+      ],
+      "estimated_prod_lines": 270,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 3.1, 3.3, 4.2",
+        "decision 0018 (Industry filter, Tax treatment and listed-shares filters, Search, Row detail)"
+      ],
+      "acceptance": [
+        "AC-4 (web): the search placeholder names the bond name",
+        "AC-5 (web): industry filter, Not known choice and row industry, values and counts as sent",
+        "AC-9: the four 'needs data' entries become filters or are removed; 'BSE security name: Not on record' becomes the BSE short name"
+      ],
+      "test_ids": [
+        "U-WEB-40",
+        "U-WEB-46",
+        "U-WEB-42",
+        "U-WEB-14",
+        "U-WEB-18",
+        "I-WEB-24"
+      ],
+      "nfr": [
+        "compatibility",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "No conflict with web PR #56 and no bs-prefs v3 needed: W-2b adds no column and does not change the default column set (the industry is the Bond cell's second line). Any change to the default column set needs a bs-prefs version bump (web plan)."
+    },
+    {
+      "id": "W-3",
+      "title": "Previous and Next: readBond list context (from=list), bondHref with the list query on row links and 'View full details', getPosition (canonical query, sort=ytm when chosen, volume period from preferences), positionText, the bond page nav ('3 of 779', Previous, Next named by issuer), '<- All bonds' with the query; closes the web plan (move to docs/plans/completed/, status file)",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S-WEB-NAV",
+      "branch": "feat/bond-page-data-previous-next",
+      "depends_on": [
+        "W-2a",
+        "W-2b"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 3.1-3.4, 4.2",
+        "decision 0018 (Previous and Next)"
+      ],
+      "acceptance": [
+        "AC-7 (web): position text and neighbours are the API's values; nothing shown for a null position, pending or failed call",
+        "AC-8: the bond page URL carries the list query; row links pass it on, Previous and Next keep it; a bare /?bond=ISIN shows no Previous or Next"
+      ],
+      "test_ids": [
+        "U-WEB-43",
+        "U-WEB-44",
+        "U-WEB-45",
+        "I-WEB-25",
+        "I-WEB-26"
+      ],
+      "nfr": [
+        "compatibility",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Last web task: moves docs/plans/active/bond-page-data.md to completed and updates implementation-status.md."
+    },
+    {
+      "id": "D-5",
+      "title": "Close the plan: move docs/plans/active/bond-page-data(.md) to docs/plans/completed/, update implementation-status.md (recording R-REFETCH and any previouslyFailed retries as open owner operations) and tech-debt.md",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S-CLOSE",
+      "branch": "docs/bond-page-data-close",
+      "depends_on": [
+        "W-3",
+        "R-GATE",
+        "D-3c",
+        "D-4b3"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/bond-page-data.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Last DPS task."
+    }
+  ]
+}

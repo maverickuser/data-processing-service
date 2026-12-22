@@ -1,7 +1,7 @@
 # Structured File Processing — Low-Level Design
 
 Status: design closed for implementation planning. All open questions were resolved on 2026-10-02.
-Updated: 2026-12-21 (section 24, bond yield, approved at G2 on 2026-12-21; decisions 0020 and 0021).
+Updated: 2026-12-22 (section 24, bond yield, approved at G2 on 2026-12-21, decisions 0020 and 0021; section 25 and the bond page fields, approved at G2 on 2026-12-22, decisions 0022 to 0026).
 Source specification: [structured-file-processing-spec.md](structured-file-processing-spec.md).
 
 This document records the CSV and JSON processing rules. Both formats are submitted through an S3 manifest, as confirmed against the fetch-service LLD and implementation plan. Sections 2–11 describe CSV unless explicitly stated otherwise; section 13 defines JSON-specific behavior. Section 15 records internal field names; section 17 records agreed schemas and business-table names. The submission API is defined in the OpenAPI 3.1 contract. Read endpoints are public and unauthenticated; POST requires AWS IAM authorization at API Gateway (section 23). Read APIs are in section 20 and [data-processing-service-read-openapi.yaml](data-processing-service-read-openapi.yaml); operational defaults, retention, and sizing in section 21; table definitions in section 22. Section 23 defines the serverless runtime: Lambda functions, API Gateway, the FIFO queue, and the outbox sends. Every section describes the current design; a contradiction between sections is a defect to fix in the same PR that finds it, not a rule to resolve by section order. The standalone YAML contract files in [`contracts/`](../../contracts) are authoritative over the illustrative snippets in section 6.
@@ -87,7 +87,7 @@ Submission request, response and error schemas are defined in the linked OpenAPI
 
 ### 2.2 Selected columns and mapping
 
-All eleven selected headers must exist (`FACE VALUE` was added on 2026-10-02 and `COUP0N (%)` on 2026-10-12, decision 0004; wherever this document still says nine or ten selected columns, read eleven). Only ISIN must contain a nonblank value in every row.
+All twelve selected headers must exist (`FACE VALUE` was added on 2026-10-02, `COUP0N (%)` on 2026-10-12, decision 0004, and `sc_name` with decision 0023). Only ISIN must contain a nonblank value in every row.
 
 | Source | Internal field | Java value | PostgreSQL value | Required value |
 |---|---|---|---|---|
@@ -102,6 +102,7 @@ All eleven selected headers must exist (`FACE VALUE` was added on 2026-10-02 and
 | `Number of Trades` | `numberOfTrades` | `BigInteger` | Integer-valued `NUMERIC` | No |
 | `Total Turnover` | `turnover` | `BigDecimal` | `NUMERIC` without declared scale | No |
 | `FACE VALUE` | `faceValue` | `BigDecimal` | `NUMERIC` without declared scale | No |
+| `sc_name` (decision 0023) | `securityShortName` | `String`, trimmed | Text | No |
 | `ISIN No.` | `isin` | `String` | Text | Yes |
 | `COUP0N (%)` | the security's `couponRate` | `Percent` | `NUMERIC` with unit `PERCENT` on `securities` | No |
 
@@ -109,7 +110,7 @@ All eleven selected headers must exist (`FACE VALUE` was added on 2026-10-02 and
 
 `BigInteger` is proposed to avoid inventing a business range limit for counts. Database numeric types still have finite technical limits; an unrepresentable value must fail explicitly, never round or truncate silently.
 
-The two unselected columns in the sample (`sc_name`, `Maturity Date`) and any future additional columns are ignored for field validation and mapping. They remain in the unchanged original file in S3. Canonical field data contains only the eleven selected columns.
+`sc_name` is BSE's short code for the bond, 12 characters padded with spaces (such as `1003EFSL35`); it is trimmed, and a blank is no value. The unselected column `Maturity Date` (filled in 96 of the 18,935 rows of 13 Oct to 18 Dec 2026) and any future additional columns are ignored for field validation and mapping. They remain in the unchanged original file in S3. Canonical field data contains only the twelve selected columns. The real header, in file order, is `Security_cd,sc_name,Open Price,High Price,Low Price,Close Price,Total Traded Volume,Number of Trades ,Total Turnover,ISIN No.,FACE VALUE,COUP0N (%),Maturity Date`; the test fixture `BSE_fgroup01012026.csv` uses it (decision 0023).
 
 ## 3. Processing flow
 
@@ -152,7 +153,7 @@ Committed canonical history is retained across processing attempts and intention
 
 ### 4.2 Canonical row example
 
-For readability this example shows one of the nine selected fields. A complete canonical row contains all nine, including blank optional fields.
+For readability this example shows one of the twelve selected fields. A complete canonical row contains all twelve, including blank optional fields.
 
 ```json
 {
@@ -220,7 +221,7 @@ A structurally rejected file has no accepted rows. Partial diagnostic records, i
 - Reject malformed CSV, including broken quoting or a data record whose cell count differs from the full header count, including unselected columns.
 - Trim surrounding header whitespace and compare headers case-insensitively using locale-independent normalization.
 - Reject duplicate headers after normalization, including duplicate unselected headers.
-- Require all ten selected headers; permit reordering and additional headers.
+- Require all twelve selected headers (section 2.2); permit reordering and additional headers.
 - Ignore additional columns for value validation, while still checking overall CSV structure.
 - Reject a filename/trading-date mismatch.
 
@@ -551,10 +552,10 @@ Do not retain an entire file as a large object graph merely because the input li
 All design decisions needed for implementation were closed on 2026-10-02. Deliberately out of v1 scope:
 
 - Authentication for the public read APIs.
-- Mapping of the NSDL redemptions file.
+- Mapping of the NSDL redemptions file's partial-redemption list `redemption[]` (the file's redemption type and call and put options are read since decision 0022).
 - Per-submission collection-membership tracking (which collateral assets or listings appear in the latest source).
 - Downloadable error reports, review-correction workflow, and S3 export of rejected records.
-- Manual refresh or re-fetch of security details for an existing ISIN.
+- Manual refresh or re-fetch of security details for an existing ISIN through this service. Processing stored files again is the reprocess command of section 25 (decision 0026); fetching again is the fetch service's manual run.
 - Multi-AZ database, a NAT gateway (none by default, section 21.2), and additional environments.
 
 Java/Spring versions and the CSV parser library are implementation-plan choices.
@@ -575,7 +576,7 @@ This section records agreed JSON behavior. Do not apply CSV row quarantine, trad
 - The filename-derived ISIN is authoritative. An ISIN inside a payload is optional; disagreement is logged as a warning and does not block processing or redirect data to another security.
 - The combined size of JSON files must not exceed 10 MB.
 - An empty manifest file list, or a JSON request listing no JSON files, fails without business-data changes.
-- Select the processor-owned YAML contract from the CloudEvent `dataschema` URN. In v1, `urn:bond-platform:dataset:nsdl-security` maps to the single `nsdl-security-json-v1.yaml` contract (since 2026-10-14, `nsdl-security-json-v2.yaml` and `nsdl-security-mapping-v2.yaml`, decision 0007, then `nsdl-security-json-v3.yaml` and `nsdl-security-mapping-v3.yaml`, decision 0009, then `nsdl-security-json-v4.yaml` and `nsdl-security-mapping-v4.yaml`, decision 0010) and `urn:bond-platform:dataset:bse-debt-trades` maps to `bse-debt-bhavcopy-csv-v1.yaml` (since 2026-10-12, `bse-debt-bhavcopy-csv-v2.yaml` and `bse-debt-bhavcopy-mapping-v2.yaml`, decision 0004). `data.event_type` and each file's `job_id` are validated as neutral source metadata and used for routing/traceability; they do not select separate contracts. Filenames identify the ISIN or trade-date context only and never select field mappings. There is no per-file `processing_contract` field. Agreed (2026-10-02): processing is two-stage with two contracts per dataset. The dataset URN selects the stage-1 source-to-canonical contract (`nsdl-security-json-v1.yaml`, `bse-debt-bhavcopy-csv-v1.yaml`), which owns extraction, normalization, and validation into canonical records with snake_case canonical field names. Each has one stage-2 canonical-to-internal-model mapping contract (`nsdl-security-mapping-v1.yaml`, `bse-debt-bhavcopy-mapping-v1.yaml`) that names its `sourceContract`, consumes only validated canonical values, and owns targets, persistence policy, and lineage. Both contract versions are pinned at job admission. The standalone YAML files are authoritative over the illustrative snippets in section 6.
+- Select the processor-owned YAML contract from the CloudEvent `dataschema` URN. In v1, `urn:bond-platform:dataset:nsdl-security` maps to the single `nsdl-security-json-v1.yaml` contract (since 2026-10-14, `nsdl-security-json-v2.yaml` and `nsdl-security-mapping-v2.yaml`, decision 0007, then `nsdl-security-json-v3.yaml` and `nsdl-security-mapping-v3.yaml`, decision 0009, then `nsdl-security-json-v4.yaml` and `nsdl-security-mapping-v4.yaml`, decision 0010, then `nsdl-security-json-v5.yaml` and `nsdl-security-mapping-v5.yaml`, decision 0022) and `urn:bond-platform:dataset:bse-debt-trades` maps to `bse-debt-bhavcopy-csv-v1.yaml` (since 2026-10-12, `bse-debt-bhavcopy-csv-v2.yaml` and `bse-debt-bhavcopy-mapping-v2.yaml`, decision 0004, then `bse-debt-bhavcopy-csv-v3.yaml` and `bse-debt-bhavcopy-mapping-v3.yaml`, decision 0023). `data.event_type` and each file's `job_id` are validated as neutral source metadata and used for routing/traceability; they do not select separate contracts. Filenames identify the ISIN or trade-date context only and never select field mappings. There is no per-file `processing_contract` field. Agreed (2026-10-02): processing is two-stage with two contracts per dataset. The dataset URN selects the stage-1 source-to-canonical contract (`nsdl-security-json-v1.yaml`, `bse-debt-bhavcopy-csv-v1.yaml`), which owns extraction, normalization, and validation into canonical records with snake_case canonical field names. Each has one stage-2 canonical-to-internal-model mapping contract (`nsdl-security-mapping-v1.yaml`, `bse-debt-bhavcopy-mapping-v1.yaml`) that names its `sourceContract`, consumes only validated canonical values, and owns targets, persistence policy, and lineage. Both contract versions are pinned at job admission. The standalone YAML files are authoritative over the illustrative snippets in section 6.
 - All selected payload fields are optional. Unselected fields do not contribute mapped data.
 
 Persist the supplied manifest and its source-file references; resolve `LastModified` and available version/checksum metadata from the objects for the previously agreed precedence rules. Reuse stable manifest inputs during retries. Do not add unlisted objects discovered under related prefixes. The manifest may list any number of JSON files, including multiple files that contribute to the same collection such as `security_cash_flows`; process each listed file with the single dataset contract selected by `dataschema`, using `job_id` only to preserve source traceability. Append/deduplicate normalized outputs under the existing ISIN rules. The filename ISIN must also equal the manifest's `inputs.isin_code` after the same normalization; a difference fails the request with `INVALID_SOURCE_FILENAME` (implementation choice 2026-10-03, as no separate code is defined). An empty normalized filename identifier cannot satisfy the mandatory source-identity requirement; agreed outcome: the whole request is `FAILED` with `INVALID_SOURCE_FILENAME` (for example `_ratings.json`) and no business-data changes, consistent with the mixed-ISIN rule.
@@ -586,8 +587,10 @@ These paths identify the selected source data; internal names are in section 15 
 
 | Source section | Selected paths |
 |---|---|
-| Issuer/security details | `$.isin`, `$.issuerName`, `$.issuerTypeOwner`, `$.instrumentType` |
-| Instrument dates and face value | `$.instrumentsVo.instruments.allotmentDate`, `$.instrumentsVo.instruments.redemptionDate`, `$.instrumentsVo.instruments.issuePrice`, and since decision 0010 `$.instrumentsVo.instruments.totalIssueSize` and `$.instrumentsVo.instruments.seniorityRepayment` |
+| Issuer/security details | `$.isin`, `$.issuerName`, `$.issuerTypeOwner`, `$.instrumentType`, and since decision 0022 `$.secType`, `$.formerNameOne`, `$.formerNameTwo`, `$.formerNameThree`, `$.cin`, `$.issuerTypeNature` and the industry levels `$.macro`, `$.sector`, `$.industry`, `$.basicIndusrty` (NSDL's spelling) |
+| Instrument dates and face value | `$.instrumentsVo.instruments.allotmentDate`, `$.instrumentsVo.instruments.redemptionDate`, `$.instrumentsVo.instruments.issuePrice`, since decision 0010 `$.instrumentsVo.instruments.totalIssueSize` and `$.instrumentsVo.instruments.seniorityRepayment`, and since decision 0022 `modeOfIssue`, `taxFree`, `incomeTaxSection`, `scheduledOpeningDate`, `scheduledClosingDate` and `actualClosingDate` of `$.instrumentsVo.instruments` |
+| Guarantee (decision 0022) | `$.instrumentsVo.creditEnhancement.guarantee`; `$.instrumentsVo.creditEnhancement.guaranteeDetails[*]`: `guaranteedBy`, `guaranteeNature`, `otherDetails`, `guaranteePercent` |
+| Redemption terms (decision 0022, from `{isin}_redemptions.json`) | `$.redemptionType`, `$.defaultedRedemption`; for `$.callOption` and `$.putOption` each: `specifiedDates`, `deadlineDate`, `notificationTime`, `discount` |
 | Asset cover | `$.instrumentsVo.assetCover.securedFlag`, `$.instrumentsVo.assetCover.assetCvge`, `$.instrumentsVo.assetCover.assetCvrPercent`; `$.instrumentsVo.assetCover.assetList[*]`: `assetType`, `securityDetails`, `remarks` |
 | Coupon | `$.coupensVo.couponDetails.couponRate`, `$.coupensVo.couponDetails.couponType` |
 | Payment schedule | Contract-defined paths, including the sample `$.coupensVo.cashFlowScheduleDetails.cashFlowSchedule[*]`: `cashFlowsEvent`, `recordDate`, `dueDate`, `amountPayable`, `paymentDate`, `newFaceVal` |
@@ -597,7 +600,7 @@ These paths identify the selected source data; internal names are in section 15 
 | Current ratings | `$.currentRatings[*]`: `creditRatingAgencyName`, `currentRating`, `outlook`, `ratingAction`, `creditRatingDate`, `ratingChangeDate`, `dateOfVerification` |
 | Earlier ratings | `$.earlierRatings[*]`: the same seven rating fields |
 
-The main instrument allotment date is selected; the date in `furtherIssueVo` is not. `redemptionCashFlowSchedule` is not selected. The top-level `instrumentRateFlag` and `earlierListingDetails` are not selected.
+The main instrument allotment date is selected; the date in `furtherIssueVo` is not. `redemptionCashFlowSchedule` is not selected. The top-level `instrumentRateFlag` and `earlierListingDetails` are not selected. Not selected either (requirement `bond-page-data`): `instrumentDesc` (about 200 characters of legal text), `creditEnhanceDetails[*]` and `creditEnhancementAvailed` (placeholders in every profiled file), `secTypeDesc`, `lei`, `issuerDetails[*]`, the redemptions file's `redemption[*]` list, `callIndicator`, `putIndicator`, and each option's `redemptionDate` and `additionalDetails` (always `-` in the 808 profiled sets). The option fields are free text: NSDL gives no structured option date, and the first date is worked out only when the screener reads the text (section 20.12, decision 0024).
 
 ### 13.3 Relationships
 
@@ -646,7 +649,7 @@ For an invalid scalar value, leave existing accepted data unchanged. Inside a co
 
 ### 13.6 Append-only collections
 
-- Payment schedule, listing, and rating entries are append-only. Both NSDL cash-flow lists append to the same cash flows; each entry keeps its list as `source_category` (`SCHEDULE` or `INTEREST`), which is not part of its identity, so an entry identical in both lists is stored once (decision 0007).
+- Payment schedule, listing, rating and, since decision 0022, guarantee entries are append-only. Both NSDL cash-flow lists append to the same cash flows; each entry keeps its list as `source_category` (`SCHEDULE` or `INTEREST`), which is not part of its identity, so an entry identical in both lists is stored once (decision 0007).
 - Deduplicate by filename ISIN, collection identity, and all selected normalized field values.
 - An identical entry is skipped, including duplicates in one input, across its files, or from repeated submissions.
 - A changed combination of selected values is a new entry; existing entries are neither overwritten nor deleted.
@@ -909,8 +912,26 @@ Agreed v1 presentation: while `collateral_status` is `Secured`, the read API ret
 | — | `coupon_rate_trade_date` | For a bhavcopy rate, the trade date of the bhavcopy that supplied it; internal |
 | `couponType` | `coupon_type` | `couponType` |
 | `listingStatus` | `listing_status` | Root `listingStatus` |
+| `securityName` | `security_name` | `secType`, NSDL's descriptive bond name, such as `SHRIRAM FINANCE LIMITED TR-I SR-V 9.4 NCD 12JL28` (decision 0022) |
+| `formerIssuerName1` to `formerIssuerName3` | `former_issuer_name_1` to `former_issuer_name_3` | `formerNameOne` to `formerNameThree` (decision 0022) |
+| `issuerCin` | `issuer_cin` | `cin`, the issuer's corporate identity number (decision 0022) |
+| `issuerNature` | `issuer_nature` | `issuerTypeNature`, such as `NBFC`, `Bank` or `Other` (sent with trailing spaces; trimmed like every text) (decision 0022) |
+| `industryMacro`, `industrySector`, `industry`, `industryBasic` | `industry_macro`, `industry_sector`, `industry`, `industry_basic` | The four industry levels `macro`, `sector`, `industry` and `basicIndusrty`, coarsest first; `industry_basic` is the finest (decision 0022) |
+| `issueMode` | `issue_mode` | Instrument `modeOfIssue`, such as `Public Issue` or `Private Placement (EBP)` (decision 0022) |
+| `taxFree` | `tax_free` | Instrument `taxFree`, `Yes` or `No` as sent (decision 0022) |
+| `incomeTaxSection` | `income_tax_section` | Instrument `incomeTaxSection`, such as `Under Section 10(15)(iv)(h)` (decision 0022) |
+| `subscriptionOpeningDate` | `subscription_opening_date` | Instrument `scheduledOpeningDate` (decision 0022) |
+| `subscriptionScheduledClosingDate` | `subscription_scheduled_closing_date` | Instrument `scheduledClosingDate` (decision 0022) |
+| `subscriptionActualClosingDate` | `subscription_actual_closing_date` | Instrument `actualClosingDate` (decision 0022) |
+| `guaranteeStatus` | `guarantee_status` | `creditEnhancement.guarantee`, such as `Guaranteed` or `Not guaranteed` (decision 0022) |
+| `redemptionType` | `redemption_type` | Redemptions file `redemptionType`, such as `Full Redemption` (decision 0022) |
+| `defaultedRedemption` | `defaulted_redemption` | Redemptions file `defaultedRedemption` (decision 0022) |
+| `callOptionDates`, `callOptionDeadline`, `callOptionNotice`, `callOptionPriceBasis` | `call_option_dates`, `call_option_deadline`, `call_option_notice`, `call_option_price_basis` | `callOption.specifiedDates`, `.deadlineDate`, `.notificationTime` and `.discount`, as free text (decision 0022) |
+| `putOptionDates`, `putOptionDeadline`, `putOptionNotice`, `putOptionPriceBasis` | `put_option_dates`, `put_option_deadline`, `put_option_notice`, `put_option_price_basis` | The same four fields of `putOption` (decision 0022) |
 | `createdAt` | `created_at` | Record creation timestamp |
 | `updatedAt` | `updated_at` | Last actual business-value change |
+
+The fields of decision 0022 are stored as NSDL sends them, trimmed: only the global no-value set (section 13.4) is no value, so `NA`, `Nil` or `Not Applicable` are stored. None of them is a detail counted by `GET /v1/metrics` (section 20.5) or by the missing-detail requests (section 14.4).
 
 Only ISIN is mandatory at creation. Field-level canonical lineage is separate from these business attributes; a single source reference cannot describe all scalar fields because they can originate from different files/jobs.
 
@@ -952,7 +973,21 @@ Agreed fields are `isin`, `exchangeName`, and `listingDate`, mapped to `isin`, `
 
 ### 15.7 Daily trade field names
 
-Agreed internal fields are `isin`, `tradeDate`, `exchangeName`, `securityCode`, `openPrice`, `highPrice`, `lowPrice`, `closePrice`, `tradedVolume`, `numberOfTrades`, `turnover`, and `faceValue`. Database columns are their snake_case equivalents. Retain creation/update timestamps and canonical lineage. The unique key is `(isin, tradeDate, exchangeName)`.
+Agreed internal fields are `isin`, `tradeDate`, `exchangeName`, `securityCode`, `openPrice`, `highPrice`, `lowPrice`, `closePrice`, `tradedVolume`, `numberOfTrades`, `turnover`, `faceValue`, and since decision 0023 `securityShortName` (BSE's `sc_name`). Database columns are their snake_case equivalents. Retain creation/update timestamps and canonical lineage. The unique key is `(isin, tradeDate, exchangeName)`.
+
+### 15.8 Guarantee field names
+
+Decision 0022. Each distinct entry of `creditEnhancement.guaranteeDetails[*]` is a row of `security_guarantees`:
+
+| Source | Internal field | Database column |
+|---|---|---|
+| Filename ISIN | `isin` | `isin` |
+| `guaranteedBy` | `guaranteedBy` | `guaranteed_by` |
+| `guaranteeNature` | `guaranteeNature` | `guarantee_nature` (`Corporate`, `Goverment` as NSDL spells it, `Personal`, as sent) |
+| `otherDetails` | `otherDetails` | `other_details` |
+| `guaranteePercent` | `guaranteePercent` | `guarantee_percent`, an exact non-negative decimal (NSDL sends 100, 50 or 25) |
+
+An entry whose four values are all no value (761 of 808 profiled files carry one) stores nothing (section 13.4). A personal guarantor's name is stored, because NSDL publishes it and its nature is needed to withhold it; it is never sent by a read API (section 20.12) and never logged. The source contract marks `guaranteedBy`, `guaranteeNature` and `otherDetails` `withholdRawValue: true`, so an invalid value of them is not shown by the job error routes either (section 16); `guaranteePercent`, a number, is shown as any invalid value is. Each row keeps an identifier, first-recorded timestamp and source lineage like the other collections.
 
 Business-table names are recorded in section 17. Types, constraints, and processing tables are in section 22.
 
@@ -989,6 +1024,8 @@ Each error identifies the source file/object, the JSONPath or CSV record/column,
 
 Agreed: include the original invalid field value as `rawValue` in both the status preview and paginated error responses. For example, an invalid allotment date exposes `rawValue: "32-13-2026"` alongside its path and validation message. Use the source value before normalization, not the attempted converted value. Omit `rawValue` when no source value exists (such as a missing field); do not invent an empty string. Agreed presentation limit: show at most the first 1,000 Unicode characters of an invalid text value in `rawValue`, with `rawValueTruncated: true` when shortened and `false` otherwise. This applies to both inline previews and paginated errors. Truncation is for API presentation only; retain the full value in stored evidence. Never split a Unicode character. Large object/array values use a serialized JSON text preview subject to the same limit; their full structure remains in evidence.
 
+**Withheld raw values** (decision 0022). A JSON source contract may mark a selected field `withholdRawValue: true` because its value may name a person. A field error of such a field is stored without its raw value (`validation_issues.raw_value` is `NULL`), so both public error routes, `GET /v1/processing-jobs/{jobId}` (the preview) and `GET /v1/processing-jobs/{jobId}/errors`, omit `rawValue` and send `rawValueTruncated: false`, as for an error without a source value; the error's message never quotes a value. The value stays only in internal evidence: the canonical file in the service's bucket and `rejected_records`, which no public route reads (section 23.5). `nsdl-security-json-v5` marks `guaranteed_by`, `guarantee_nature` and `other_details` of `guarantees` (section 15.8); `guarantee_percent` keeps its raw value. A structure error on the guarantee list or one of its entries (`INVALID_TYPE`, section 13.7) carries no raw value in any case. The withheld value is not logged either.
+
 The preview count limit is five. `errorCount` is the full error count, not the preview length; `hasMoreErrors` is true when more errors exist than are shown. `GET /v1/processing-jobs/{jobId}/errors` returns up to 50 errors per page and an opaque cursor `nextToken` when additional errors exist. The client supplies that token as the next request's `pageToken`; it must be treated as opaque and may expire. Implementation choice (2026-10-05, PR 37): the token is URL-safe Base64 of a version, the length of the list's identity, the list it belongs to (the job and its normalized filter) and the last sort key returned (PR 39a: the length keeps one list's identity from reading as the start of another's), followed by a SHA-256 check value; a changed token, or one used with another job or filter, is a `400`. It is not signed with a secret, as a forged token could only point elsewhere in a list whose every page the caller may read; tokens do not expire in v1. The endpoint supports one optional `isin` query filter; trim and uppercase it before matching the persisted normalized ISIN. No other error filters are supported in v1. For example, 120 errors require pages of 50, 50, and 20 entries. The preview must also have bounded size; warnings are log-only and attempt selection is agreed below. Inline and paginated results must come from the same persisted errors with consistent ordering. A status summary describes applied results, not merely intended actions before transaction commit.
 
 Agreed attempt selection: `errorCount`, the inline preview, and the paginated error endpoint present only the errors of the final applicable attempt. Temporary failures of earlier attempts (for example S3 unavailability on attempt 1 before a successful attempt 2) are retained in internal attempt records and application logs for troubleshooting and are not returned by the public error-review API. This is consistent with counts describing the final attempt rather than a sum across retries. Implementation choice (2026-10-05, PR 36): the final attempt is the run with the highest attempt number. Its own failure code, if any, is its first error: no field or path, the run's ID as `errorId`, the failure detail as message, and the job's source file only when it lists exactly one. Its stored issues follow in sequence order. `errorCount` is the larger of the job's stored error count and the final run's stored issues, plus the run's own failure: the stored count outlives the one-year cleanup (section 21.1), and a failed job stores none (PR 36 review AM-1). `counts` holds exactly the dataset's agreed names, in their agreed order, `null` where nothing was stored.
@@ -1008,6 +1045,7 @@ Use `data_processing` for ingestion jobs and attempts, source-file references, c
 | `securities_data.security_listings` | Distinct exchange listing observations |
 | `securities_data.security_ratings` | Distinct credit-rating observations with current/earlier source category |
 | `securities_data.security_collateral_assets` | Distinct append-only collateral asset observations |
+| `securities_data.security_guarantees` | Distinct append-only guarantee observations (decision 0022) |
 | `securities_data.security_daily_market_summaries` | One aggregate for `(isin, trade_date, exchange_name)`, containing OHLC, volume, trade count, and turnover |
 
 Earlier references to a daily trade/current trade describe the aggregate in `security_daily_market_summaries`; no individual trade-execution table is intended. A future table for actual executions would be a different entity. Keep the existing approved column names, including `trade_date`.
@@ -1031,6 +1069,7 @@ Do not label accepted observation tables `current_*`: append-only records do not
 | `security_listings` | UUID `id` |
 | `security_ratings` | UUID `id` |
 | `security_collateral_assets` | UUID `id` |
+| `security_guarantees` | UUID `id` |
 | `security_daily_market_summaries` | Composite `(isin, trade_date, exchange_name)`; no additional UUID |
 
 Each child table has an ISIN foreign key to `securities_data.securities(isin)` with `ON DELETE RESTRICT`. A security cannot be deleted while related business records exist. This applies to both append-only collections and daily market summaries. Column types for ISIN must match across these tables.
@@ -1095,13 +1134,13 @@ Agreed integration: manifest-based admission replaces direct object/prefix submi
 
 The upstream manifest is a CloudEvent carrying `specversion`, `id`, `source`, `type`, `dataschema`, `time`, `subject`, `datacontenttype`, and `data`. The `type` is `com.bondplatform.dataset.manifest.v1`; `dataschema` is the single dataset contract URN used to select the processor-owned YAML contract. The `data` object carries `schema_version`, `event_type`, `event_id`, `run_id`, `inputs`, `config_revision`, `dataset_fingerprint`, and `files[]`. Each file entry carries `job_id`, `bucket`, `key`, `format`, `sha256`, `size_bytes`, and `source_url`; it never carries a processing contract identifier. The manifest contains the full upstream job set, not just changed files. BSE includes only the extracted CSV, not its ZIP or unselected CSV members. NSDL currently emits six JSON files, including a redemptions response beyond the five user-selected source samples.
 
-Do not use `source_url` to download anything in the processor; it is provenance metadata. Read the explicitly listed S3 objects under the agreed storage allowlist. Manifest fields do not authorize arbitrary code execution or remote rule loading. The v1 contract selector is `dataschema`; `job_id` preserves provenance and never limits extraction of configured JSON paths. Agreed (2026-10-02): the sixth NSDL file (`{isin}_redemptions.json`) is not mapped in v1. The v1 contract selects no paths from it; it is still listed in the manifest, checksum-verified, parsed, counted in `filesListed`/`filesProcessed`, and retained in S3, but contributes no business data and raises no error for having no selected fields.
+Do not use `source_url` to download anything in the processor; it is provenance metadata. Read the explicitly listed S3 objects under the agreed storage allowlist. Manifest fields do not authorize arbitrary code execution or remote rule loading. The v1 contract selector is `dataschema`; `job_id` preserves provenance and never limits extraction of configured JSON paths. Agreed (2026-10-02): the sixth NSDL file (`{isin}_redemptions.json`) was not mapped in v1 to v4: those contracts select no paths from it; it is still listed in the manifest, checksum-verified, parsed, counted in `filesListed`/`filesProcessed`, and retained in S3, but contributes no business data and raises no error for having no selected fields. Since v5 (decision 0022) its redemption type, defaulted redemption and call and put option texts are selected (section 13.2). A redemptions file that holds an NSDL error body (`status` and `message` only; 2 of the 808 profiled sets) has none of those paths, so it updates nothing and raises no error.
 
 Agreed checksum handling: verify each listed object's `sha256` (and `size_bytes`) against the manifest before parsing it. A mismatch is a content error with code `CHECKSUM_MISMATCH` and is never automatically retried, because listed objects are immutable. For a CSV manifest the single file's mismatch makes the job `FAILED` with no business-data changes. For a JSON manifest only the mismatching file is skipped, exactly as for malformed JSON; the remaining listed files are processed and the job ends `COMPLETED_WITH_ERRORS` (or `FAILED` when no usable selected data remains). Implementation choice (2026-10-05, PR 35d): the skipped file's error code is `CHECKSUM_MISMATCH`, stored like any other file error. Correction requires a new fetch-service run and submission.
 
 Manifest problems (agreed 2026-10-03): a manifest that is not a well-formed manifest event, lists no file, lists the same object twice, lists files of another format than the dataset's source contract reads, or lists more than one CSV fails the job with `INVALID_MANIFEST`. A manifest whose `dataschema`, `subject`, `data.event_type`, `data.event_id`, `data.run_id`, `data.inputs`, or `data.dataset_fingerprint` differs from the accepted submission also fails with `INVALID_MANIFEST`, its detail naming the fields that differ; the two events' own `id` and `time` are not compared. Listed sizes over the section 1 limits fail with `SOURCE_TOO_LARGE`. None of these is retried. Only the buckets configured as source buckets are read; a manifest naming another bucket is `INVALID_MANIFEST`. A storage error that may pass (throttling, a server error, a timeout) fails the attempt with `SOURCE_UNAVAILABLE`, which is retried; S3 answers 403 for a missing key when listing is not allowed, so 403 is treated as `SOURCE_NOT_FOUND`; the price is that an IAM misconfiguration fails jobs instead of retrying them. S3 client errors that pass on their own (an expiring credential, clock skew, a request timeout) are `SOURCE_UNAVAILABLE`. A file's `sha256` is accepted as 64 hex digits with or without a `sha256:` prefix: the fetch service's code writes plain hex while its LLD examples show the prefix.
 
-Compatibility questions closed 2026-10-02: shared-network layout is in section 21.2; upstream 30-day expiry is handled by the processor's own canonical bucket (section 17.5) and `SOURCE_NOT_FOUND` (section 21).
+Compatibility questions closed 2026-10-02: shared-network layout is in section 21.2; upstream 30-day expiry is handled by the processor's own canonical bucket (section 17.5) and `SOURCE_NOT_FOUND` (section 21). Within those 30 days a stored manifest can be processed again under newer contracts by the reprocess command (section 25, decision 0026), which reads it with the worker's existing grant.
 
 The fetch service stops at durable HTTP 202 and does not need to poll. Processor status/error APIs remain for independent review. These two service completion boundaries must remain distinct.
 
@@ -1119,8 +1158,9 @@ Agreed v1 read surface (2026-10-02). All endpoints are public, unauthenticated, 
 | `GET /v1/metrics` | Security counts as they are now: all ISINs and those missing details, cash flows, current ratings, coupon rate, or collateral status (section 20.5) |
 | `GET /v1/screener/bonds` | Screener rows for the bond screener webapp: filtered, sorted, 50 per page with cursor pagination, or one row per issuer, with the data's age (sections 20.6, 20.7) and each row's yield to maturity, sortable (decision 0020) |
 | `GET /v1/screener/facets` | Screener counts for the same filters: per-chip counts with all other filters applied, coupon and maturity histograms, totals, with the data's age (sections 20.6, 20.8) |
-| `GET /v1/screener/bonds/{isin}` | One screener bond's details: its row, issue date, security cover, collateral assets, trading volumes beside its issuer's, and its future payments worked out for a number of bonds (section 20.12, decision 0014), with its outstanding face value, what that number of bonds costs and returns, its price's age and a thin-trading flag (decision 0016), and its yield record for the last trade date (decision 0020) |
+| `GET /v1/screener/bonds/{isin}` | One screener bond's details: its row, issue date, security cover, collateral assets, trading volumes beside its issuer's, and its future payments worked out for a number of bonds (section 20.12, decision 0014), with its outstanding face value, what that number of bonds costs and returns, its price's age and a thin-trading flag (decision 0016), and its yield record for the last trade date (decision 0020), and its names, issuer, issue, tax, guarantee and redemption terms (decision 0024) |
 | `GET /v1/screener/bonds/{isin}/volumes` | A screener bond's or its issuer's traded volume in day, week or month bars, with each bar's height, the usual range (section 20.13, decision 0015) and the window's liquidity statistics (decision 0016) |
+| `GET /v1/screener/bonds/{isin}/position` | A screener bond's position in the list for the same filters and sort, the list's total, and the previous and next bonds, for the site's Previous and Next (section 20.14, decision 0025) |
 
 The first two screener endpoints were added by decision 0011 (2026-11-28) for the [bond screener webapp](bond-screener-webapp-hld.md), and the [bond-screener-webapp plan](../plans/completed/bond-screener-webapp.md) built them (completed 2026-12-06); the bond details (decision 0014) and volume series (decision 0015) routes followed. All four are deployed; [implementation-status.md](../plans/implementation-status.md) records the latest deploy. The screener endpoints answer only requests that carry the CloudFront origin secret, which the webapp's distribution adds; any other request gets `403` before any other work (section 20.10).
 
@@ -1128,7 +1168,9 @@ Decision 0016 (2026-12-18, read OpenAPI 1.5.0) adds values derived at read time 
 
 Decision 0020 (approved at G2 2026-12-21, read OpenAPI 1.8.0) adds the stored yield of section 24 to the list rows (`ytm`, and `sort=ytm`) and to one bond's details (`yieldToMaturity`); the [bond-yield HLD](bond-yield-hld.md) is the cross-repository design. 1.8.0 is written whole by the PR that serves it, task D-4b of the [plan](../plans/completed/bond-yield.md), after task D-4a had added the read plumbing without changing a response; the routes answer 1.8.0 from that merge.
 
-Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
+Decisions 0024 and 0025 (2026-12-20, read OpenAPI 1.9.0, plan [bond-page-data](../plans/active/bond-page-data.md)) add the bond page fields, the industry filter and facet, search over bond names, and the position route.
+
+Separate per-collection endpoints for ratings, listings, and cash flows are not part of v1. `GET /v1/securities/{isin}` does not carry the fields of decision 0022 nor the guarantees, so no read outside the screener's withholding rule (section 20.12) can send a guarantor's name. Change (2026-10-11): `GET /v1/daily-market-summaries?tradeDate=` was removed and replaced by `GET /v1/securities`, the list of known ISINs; summaries are read per ISIN only. Path and query ISINs are trimmed and uppercased before lookup.
 
 ### 20.1 Security response
 
@@ -1282,13 +1324,13 @@ Agreed (2026-10-13, decision 0006). `GET /v1/metrics` returns six counts of secu
 | Field | Counts ISINs where |
 |---|---|
 | `securitiesCount` | the ISIN is known, whatever else is stored |
-| `securitiesCountWithoutDetails` | the 14 detail fields of section 15.3 (12 before decision 0010) are null (a coupon rate from either source is a detail), and there is no cash flow, listing, rating, or collateral asset; daily market summaries are not details |
+| `securitiesCountWithoutDetails` | the 14 detail fields of section 15.3 (12 before decision 0010; the fields of decision 0022 are not detail fields) are null (a coupon rate from either source is a detail), and there is no cash flow, listing, rating, or collateral asset; daily market summaries are not details |
 | `securitiesCountWithoutCashFlows` | there is no cash flow |
 | `securitiesCountWithoutCurrentRatings` | there is no rating with source category `CURRENT`; earlier ratings do not count |
 | `securitiesCountWithoutCouponRate` | there is no coupon rate from any source |
 | `securitiesCountWithoutCollateralStatus` | there is no collateral status |
 
-One statement computes all six over `securities`, so they describe one moment. It finds once per security which collections it has, each by a lookup on an existing collection index that starts with `isin`. Responses carry `Cache-Control: max-age=60, public`, since each one reads every security. The list of detail fields is fixed in the query: a detail column added to section 15.3 must be added there too.
+One statement computes all six over `securities`, so they describe one moment. It finds once per security which collections it has, each by a lookup on an existing collection index that starts with `isin`. Responses carry `Cache-Control: max-age=60, public`, since each one reads every security. The list of detail fields is fixed in the query: a detail column added to section 15.3 must be added there too, unless its decision says it is not a detail, as decision 0022 does for its fields (requirement `bond-page-data`: nothing new counts toward these metrics or the missing-detail requests of section 14.4).
 
 ### 20.6 Screener: universe and derived attributes
 
@@ -1311,6 +1353,7 @@ Agreed (2026-11-28, decision 0011, revised at G2 review the same day). Every scr
 | Face value, shown next to the price | `face_value` |
 | Last-day volume | `traded_volume` |
 | BSE scrip code | `security_code` |
+| BSE short name (decision 0024) | `security_short_name` |
 | Last price date | `trade_date` |
 
 A null stored value stays null; no earlier summary fills it.
@@ -1386,9 +1429,9 @@ The rank orders the notches as listed in step 5, from `AAA` (1) to `D` (18).
 
 **Default on record** (G2 review). A row is a recorded default (`defaultOnRecord`) when **any** of its agencies' current ratings has notch `D`, whatever the lead rating is (G1: a recorded payment default is a current rating of D). `hideDefaults=true` excludes such rows. The webapp shows a "Default on record" tag on them, and the row detail names each agency whose current rating is D (from `ratings`). The lead grade `DEFAULT` (grade chips, sort) still means only that the lead rating is D, so every lead-`DEFAULT` row is a recorded default, but not the other way round.
 
-**Credit enhanced** (decision 0013). A row is credit enhanced (`creditEnhanced`) when **any** of its agencies' current ratings, with or without a notch, contains `(CE)` or `(SO)` in any letter case, with any whitespace inside the brackets (`CRISIL AA (CE)`, `IND AAA(SO)`, `CARE A (CE); Withdrawn`). Indian agencies use these suffixes for a rating that rests on a guarantee or another credit enhancement, or on a structured obligation. The mark is read from the stored text only; the guarantor is not stored (gap analysis C6). `creditEnhanced=true` keeps only such rows.
+**Credit enhanced** (decision 0013). A row is credit enhanced (`creditEnhanced`) when **any** of its agencies' current ratings, with or without a notch, contains `(CE)` or `(SO)` in any letter case, with any whitespace inside the brackets (`CRISIL AA (CE)`, `IND AAA(SO)`, `CARE A (CE); Withdrawn`). Indian agencies use these suffixes for a rating that rests on a guarantee or another credit enhancement, or on a structured obligation. The mark is read from the stored rating text only; the guarantees stored since decision 0022 (section 15.8) do not change it. `creditEnhanced=true` keeps only such rows.
 
-**Issuer type.** From `issuer_ownership_type`, trimmed (G1 assumption 2). Listed or private status has no source and is not derived.
+**Issuer type.** From `issuer_ownership_type`, trimmed (G1 assumption 2). Whether the issuer's shares are listed is a separate value, derived from its CIN (below, "Tax treatment and listed shares").
 
 | Value | Issuer type |
 |---|---|
@@ -1466,10 +1509,22 @@ The structure reads both NSDL lists and every date, while one bond's outstanding
 
 **Time to maturity** (decision 0017). `timeToMaturity` (`TimeToMaturity`) is the time from the as-of date to `redemptionDate` as `value` and `unit`: whole `DAYS` when fewer than 60 (0 on the redemption date); else whole calendar `MONTHS` (`ChronoUnit.MONTHS`) when fewer than 12; else `YEARS`, the whole months divided by 12 and rounded half up to one decimal place. It is `null` without a redemption date and for a matured row. It is worked out when the response is written, from the copy's as-of date, and the webapp shows it as sent.
 
-**Not derived (v1).** The screener responses have no field for any of these; the webapp shows them as "needs data" or "Not on record":
+**Names and industry** (decision 0024). Each row also holds, as stored and trimmed: the bond name (`security_name`), the BSE short name (above), the former issuer names (`former_issuer_name_1` to `_3`, in that order, without nulls) and the industry (`industry_basic`, the finest of NSDL's four levels; `null` is "not known"). The bond name and former names are searched (section 20.7) and sent on the details (section 20.12); the BSE short name is searched and sent on every row (`bseShortName`) and on the details; the industry is filtered, counted and sent on every row. Two different short names of one bond on different days (two ISINs in the 13 Oct to 18 Dec 2026 bhavcopies) are not merged: the latest summary's is the row's.
 
-- industry, listing-company status, tax treatment and subscription status;
-- NSE symbol and BSE security name.
+**Tax treatment and listed shares** (decision 0024, owner answer of 2026-12-21). Each row derives two more values, both filtered, counted and sent on every row and on the details:
+
+| Value | Rule |
+|---|---|
+| `taxTreatment` (`TaxTreatment`) | From `tax_free`, trimmed and with case ignored: `Yes` is `TAX_FREE`, `No` is `TAXABLE`; any other value, or none, is `NOT_KNOWN` |
+| `sharesListed` (`SharesListed`) | From `issuer_cin`, trimmed and upper-cased: a CIN starting with `L` is `LISTED`, with `U` `NOT_LISTED`; any other value, or none, is `NOT_KNOWN`. Nothing else is read from the CIN (requirement default) |
+
+Subscription dates are not a filter: they are on the details only (owner answer of 2026-12-21).
+
+**Not derived (v1).** The screener responses have no field for any of these; the webapp leaves them out:
+
+- NSE symbol (no source).
+
+Industry, the issuer's listed status, tax treatment, subscription dates, the bond name and the BSE short name are sent since decision 0024: the finest industry level, the BSE short name, the tax treatment and the listed status on every row (above and section 20.7), every one of them on one bond's details (section 20.12).
 
 **Yield to maturity** (decision 0020). A row's yield is the stored record (section 24) of its latest BSE summary, the summary that gives `lastTrade`: its XIRR and that figure's reason, read by statement 1 (section 20.9). No record yet (before the recompute of section 24.8, or a summary stored by an older release) is reason `NOT_YET_COMPUTED`. The street and VWAP yields, accrued interest and dirty price are on one bond's details only (section 20.12). The yield is the latest summary's even when that summary is old; the details carry its price date and age.
 
@@ -1490,8 +1545,9 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
 
 | Parameter | Values | Matches rows where |
 |---|---|---|
-| `q` | Text, at most 64 characters after trimming; blank is absent. Whitespace here is Unicode whitespace (`\p{IsWhite_Space}`, no-break space included) for trimming, for blank, and for splitting words, so a value of only no-break spaces is absent, not a filter that matches everything; `ScreenerFilters` refuses a `q` that is untrimmed or has no word | Every whitespace-separated word occurs, ignoring case, in the issuer name, the ISIN, or the BSE scrip code (plain substring match, no pattern characters) |
+| `q` | Text, at most 64 characters after trimming; blank is absent. Whitespace here is Unicode whitespace (`\p{IsWhite_Space}`, no-break space included) for trimming, for blank, and for splitting words, so a value of only no-break spaces is absent, not a filter that matches everything; `ScreenerFilters` refuses a `q` that is untrimmed or has no word | Every whitespace-separated word occurs, ignoring case, in the issuer name, the ISIN, the BSE scrip code, or since decision 0024 the bond name, the BSE short name or a former issuer name (section 20.6; plain substring match, no pattern characters). Each word may occur in a different field |
 | `issuer` | Repeated, at most 20 distinct values, each 1–256 characters | `issuer_name` equals one of them exactly |
+| `industry`, `industryNotKnown` (decision 0024) | `industry`: repeated, at most 20 distinct values, each 1–256 characters; `industryNotKnown`: `true` or `false` (default) | One filter group: active when either is set. When active, the row's industry (section 20.6) equals one of the `industry` values exactly, or, with `industryNotKnown=true`, the row has none |
 | `ratingGrade` | Repeated: `AAA`, `AA`, `A`, `BBB`, `BELOW_BBB`, `DEFAULT`, `UNRATED` | The lead rating's grade is one of them |
 | `ratingAgency` | Repeated: `CRISIL`, `ICRA`, `INDIA_RATINGS`, `CARE`, `OTHER` | The row is rated by any selected agency: its rated-by set (section 20.6) contains at least one of them. So unrated rows never match, and `ratingGrade=AA&ratingAgency=ICRA` means "lead grade AA and rated by ICRA" |
 | `couponMin`, `couponMax` | Decimal 0–16, a multiple of 0.25, at most two decimals; `couponMin ≤ couponMax` | Active unless the range is the whole 0–16. When active: the coupon is known, at least `couponMin`, and at most `couponMax` unless `couponMax` is 16, which has no upper bound |
@@ -1505,6 +1561,8 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
 | `hideDefaults` | `true` or `false` (default) | `true` excludes rows that are a recorded default: any agency's current rating has notch `D` (section 20.6), even when the lead rating is not `D` |
 | `priceMin`, `priceMax` (decision 0013) | Rupees for one bond: plain digits, no sign, exponent or leading zero, at most 10 integer digits and 2 decimals; either may be sent alone; `priceMin ≤ priceMax` when both are | Active when either is sent. When active: the latest close price (`lastTrade.closePrice`, section 20.6) is known, at least `priceMin` and at most `priceMax`, both inclusive. The webapp's slider sends only the bin edges of the price histogram (section 20.8); its two boxes send any value |
 | `creditEnhanced` (decision 0013) | `true` or `false` (default) | `true` keeps only credit-enhanced rows (section 20.6) |
+| `taxTreatment` (decision 0024) | Repeated: `TAX_FREE`, `TAXABLE`, `NOT_KNOWN` | The tax treatment (section 20.6) is one of them |
+| `sharesListed` (decision 0024) | Repeated: `LISTED`, `NOT_LISTED`, `NOT_KNOWN` | Whether the issuer's shares are listed (section 20.6) is one of them |
 
 The webapp's presets are filters:
 
@@ -1519,7 +1577,7 @@ Parsing rules (the query parser, section 20.11):
 
 - A number is written as digits with at most two decimals: no sign, exponent, leading zero (`01`) or bare point (`1.`, `.5`), so `0.250` is refused.
 - Lengths are counted in UTF-16 code units (Java's `String.length()`), as the domain types count them, so a character outside the Basic Multilingual Plane counts twice. OpenAPI's `maxLength`, which counts characters, can therefore accept a value the server refuses, never the reverse.
-- A parameter that takes one value (every parameter except the seven repeated filter groups and `issuer`) sent with two different values is `400`.
+- A parameter that takes one value (every parameter except the nine repeated filter groups, `issuer` and `industry`) sent with two different values is `400`.
 - `issuerSearch` is used as sent, not trimmed.
 - An empty `pageToken` is absent: the first page.
 
@@ -1573,7 +1631,7 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
 **Paging over the copy** (G2 review).
 
 - **Pages.** 50 rows (or groups) per page.
-- **Token.** The token is a `PageToken` (section 20.4). Its scope is the canonical form of every parameter except `pageToken`, hashed: the unpadded URL-safe Base64 of its SHA-256 (43 characters), so the scope adds the same length to every token whatever the filters hold. The canonical form writes every parameter by name in sorted order, with its default when absent (except `priceMin`, `priceMax` and `creditEnhanced`, written only when set, so a request without them keeps the scope it had before decision 0013 and a token issued before that release is still accepted), each set's values in allow-list order (issuer names sorted), the coupon and maturity bounds without trailing zeros, and `q` as its search words the way the matcher reads them (split at Unicode whitespace, each code point folded as `regionMatches` compares ignoring case: upper case, then lower case; sorted and distinct), so requests for the same list share a scope: `q=Foo` and `q=foo`, or `q=a  b` and `q=b a`. Every value is written as its length, `:` and its text, so no value can imitate a separator or another parameter. Its position is the copy stamp followed by the last row's sort values and ISIN (or the group's sort value and issuer name).
+- **Token.** The token is a `PageToken` (section 20.4). Its scope is the canonical form of every parameter except `pageToken`, hashed: the unpadded URL-safe Base64 of its SHA-256 (43 characters), so the scope adds the same length to every token whatever the filters hold. The canonical form writes every parameter by name in sorted order, with its default when absent (except `priceMin`, `priceMax` and `creditEnhanced`, written only when set, so a request without them keeps the scope it had before decision 0013 and a token issued before that release is still accepted; likewise `industry`, `industryNotKnown`, `taxTreatment` and `sharesListed`, decision 0024, written only when set, so tokens issued before that release stay valid), each set's values in allow-list order (issuer and industry names sorted), the coupon and maturity bounds without trailing zeros, and `q` as its search words the way the matcher reads them (split at Unicode whitespace, each code point folded as `regionMatches` compares ignoring case: upper case, then lower case; sorted and distinct), so requests for the same list share a scope: `q=Foo` and `q=foo`, or `q=a  b` and `q=b a`. Every value is written as its length, `:` and its text, so no value can imitate a separator or another parameter. Its position is the copy stamp followed by the last row's sort values and ISIN (or the group's sort value and issuer name).
 - **Next page.** The next page is the rows of the serving copy that sort strictly after that position, by the same comparator.
 - **Why a keyset, not an offset.** Consecutive pages may be served by different execution environments, whose copies were loaded at different moments, or by the same environment after a refresh. A copy version plus an offset is therefore not used: a refresh between pages would shift every offset.
 - **Effect of a refresh between pages.** Rows that did not change neither repeat nor shift. A row whose sort value changed between the two copies can move across the page boundary, and so repeat or be skipped. A row added or removed between copies appears or disappears in the pages still to come.
@@ -1599,6 +1657,7 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
       "isin": "INE831R08076",
       "issuerName": "ADITYA BIRLA HOUSING FINANCE LIMITED",
       "bseScripCode": "976009",
+      "bseShortName": null,
       "rating": {
         "grade": "AA", "notch": "AA+", "text": "IND AA+/Stable",
         "agency": "INDIA_RATINGS", "agencyName": "INDIA RATING AND RESEARCH PVT. LTD",
@@ -1621,6 +1680,9 @@ Expanding a group is a second call with `group=<groupKey>` and the same filters,
       "backing": "UNSECURED",
       "repaymentPriority": "SUBORDINATED",
       "issuerType": "NON_PSU",
+      "industry": "Housing Finance Company",
+      "taxTreatment": "TAXABLE",
+      "sharesListed": "NOT_LISTED",
       "defaultOnRecord": false,
       "creditEnhanced": false,
       "ytm": { "value": 0.076917402113, "percent": 7.69, "reason": null }
@@ -1647,6 +1709,7 @@ Item fields:
 - `defaultOnRecord` is `true` when any entry of `ratings` has notch `D` (section 20.6), whatever `rating` is.
 - `creditEnhanced` is `true` when any entry of `ratings` has text marked `(CE)` or `(SO)` (section 20.6, decision 0013).
 - `ytm` (`ScreenerYieldFigure`, decision 0020) is never `null`: `value` is the stored XIRR of the row's latest BSE summary (section 20.6), a decimal yield with 12 decimal places; `percent` is `value` × 100 rounded half up to 2 decimal places (a tie rounds away from zero, so −0.005 gives −0.01), for display (the one rounded value of this response, as `heightPercent` is in section 20.13); `reason` is `null` when both are set, and otherwise one of `NO_PRICE`, `MATURED`, `NO_CASH_FLOWS`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE`, `NOT_CONVERGED`, `OUT_OF_RANGE`, `CALCULATION_ERROR` or `NOT_YET_COMPUTED`, with `value` and `percent` `null`. A stored out-of-range value is never sent (section 24.6). The page token's position writes `ytm.value` as a plain decimal, or unknown.
+- `bseShortName`, `industry`, `taxTreatment` and `sharesListed` (decision 0024) are the row's values of section 20.6: the latest BSE summary's short name and the finest industry level as stored, each `null` without one, and the two derived values, never `null` (the example's values are illustrative). List rows carry no other field of decision 0024; one bond's details carry them (section 20.12).
 
 Group mode:
 
@@ -1687,9 +1750,12 @@ Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter
   "groups": {
     "ratingGrade": [ { "value": "AAA", "count": 120 }, { "value": "AA", "count": 301 } ],
     "ratingAgency": [ { "value": "CRISIL", "count": 210 } ],
-    "issuerType": [], "security": [], "seniority": [], "interestFrequency": [], "structure": []
+    "issuerType": [], "security": [], "seniority": [], "interestFrequency": [], "structure": [],
+    "taxTreatment": [], "sharesListed": []
   },
   "issuers": [ { "name": "ADITYA BIRLA HOUSING FINANCE LIMITED", "count": 12 } ],
+  "industries": [ { "name": "Non-Banking Financial Company (NBFC)", "count": 590 } ],
+  "industryNotKnownCount": 7,
   "couponHistogram": {
     "bins": [ { "from": 0, "to": 0.5, "count": 3 }, { "from": 15.5, "to": null, "count": 1 } ],
     "unknownCount": 40
@@ -1727,6 +1793,12 @@ The webapp computes "% rated A or better" from the two counts for display; the A
 - It keeps the 40 with the most rows, ordered by count and then by name ascending.
 - Every selected `issuer` value is added if missing, with its count, which may be 0, whether or not it contains `issuerSearch`. The added values follow the 40, in the same order (count, then name).
 - Names compare in `C` (code-point) order. `issuerSearch` is matched as plain text, ignoring case character by character, as `q` is. Rows without an issuer name are not listed.
+
+**`industries`** (decision 0024) follows the rules of `issuers` with the industry group in place of `issuer`:
+
+- It applies every filter except the industry group (`industry` and `industryNotKnown`).
+- It keeps the 40 industries with the most rows, ordered by count and then by name ascending in `C` order; every selected `industry` value is added if missing, with its count, which may be 0. There is no search parameter for it: NSDL's finest level had 26 distinct values in the profiled files.
+- Rows without an industry are not listed; `industryNotKnownCount` counts them, over the same filters, and is the count of the `industryNotKnown` choice.
 
 **`couponHistogram`** applies every filter except the coupon range.
 
@@ -1775,8 +1847,10 @@ Targets:
 
 1. **Universe, latest trade and volumes.** Per security, read from `securities` with two lateral reads on `security_daily_market_summaries_bse_by_isin`:
    - an index-only range read of that ISIN's BSE summaries over `(anchor − 12 months, anchor]`. It gives their count and the 14 volume sums, as `sum(traded_volume) FILTER (WHERE trade_date > anchor − P)`. A security with no summary in the window (count 0) is not in the universe;
-   - an index-only read of its latest summary on or before the anchor: price, face value, volume, scrip code and trade date;
+   - a read of its latest summary on or before the anchor on the same index: price, face value, volume, scrip code and trade date from the index, and since decision 0024 the BSE short name, which the index does not include, from that one summary row (one heap fetch per security, about 10⁴ per load).
    - since decision 0020, a `LEFT JOIN` on `security_yields`' primary key with that summary's `(isin, trade_date, 'BSE')`: its `xirr` and `xirr_reason`. One primary-key probe per security; no row gives `NOT_YET_COMPUTED`.
+
+   Since decision 0024 the statement also reads from `securities` the bond name, the three former issuer names, the finest industry level, `tax_free` and `issuer_cin` (section 20.6); the row keeps the two derived values, not the texts.
 
    The statement is written per security on purpose (D8a, 2026-11-30). Grouping every summary in the window in one aggregate lets the planner choose a parallel `Seq Scan` of the summaries table when the whole table lies in the window, which is the worst-case seed. `I-SCR-15a` forbids that scan. The anchor comes first, from the end of the existing `(trade_date, exchange_name, isin)` index, in its own `max(trade_date)` read before statement 1, because the window starts bound in statement 1 are computed from it.
 2. **Current ratings.** Every agency's current rating for the universe: `DISTINCT ON (isin, rating_agency_name)` over `CURRENT` ratings, ordered by rating date (undated last), then recording time, then `id`, which is the choice of `CurrentRatingSelector` for `GET /v1/securities/{isin}`. This is about 10⁴–10⁵ rows read once per load; the transaction sets `work_mem` locally to 32 MB so the sort stays in memory.
@@ -1802,9 +1876,10 @@ The rows are mapped to `BigDecimal`, `BigInteger` and `LocalDate` without roundi
 
 **Memory.** The read function has 1,024 MB on arm64 with SnapStart (`infra/application/functions.tf`). This is an estimate, not a measurement:
 
-- One row is about 2 KB: ISIN, the issuer name (shared across rows), five `BigDecimal`s (the yield since decision 0020), three dates, enums, 14 `BigInteger` volume sums, and about two rating entries.
-- 10⁴ rows are therefore about 20 MB.
-- Two copies exist briefly during a refresh, about 40 MB.
+- One row was about 2 KB: ISIN, the issuer name (shared across rows), five `BigDecimal`s (the yield since decision 0020), three dates, enums, 14 `BigInteger` volume sums, and about two rating entries.
+- Decision 0024 adds, per row, the bond name (at most 95 characters in the profiled NSDL files), the BSE short name (12), up to three former issuer names (one on average, about 60 characters) and the industry level, shared across rows (26 distinct values), and two enum references (tax treatment and listed shares): about 0.6 KB more with Java's string overhead, so about 2.6 KB a row.
+- 10⁴ rows are therefore about 26 MB.
+- Two copies exist briefly during a refresh, about 52 MB.
 - Per-request working sets, such as an index array of 10⁴ references to sort, are a few hundred kilobytes.
 
 The memory setting does not change. `I-SCR-15a` measures the retained heap of one copy at the worst-case volume, and the PR records it. If it exceeds 200 MiB, `I-SCR-15a` fails and the memory setting is revisited at the gate.
@@ -1823,11 +1898,12 @@ The current-ratings index of the earlier design is dropped. Its sort now happens
 
 1. One pass to evaluate the filter groups.
 2. For the list: a sort of the matching rows by the comparator, then the 50 rows after the page position.
-3. For facets: one pass computing the seven chip groups (each with its own group's filter left out), the two histograms, the issuers and the totals.
+3. For facets: one pass computing the nine chip groups (seven before decision 0024; each with its own group's filter left out), the histograms, the issuers, the industries (decision 0024) and the totals.
+4. For a bond's position (decision 0025, section 20.14): one pass that filters and compares each matching row with the bond; no sort.
 
 At 10⁴ rows this is estimated in milliseconds. `sort=volume` with `12M` is no heavier than any other sort, so the earlier volume-sort fallback is removed.
 
-**Proof: `I-SCR-15a` and `I-SCR-15b`.** The seed is 10,000 securities, 250 trade days of BSE summaries for each (2.5 million rows) with a yield record for each (decision 0020), one to three current ratings, and 10–40 interest cash flows per security. It runs in PostgreSQL 16 limited to 2 CPUs and 1 GiB of memory, with `shared_buffers` at 256 MB.
+**Proof: `I-SCR-15a` and `I-SCR-15b`.** The seed is 10,000 securities, 250 trade days of BSE summaries for each (2.5 million rows) with a yield record for each (decision 0020), one to three current ratings, and 10–40 interest cash flows per security. Since decision 0024 every seeded security has a 95-character bond name, three 100-character former issuer names and one of 30 industry levels, and every summary a 12-character short name, so the seed is the worst case of the new fields too. It runs in PostgreSQL 16 limited to 2 CPUs and 1 GiB of memory, with `shared_buffers` at 256 MB.
 
 Both cases carry the JUnit tag `load`. That tag is excluded from `make test-integration` and run by the `test-load` Makefile target (added with `I-SCR-15a`). A separate CI job runs that target on pull requests that touch `screener/**` or `db/migration/**`. It is not part of the `ci passed` check. Its result is required (checked by the reviewer) on the PRs that add each case, and informational afterwards. The seed is the design's worst case above. Each run prints the CI runner's size (vCPUs, memory, architecture) next to its numbers.
 
@@ -1848,9 +1924,9 @@ The bonds mix is:
 | 15% | group mode or a group expansion |
 | 10% | next pages |
 
-Each bonds request is paired with its facets request, plus 10% extra facets-only requests with `issuerSearch`.
+Each bonds request is paired with its facets request, plus 10% extra facets-only requests with `issuerSearch`. Since decision 0025 each bonds request is also paired with a position request (section 20.14) for a bond of its first page, with the same filters and sort, reported on its own line; and 5% of the search requests carry words found only in bond names, short names or former names (decision 0024).
 
-`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows, a node that sorts on disk or any temporary blocks written, or the universe statement's plan does not read `security_daily_market_summaries_bse_by_isin`. It also fails when the credit model below puts 10 loads an hour above half of the baseline, or one copy retains more than 200 MiB, and prints both figures. `I-SCR-15b` fails when a bonds or facets line exceeds p95 300 ms or p99 800 ms.
+`I-SCR-15a` fails when a load exceeds 10 seconds, or its plan contains a `Seq Scan` on summaries or cash flows, a node that sorts on disk or any temporary blocks written, or the universe statement's plan does not read `security_daily_market_summaries_bse_by_isin`. It also fails when the credit model below puts 10 loads an hour above half of the baseline, or one copy retains more than 200 MiB, and prints both figures. `I-SCR-15b` fails when a bonds, facets or position line exceeds p95 300 ms or p99 800 ms.
 
 **Statement 1's shape (D8a, measured 2026-11-30).** The first form of statement 1 grouped every BSE summary in the window in one aggregate. On the worst-case seed the planner read it with a parallel `Seq Scan`, so `I-SCR-15a` failed. Four forms were tried. Two, V0 and V3, were timed over ten runs each and are tabulated below; V1 and V2 were checked for plan shape only, as both kept the `Seq Scan`. A run was the four load statements as `processing_reader`, without the Java build of the copy, on a 10-vCPU arm64 machine:
 
@@ -1960,19 +2036,19 @@ An `infra/application` teardown and re-apply changes nothing, because the values
 - No screener response carries a CORS header: no CORS configuration exists, and a preflight `OPTIONS` gets none either.
 - Freshness is up to about 61 minutes in all: the copy's hour plus the edge's minute (section 20.6).
 
-**Request log.** When a request of `/v1/screener/bonds`, `/v1/screener/facets`, `/v1/screener/bonds/{isin}` or `/v1/screener/bonds/{isin}/volumes` completes (matched in the spellings the origin check matches; a bond's path is `/v1/screener/bonds/` and one non-empty segment, and its volumes' path adds `/volumes`; other screener paths are not observed), `ScreenerRequestObserver` writes one INFO line `Screener request served` with these fields:
+**Request log.** When a request of `/v1/screener/bonds`, `/v1/screener/facets`, `/v1/screener/bonds/{isin}`, `/v1/screener/bonds/{isin}/volumes` or `/v1/screener/bonds/{isin}/position` completes (matched in the spellings the origin check matches; a bond's path is `/v1/screener/bonds/` and one non-empty segment, and its volumes' and position's paths add `/volumes` and `/position`; other screener paths are not observed), `ScreenerRequestObserver` writes one INFO line `Screener request served` with these fields:
 
 | Field | Value |
 |---|---|
-| `route` | `bonds`, `facets`, `bond` (decision 0014) or `volumes` (decision 0015) |
+| `route` | `bonds`, `facets`, `bond` (decision 0014), `volumes` (decision 0015) or `position` (decision 0025) |
 | `status` | the final HTTP status: a `500` written after the controller asked for a `200` (a body that fails while it is written) is logged as `500`, and an exception that escapes every handler as `500` |
 | `outcome` | `SUCCESS` for 2xx; `FORBIDDEN` for the origin check's 403 (the only 403 of these routes); `CLIENT_ERROR` for other 4xx; `SERVER_ERROR` for 5xx |
 | `refreshed` | whether this request attempted to load the copy; a failed load is `true`. It is `ScreenerCopyHolder.loadAttempts()`, the count of load attempts, changed during the request; Lambda gives an environment one invocation at a time, so no other request can load in between. The `Refreshed` dimension of `ScreenerLatency` is the same value, so the latency targets (section 20.9) cover only requests served from the copy |
 | `durationMs` | from the injected clock |
-| `pageSize` | rows or groups returned; 0 for facets and problems |
-| `activeFilterGroups` | 0–15 (0–13 before decision 0013): the filter rows of section 20.7 set to other than their default; 0 for a forbidden request or one the parser refused. A refused `pageToken` is a `400` raised after the parse, so it keeps its count and mode |
-| `mode` | `list`, `groups`, `group`, `facets`, `bond` or `volumes`; `null` when the query was not parsed (a `403`, or a `400` from the parser) |
-| `sort` | the sort used; `null` for the facets and when the query was not parsed |
+| `pageSize` | rows or groups returned; 0 for facets, positions and problems |
+| `activeFilterGroups` | 0–18 (0–13 before decision 0013, 0–15 before decision 0024, which adds the industry, tax treatment and listed-shares rows, the industry group counting as one): the filter rows of section 20.7 set to other than their default; 0 for a forbidden request or one the parser refused. A refused `pageToken` is a `400` raised after the parse, so it keeps its count and mode |
+| `mode` | `list`, `groups`, `group`, `facets`, `bond`, `volumes` or `position`; `null` when the query was not parsed (a `403`, or a `400` from the parser) |
+| `sort` | the sort used (a position's included); `null` for the facets and when the query was not parsed |
 | `exceptionClass` | only on a `SERVER_ERROR` caused by an exception: its class name, never its message. A page whose tokens cannot fit (section 20.7) shows `java.lang.IllegalStateException`, a failed load `ScreenerCopyUnavailableException` |
 
 The controller stores the mode, sort, filter count and page size in the request (`ScreenerRequestDetails`); the observer reads them after the response is complete.
@@ -1986,7 +2062,7 @@ Other log lines:
 - A failed load logs `Screener copy load failed` (WARN) with `trigger` and the exception class only.
 - A warm-up logs `Screener warm-up` (INFO) with `refreshed`.
 
-The request log never contains parameter values, query text, issuer names, ISINs, page tokens, the origin header, unknown parameter names or IP addresses. The values of decision 0016 (data age, outstanding face value, purchase sums, liquidity statistics) and the yields of decision 0020 add no field, line, metric, dimension or alarm (the `sort` field gains the value `ytm`): they are worked out inside the existing routes, from reads those routes already make, and never logged. A `500` is still logged by the exception handler with its `correlationId`. The Lambda container's own access line (`LambdaContainerHandler`), which held the caller's IP address for every request on every route, is turned off by logging that class only at WARN; API Gateway's access log keeps each request (see below).
+The request log never contains parameter values, query text, issuer names, ISINs, page tokens, the origin header, unknown parameter names or IP addresses. The values of decisions 0016, 0020 and 0024 (data age, outstanding face value, purchase sums, liquidity statistics; yields; names, industry, tax treatment, listed shares, guarantees, option terms) add no field, line, metric, dimension or alarm (the `sort` field gains the value `ytm`), and the position route logs only the fields above, never the ISIN or its neighbours: they are worked out inside the existing routes, from reads those routes already make, and never logged. A `500` is still logged by the exception handler with its `correlationId`. The Lambda container's own access line (`LambdaContainerHandler`), which held the caller's IP address for every request on every route, is turned off by logging that class only at WARN; API Gateway's access log keeps each request (see below).
 
 **Access-log exception (G2 review).**
 
@@ -2003,12 +2079,12 @@ The request log never contains parameter values, query text, issuer names, ISINs
 | `ScreenerLatency` | Milliseconds | `Route` and `Refreshed` (`true`/`false`: whether the request attempted a load, a failed one included) | the observer, per request; same duration as the log line |
 | `ScreenerCopyLoad` | Milliseconds | `Trigger` (`request`, `warmUp`) | the holder, after each successful load |
 
-**Alarms.** In `infra/application/alarms.tf`, on the existing topic. The topic has no subscriber: there are no notifications for this pilot, an accepted risk recorded in tech debt. There are nine, all in this repository:
+**Alarms.** In `infra/application/alarms.tf`, on the existing topic. The topic has no subscriber: there are no notifications for this pilot, an accepted risk recorded in tech debt. There are eleven, all in this repository:
 
 | Alarm | Condition | Runbook |
 |---|---|---|
-| `screener-bonds-latency`, `screener-facets-latency`, `screener-bond-latency` (decision 0014), `screener-volumes-latency` (decision 0015) | `ScreenerLatency` with `Refreshed=false`: p95 above 300 ms in 3 of 5 one-minute periods; missing data is not breaching | Check the read function's `Duration` and memory. Compare the slow requests' `mode` and `sort` in the request log. For `bond` and `volumes`, which read the database on every uncached request, compare the read's time with the database's load, and for `volumes` whether `ISSUER` series of issuers with many bonds are the slow ones. A sustained breach after data growth is a design input, not a configuration change |
-| `screener-bonds-5xx`, `screener-facets-5xx`, `screener-bond-5xx` (decision 0014), `screener-volumes-5xx` (decision 0015) | `100 × ScreenerRequest{Outcome=SERVER_ERROR} / ScreenerRequest{Route}` above 1 for 5 consecutive one-minute periods, with absent server errors filled as 0 | Look for `Screener copy load failed` and `Storage unavailable` lines. A `503` storm means loads time out: compare `ScreenerCopyLoad` with the 10-second limit. For `bond` and `volumes`, also look for `QueryTimeoutException` in the exception handler's lines: their per-request read has a 5-second statement timeout, so a locked or overloaded summaries table fails them first |
+| `screener-bonds-latency`, `screener-facets-latency`, `screener-bond-latency` (decision 0014), `screener-volumes-latency` (decision 0015), `screener-position-latency` (decision 0025) | `ScreenerLatency` with `Refreshed=false`: p95 above 300 ms in 3 of 5 one-minute periods; missing data is not breaching | Check the read function's `Duration` and memory. Compare the slow requests' `mode` and `sort` in the request log. For `bond` and `volumes`, which read the database on every uncached request, compare the read's time with the database's load, and for `volumes` whether `ISSUER` series of issuers with many bonds are the slow ones. For `position`, which reads no database, a breach means the copy's one-pass scan is slow: compare with `bonds` at the same moment. A sustained breach after data growth is a design input, not a configuration change |
+| `screener-bonds-5xx`, `screener-facets-5xx`, `screener-bond-5xx` (decision 0014), `screener-volumes-5xx` (decision 0015), `screener-position-5xx` (decision 0025) | `100 × ScreenerRequest{Outcome=SERVER_ERROR} / ScreenerRequest{Route}` above 1 for 5 consecutive one-minute periods, with absent server errors filled as 0 | Look for `Screener copy load failed` and `Storage unavailable` lines. A `503` storm means loads time out: compare `ScreenerCopyLoad` with the 10-second limit. For `bond` and `volumes`, also look for `QueryTimeoutException` in the exception handler's lines: their per-request read has a 5-second statement timeout, so a locked or overloaded summaries table fails them first |
 | `database-cpu-credits` | `AWS/RDS` `CPUCreditBalance` of the instance below 50 for 3 consecutive five-minute periods | The section 20.9 credit model is exceeded, or something else loads the database. Count `ScreenerCopyLoad` per hour (about one per environment per hour is expected); many more means environments are being replaced often. Then look at the ingestion jobs, which share the instance |
 
 In Terraform (D17): the latency alarms use `extended_statistic` `p95` with `datapoints_to_alarm` 3 of `evaluation_periods` 5. Each 5xx alarm is the metric-math expression `100 * FILL(errors, 0) / requests` over `ScreenerRequest` sums of 60 seconds with dimensions `Route` and `Outcome=SERVER_ERROR` (`errors`) and `Route` alone (`requests`); only the expression returns data, so a minute without requests is missing data and not breaching. The credit alarm takes the instance's `Minimum` over each five-minute period; its `DBInstanceIdentifier` is the persistent root's `database_identifier` output, and missing data is not breaching. Alarm names carry the `data-processing-service-` prefix of the other alarms. Every alarm's description names this table as its runbook.
@@ -2027,12 +2103,12 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 
 | Package | Type | Contract |
 |---|---|---|
-| `screener.domain` | `ScreenerFilters` (record) | The validated filter groups of section 20.7, one component per filter row; `activeGroupCount()`; `queryWords()`, the `q` text split at every run of Unicode whitespace (`\p{IsWhite_Space}`), empty without `q`; built only by `ScreenerQueryParser`, and checks the same caps (`q` trimmed of Unicode whitespace as in section 20.7, 1–64 characters, so it has at least one word; at most 20 issuers of 1–256 characters) |
-| `screener.domain` | `ScreenerBondMatcher` | `new ScreenerBondMatcher(filters, asOfDate)`, a `Predicate<ScreenerBond>` built once per request: splits the `q` words and works out the maturity bounds once, so testing a row allocates nothing. For the facets, `failedFacetGroups(row)` (package-private) gives the bits of the `FacetGroup`s the row fails (the seven chip groups, `issuer`, the coupon, maturity and price ranges, and `creditEnhanced`), or `EXCLUDED` when it fails `q`, `includeMatured` or `hideDefaults`, which no facet leaves out; `test` is "no bit". `q` words are matched as plain text, ignoring case character by character (`String.regionMatches`), over issuer name, ISIN and BSE scrip code. One pass over `n` rows is `O(n)` set and range checks plus the `q` substring scans |
+| `screener.domain` | `ScreenerFilters` (record) | The validated filter groups of section 20.7, one component per filter row; `activeGroupCount()`; `queryWords()`, the `q` text split at every run of Unicode whitespace (`\p{IsWhite_Space}`), empty without `q`; built only by `ScreenerQueryParser`, and checks the same caps (`q` trimmed of Unicode whitespace as in section 20.7, 1–64 characters, so it has at least one word; at most 20 issuers of 1–256 characters; since decision 0024 at most 20 industries of 1–256 characters, and `industryNotKnown`, together one group of `activeGroupCount()`, and the `taxTreatment` and `sharesListed` sets) |
+| `screener.domain` | `ScreenerBondMatcher` | `new ScreenerBondMatcher(filters, asOfDate)`, a `Predicate<ScreenerBond>` built once per request: splits the `q` words and works out the maturity bounds once, so testing a row allocates nothing. For the facets, `failedFacetGroups(row)` (package-private) gives the bits of the `FacetGroup`s the row fails (the nine chip groups, `issuer`, the coupon, maturity and price ranges, and `creditEnhanced`), or `EXCLUDED` when it fails `q`, `includeMatured` or `hideDefaults`, which no facet leaves out; `test` is "no bit". `q` words are matched as plain text, ignoring case character by character (`String.regionMatches`), over issuer name, ISIN, BSE scrip code and, since decision 0024, bond name, BSE short name and former issuer names; the industry group adds the bit `INDUSTRY`, and the two chip groups of decision 0024 their own bits. One pass over `n` rows is `O(n)` set and range checks plus the `q` substring scans |
 | `screener.domain` | `SortOrder` (enum) | `asc` and `desc` with their wire names |
-| `screener.domain` | `RatingGrade`, `RatingAgencyGroup` (with its preference order), `IssuerType`, `Backing`, `RepaymentPriority`, `InterestFrequency`, `Structure`, `VolumePeriod`, `ScreenerSort` (enums) | The allow-lists of section 20.7 with their wire names; `ScreenerSort` carries its default order and builds its `Comparator` with `comparator(order, volumePeriod)` (nulls last in both orders; ISIN ascending as the last tie-break of every sort, so no two rows compare equal; the comparators read stored values and enum ordinals, so a comparison allocates nothing) and its group order with `groupComparator(order)` (the group sort value of section 20.7, unknown last, then issuer name ascending in `C` order with the unnamed group last). Both are built over the sort keys that a row or group and a `ScreenerPosition` share, so one comparator both orders rows and finds the rows after a position; decimals compare with `compareTo` |
+| `screener.domain` | `RatingGrade`, `RatingAgencyGroup` (with its preference order), `IssuerType`, `Backing`, `RepaymentPriority`, `InterestFrequency`, `Structure`, `TaxTreatment` (with `ofTaxFree(text)`) and `SharesListed` (with `ofCin(cin)`, decision 0024), `VolumePeriod`, `ScreenerSort` (enums) | The allow-lists of section 20.7 with their wire names; `ScreenerSort` carries its default order and builds its `Comparator` with `comparator(order, volumePeriod)` (nulls last in both orders; ISIN ascending as the last tie-break of every sort, so no two rows compare equal; the comparators read stored values and enum ordinals, so a comparison allocates nothing) and its group order with `groupComparator(order)` (the group sort value of section 20.7, unknown last, then issuer name ascending in `C` order with the unnamed group last). Both are built over the sort keys that a row or group and a `ScreenerPosition` share, so one comparator both orders rows and finds the rows after a position; decimals compare with `compareTo` |
 | `screener.domain` | `Notch` | `Notch.read(text)`: the notch of section 20.6, or empty |
-| `screener.domain` | `ScreenerSecurityRow`, `CurrentRatingRow`, `LastTrade`, `TradedVolumes`, `InterestSchedule` (records) | The raw values of the load statements (section 20.9) that `ScreenerRowBuilder` reads: per security its scalars (coupon, redemption date, issuer ownership type, collateral status, seniority), latest BSE summary with its stored XIRR and reason (decision 0020), the 14 volume sums, its `InterestSchedule` (distinct interest-date count capped at 2, the up to 5 dates from the as-of date, the last 5 dates; each list ascending; `frequency(redemptionDate, asOfDate)` applies the interest-frequency rule) and its partial-redemption flag; per agency its current rating with `first_recorded_at` |
+| `screener.domain` | `ScreenerSecurityRow`, `CurrentRatingRow`, `LastTrade`, `TradedVolumes`, `InterestSchedule` (records) | The raw values of the load statements (section 20.9) that `ScreenerRowBuilder` reads: per security its scalars (coupon, redemption date, issuer ownership type, collateral status, seniority; since decision 0024 bond name, former issuer names, finest industry level, tax-free text and CIN), latest BSE summary with its stored XIRR and reason (decision 0020; and its short name since decision 0024), the 14 volume sums, its `InterestSchedule` (distinct interest-date count capped at 2, the up to 5 dates from the as-of date, the last 5 dates; each list ascending; `frequency(redemptionDate, asOfDate)` applies the interest-frequency rule) and its partial-redemption flag; per agency its current rating with `first_recorded_at` |
 | `screener.domain` | `CurrentRatingOrder` | The `ratings` list order (agency preference, then name) and the lead-rating order (preference, latest rating date with undated last, latest `first_recorded_at`, name); names in `C` (code-point) order, a missing name last |
 | `screener.domain` | `Maturity` | `isMatured(redemptionDate, asOfDate)`: the matured rule of section 20.6 (redemption date before the as-of date; none is never matured), the one place every rule reads it; `bound(asOfDate, years)`: the as-of date plus `12·years` calendar months, refusing years that are not whole months |
 | `screener.domain` | `ScreenerLoad` (record) | The raw values of one load: the anchor date (or none), every universe `ScreenerSecurityRow` once, and each one's `CurrentRatingRow`s; no rows without an anchor |
@@ -2045,18 +2121,23 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.domain` | `ScreenerFacets` (record) | The counts of section 20.8 (the response without its two dates, which the use case takes from the copy). `ScreenerFacets.of(rows, filters, asOfDate, issuerSearch)` builds one `ScreenerBondMatcher` and makes one pass over the rows: a row failing no group counts in the totals and every facet, a row failing exactly one left-out group counts only in that group's facet, and any other row in none. Then it sorts the issuer names. `O(n + i log i)` for `n` rows and `i` issuers; the bins are found by binary search over 32 coupon edges and 20 maturity edges (as-of + `6k` months). `issuerSearch` is `null` or at most 64 characters. Nested records: `Totals`, `ValueCount` (a chip), `IssuerCount`, `CouponBin`, `CouponHistogram`, `MaturityBin`, `MaturityHistogram`. `GetScreenerFacets` calls it over the holder's copy |
 | `screener.domain` | `DataAge` (record, decision 0016) | `of(date, asOfDate)`: the data age of section 20.6, `days` (whole calendar days, 0 when the date is after the as-of date) and `stale` (`days` above `STALE_AFTER_DAYS`, 7), or `null` for a `null` date. Pure. The list and facets responses map the copy's anchor date through it, the bond details the bond's last trade date |
 | `screener.domain` | `LiquidityStatistics` (record, decision 0016) | `of(volumes)`: the liquidity statistics of section 20.13 (`firstTradedDay`, `marketDays`, `daysTraded`, `longestNoTradeDays`, `lastTradedDay`) from a window's `DailyVolumes`, counted from the first traded market day; refuses a negative count, or exactly one of the two traded days `null`. Pure. `GetScreenerVolumes` builds it from the `DailyVolumes` it already reads, and `ScreenerVolumesResponse` writes it as `statistics` |
+| `screener.domain` | `OptionDates` (decision 0024) | `firstStated(text)`: the one date an option's deadline text states, or empty (section 20.12, "Option terms"). Pure; never computes a date from a phrase |
+| `screener.domain` | `OptionTerms` (record, decision 0024) | `of(dates, deadline, notice, priceBasis, asOfDate)`: `null` unless the option is on record (section 20.12: a meaningful deadline or notice text, or a meaningful piece among the first three of the dates text); otherwise the four texts, `firstDate` from `OptionDates` and `firstDatePassed`, whether `firstDate` is before `asOfDate` (`null` without a `firstDate`). The site words its option line from these alone |
+| `screener.domain` | `Guarantor` (record), `GuarantorKind`, `IssuerNames` (decision 0024) | `Guarantor.of(guaranteedBy, nature, otherDetails, percent)` gives the kind and withholds the name, the nature text and the details unless the kind is `CORPORATE` or `GOVERNMENT`; `IssuerNames` keeps the former names in order without nulls |
+| `screener.domain` | `BondPosition` (record, decision 0025) | `of(rows, matcher, comparator, isin)`: one pass giving `position` (or none), `total`, `previous` and `next` (section 20.14); refuses an ISIN that is not among the rows |
 | `screener.domain` | `OriginSecrets` | The accepted values; `accepts(header)` compares in constant time against each; holds one or two values, each at least 32 characters |
 | `screener.application` | `ScreenerSource` (port) | `load(asOf)`: the `ScreenerLoad` of the anchor read and three load statements in one read-only transaction; every failure of reading the database is a Spring `DataAccessException` subtype: a failing or timed-out statement as the driver reports it; a row that cannot be read into its values (a fractional volume, interest dates `InterestSchedule` refuses, a blank ISIN, a required column without a value) as `DataRetrievalFailureException`, raised where the row is converted, naming at most the column and never a stored value; and a transaction that cannot begin, commit or roll back (`TransactionException`, such as an unreachable database) as `DataAccessResourceFailureException` with its cause. A programming error is not relabelled |
 | `screener.application` | `ScreenerCopyLoader` | `load()`: reads the injected `Clock` once, takes its `Asia/Kolkata` date as the as-of date, loads through `ScreenerSource` and builds every row with `ScreenerRowBuilder` into a `ScreenerCopy`; `ScreenerCopyHolder` loads through it. Nothing calls it at startup |
 | `screener.application` | `ScreenerCopyHolder` | `current()` for a request and `currentForWarmUp()`: return the copy as a `HeldScreenerCopy` (the copy and whether this call loaded it), loading through `ScreenerCopyLoader` first when there is none or it is older than 60 minutes by the injected `Clock` (55 minutes for the warm-up); a copy exactly that old is served. A failed load drops a copy older than 60 minutes and keeps a younger one (only a failed warm-up can meet one), and throws `ScreenerCopyUnavailableException` for a `DataAccessException`. Logs `Screener copy loaded` and `Screener copy load failed` (section 20.10) and records `ScreenerCopyLoad` after each successful load through the `Metrics` port (a failure to record is logged and ignored); `loadAttempts()` counts the load attempts, failed ones included. One per execution environment; synchronized, though Lambda calls it from one invocation at a time |
 | `screener.application` | `ScreenerCopyUnavailableException` | A `TransientDataAccessResourceException` wrapping the load's `DataAccessException`, so the existing handler answers `503` with `Retry-After`; its message names no stored value |
+| `screener.application` | `GetScreenerBondPosition` (decision 0025) | `find(isin, filters, sort, order, volumePeriod)`: reads `current()` once and returns a `DatedBondPosition` (the copy's two dates and the `BondPosition`), or empty when the ISIN is not a row of the copy, which the controller answers with the details' `404` (`No screener bond has this ISIN.`), as `GetScreenerBondDetail.find` does |
 | `screener.application` | `ListScreenerBonds`, `GetScreenerFacets`, `ScreenerWarmUp` | Use cases over `ScreenerCopyHolder`, each reading `current()` once per request. `ListScreenerBonds.list(filters, sort, order, volumePeriod, groupByIssuer, group, pageToken)` decodes and checks the whole page token before it reads the copy, so a refused token loads nothing: the scope (`ScreenerListScope`), the copy stamp, and the position for the mode (`decodeAfterBond` for rows and expansions, `decodeAfterGroup` for `groupBy=issuer`; in an expansion sorted by issuer, the position's issuer name is the group key's); calls `ScreenerPage.ofRows` (with `matcher.and(key::matches)` for an expansion) or `ofGroups` with the copy's rows, a `ScreenerBondMatcher` of the filters at the copy's as-of date, the sort, the order, the volume period and that position; and builds `nextToken` within the cap (section 20.7, "Token length"). It throws `InvalidPageTokenException` (`screener.application`, not `review.application`'s `InvalidQueryException`, which the rule above does not allow) for a foreign, changed or malformed token; `ScreenerController` (D14) answers it with a `400` `INVALID_REQUEST` problem naming `pageToken`. It returns a `ScreenerBondList`: the copy's anchor date as `latestTradeDate`, its as-of date, the volume period, the rows or groups and `nextToken`. `GetScreenerFacets.facets(filters, issuerSearch)` returns a `DatedScreenerFacets`: `ScreenerFacets.of` over the copy's rows with the copy's as-of date, and the copy's two dates. `ScreenerWarmUp.warmUp()` returns whether it loaded |
 | `screener.application` | `ScreenerListScope`, `StampedPosition` (package-private) | `ScreenerListScope.of(...)`: the hashed canonical form of section 20.7, "Token". `StampedPosition`: the copy stamp and the `ScreenerPosition` text, `encode()` and `decode(text)` (empty when the stamp is malformed) |
 | `screener.adapter.persistence` | `JdbcScreenerSource`, `ScreenerSql` | The anchor read and three statements of section 20.9 with bound parameters only; maps `NUMERIC` to `BigDecimal` with its stored scale and volumes to exact `BigInteger`s (a fractional volume fails rather than rounds); opens no connection until `load` |
 | `screener.adapter.config` | `ScreenerConfiguration`, `ScreenerOriginConfiguration` | `ScreenerConfiguration` creates `ScreenerRowBuilder`, `ScreenerCopyLoader`, `ScreenerCopyHolder` (which starts empty), `ScreenerWarmUp`, `ListScreenerBonds`, `GetScreenerFacets` and `ScreenerQueryParser`; creating them reads nothing, so no copy loads while the application starts. `ScreenerOriginConfiguration`, only when `data-processing.api.read-routes` is on, builds `OriginSecrets` from `data-processing.screener.origin-secrets`, so an invalid setting fails startup |
 | `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs. Sets `Cache-Control: no-store` on every screener response before the check (section 20.10, "Caching"). Exists only when the read routes are on |
-| `screener.adapter.web` | `ScreenerController` | The four routes (`bond` since decision 0014, section 20.12; `volumes` since decision 0015, section 20.13), only when `data-processing.api.read-routes` is on. Reads the raw query with `ScreenerQueryParser`, passes `ScreenerListOptions`' components to `ListScreenerBonds.list` or the filters and `issuerSearch` to `GetScreenerFacets.facets`, and answers `InvalidPageTokenException` with a `400` `INVALID_REQUEST` problem whose fixed detail names `pageToken` and never holds the token. `ScreenerCopyUnavailableException` reaches the shared handler (`503`, `Retry-After`), and the use case's `IllegalStateException` for a page whose tokens cannot fit (section 20.7) its generic `500`. Sets `Cache-Control: public, max-age=60` on a `200` (section 20.10). Stores the request's `ScreenerRequestDetails` once the query is parsed, and again with the page size once the use case has answered. The bodies are `ScreenerBondPageResponse` and `ScreenerFacetsResponse` (with `latestTradeAgeDays` and `stale` from `DataAge`, decision 0016), `ScreenerBondDetailResponse` and `ScreenerVolumesResponse` (sections 20.12, 20.13): every property present, `null` without a source; a notch is its label and a volume period its wire name; `ScreenerFacets.Totals.ratedAtLeastA` is written as `ratedAOrBetter` |
-| `screener.adapter.web` | `ScreenerQueryParser` | `parseBondList(query)` gives a `BondListQuery` (`ScreenerFilters` and `ScreenerListOptions`) and `parseFacets(query)` a `FacetsQuery` (`ScreenerFilters` and `issuerSearch`, `null` or at most 64 characters), from the raw query as a map of each name to its values in the order sent. De-duplicates repeated values; refuses unknown names, a list parameter sent to the facets, values outside the allow-lists, numbers off the grid, out of range or with more than two decimals, reversed ranges, two values of a single-valued parameter, and values over their counts or lengths (the parsing rules of section 20.7) by throwing `ApiProblemException` with `INVALID_REQUEST` (`400`), whose detail names at most a parameter of this API and never a value. Decodes `group` with `IssuerGroupKey`; leaves `pageToken` undecoded for the list use case, an empty one becoming `null` (the first page). Stateless |
+| `screener.adapter.web` | `ScreenerController` | The five routes (`bond` since decision 0014, section 20.12; `volumes` since decision 0015, section 20.13; `position` since decision 0025, section 20.14, answered with `ScreenerPositionResponse`), only when `data-processing.api.read-routes` is on. Reads the raw query with `ScreenerQueryParser`, passes `ScreenerListOptions`' components to `ListScreenerBonds.list` or the filters and `issuerSearch` to `GetScreenerFacets.facets`, and answers `InvalidPageTokenException` with a `400` `INVALID_REQUEST` problem whose fixed detail names `pageToken` and never holds the token. `ScreenerCopyUnavailableException` reaches the shared handler (`503`, `Retry-After`), and the use case's `IllegalStateException` for a page whose tokens cannot fit (section 20.7) its generic `500`. Sets `Cache-Control: public, max-age=60` on a `200` (section 20.10). Stores the request's `ScreenerRequestDetails` once the query is parsed, and again with the page size once the use case has answered. The bodies are `ScreenerBondPageResponse` and `ScreenerFacetsResponse` (with `latestTradeAgeDays` and `stale` from `DataAge`, decision 0016), `ScreenerBondDetailResponse` and `ScreenerVolumesResponse` (sections 20.12, 20.13): every property present, `null` without a source; a notch is its label and a volume period its wire name; `ScreenerFacets.Totals.ratedAtLeastA` is written as `ratedAOrBetter` |
+| `screener.adapter.web` | `ScreenerQueryParser` | `parseBondList(query)` gives a `BondListQuery` (`ScreenerFilters` and `ScreenerListOptions`), `parsePosition(query)` a `PositionQuery` (`ScreenerFilters`, sort, order and volume period, by the list's rules; `groupBy`, `group`, `pageToken` and any other list parameter refused, decision 0025) and `parseFacets(query)` a `FacetsQuery` (`ScreenerFilters` and `issuerSearch`, `null` or at most 64 characters), from the raw query as a map of each name to its values in the order sent. De-duplicates repeated values; refuses unknown names, a list parameter sent to the facets, values outside the allow-lists, numbers off the grid, out of range or with more than two decimals, reversed ranges, two values of a single-valued parameter, and values over their counts or lengths (the parsing rules of section 20.7) by throwing `ApiProblemException` with `INVALID_REQUEST` (`400`), whose detail names at most a parameter of this API and never a value. Decodes `group` with `IssuerGroupKey`; leaves `pageToken` undecoded for the list use case, an empty one becoming `null` (the first page). Stateless |
 | `screener.domain` | `ScreenerListOptions` (record) | The validated list parameters with defaults applied: `sort` (`rating`), `order` (the sort's default order), `volumePeriod` (`1M`), `groupByIssuer`, `group` (a decoded `IssuerGroupKey` or `null`) and `pageToken` (as sent, at most `MAX_PAGE_TOKEN_LENGTH`, which is `PageToken.MAX_LENGTH`, 1,024 characters, or `null`); refuses `group` with `groupByIssuer`. `DEFAULT` is the first page with no list parameter. Built by `ScreenerQueryParser`; `ListScreenerBonds` takes it with the `ScreenerFilters` |
 | `screener.adapter.web` | `ScreenerRequestObserver` | A filter between `SecurityHeadersFilter` and `ScreenerOriginFilter`, only when the read routes are on: the request's `correlationId`, the request log line and the metrics of section 20.10, from the final status, the holder's load attempts and the controller's `ScreenerRequestDetails`; a metric or observer failure is logged and ignored (section 23.8) |
 | `screener.adapter.web` | `ScreenerRequestDetails` (record, package-private) | The mode, sort, active filter count and page size the controller stores in the request for the observer; wire names and counts only |
@@ -2084,6 +2165,7 @@ Tests (`docs/engineering/testing-strategy.md`):
 - Extended: I-READ-06 and I-OPS-05.
 - Decision 0016: new U-SCR-22 to U-SCR-26 and I-SCR-18; extended U-SCR-07, U-SCR-18, U-SCR-19, U-SCR-21 and I-READ-06.
 - Decision 0020: new U-SCR-29 to U-SCR-31 and I-SCR-19; extended U-SCR-07, U-SCR-14, U-SCR-18, I-SCR-15a, I-SCR-16 and I-READ-06 (section 24.11).
+- Decisions 0024 and 0025: new U-SCR-32 to U-SCR-40, I-SCR-20, I-SCR-21 and S-08; extended U-SCR-07, I-SCR-15a, I-SCR-15b, I-ADM-07c, I-OPS-05 and I-READ-06.
 - `FunctionRolesIT` runs the load statements as `processing_reader`.
 - `SecuritiesSchemaIT` checks the V12–V14 indexes against section 22.1.
 
@@ -2093,7 +2175,7 @@ Agreed (2026-12-18, decision 0014). `GET /v1/screener/bonds/{isin}` answers one 
 
 **Request.** The path ISIN is 12 letters or digits, read in upper case; anything else is a `400` naming `isin`. `quantity`, the only parameter, is a whole number from 1 to 10,000 written without sign or leading zero, default 1, at most one value. Any other parameter is a `400`. An ISIN that is not a row of the serving copy (section 20.6) is a `404` `NOT_FOUND`: the page shows only bonds the screener lists.
 
-**Sources.** The row comes from the serving copy, read once. Four statements on the ISIN then read, in one read-only `REPEATABLE READ` transaction with a 5-second statement timeout (`JdbcBondDetailSource`): the security's `allotment_date`, `original_face_value`, `asset_coverage_basis` and `asset_coverage_value`; its collateral assets in recording order; its cash flows of `source_category = 'SCHEDULE'` (with `record_date` since decision 0020); and, since decision 0020, the `security_yields` row of `(isin, bond.lastTrade.tradeDate, 'BSE')` by primary key. The yield row is read per request, so it can be newer than the copy's `ytm` on the list, by at most the copy's hour. The response is served whether or not the copy reloaded; the database read happens on every request that misses the edge cache. Decision 0016 adds no statement: the outstanding face value and purchase sums come from these reads and the copy's row, the price age and thin-trading flag from the row alone.
+**Sources.** The row comes from the serving copy, read once. Four statements on the ISIN then read, in one read-only `REPEATABLE READ` transaction with a 5-second statement timeout (`JdbcBondDetailSource`): the security's `allotment_date`, `original_face_value`, `asset_coverage_basis` and `asset_coverage_value`; its collateral assets in recording order; its cash flows of `source_category = 'SCHEDULE'` (with `record_date` since decision 0020); and, since decision 0020, the `security_yields` row of `(isin, bond.lastTrade.tradeDate, 'BSE')` by primary key. The yield row is read per request, so it can be newer than the copy's `ytm` on the list, by at most the copy's hour. Since decision 0024 the first statement also reads the fields of decision 0022 (section 15.3) and a fourth reads the security's guarantees (`security_guarantees` by `isin`, on its unique index, in `first_recorded_at` then `id` order). The response is served whether or not the copy reloaded; the database read happens on every request that misses the edge cache. Decision 0016 adds no statement: the outstanding face value and purchase sums come from these reads and the copy's row, the price age and thin-trading flag from the row alone.
 
 **Response.** Every property is present; a value without a source is `null`.
 
@@ -2111,6 +2193,12 @@ Agreed (2026-12-18, decision 0014). `GET /v1/screener/bonds/{isin}` answers one 
 | `trading` | `issuerBondCount`: the copy's rows with the same issuer name, matured bonds included (`null` without a name); `periods`: for `1W`, `1M`, `3M` and `6M`, the bond's traded units and the sum over those rows (`issuer`, `null` without a name) |
 | `cashFlows` | the table below |
 | `yieldToMaturity` | decision 0020: the yield record of the last trade date (below); never `null` |
+| `names` | decision 0024: `{bondName, bseShortName, formerIssuerNames}`: `security_name`, the row's BSE short name (section 20.6) and the former issuer names in order, an empty list without one |
+| `issuer` | decision 0024: `{cin, sharesListed, nature, industry}`: `issuer_cin`; `sharesListed`, the row's (section 20.6); `issuer_nature`; `industry` `{macro, sector, industry, basicIndustry}` from the four stored levels, each `null` without a value |
+| `issue` | decision 0024: `{mode, scheduledOpeningDate, scheduledClosingDate, actualClosingDate}` from `issue_mode` and the three subscription dates |
+| `tax` | decision 0024: `{taxFree, incomeTaxSection}`: `taxFree` is `true` when the row's tax treatment (section 20.6) is `TAX_FREE`, `false` when `TAXABLE` and `null` when `NOT_KNOWN`; the section as stored |
+| `guarantee` | decision 0024: `{status, guarantors}`: `guarantee_status` as stored, and one `{kind, name, nature, percent, details}` per stored guarantee (below) |
+| `redemption` | decision 0024: `{type, defaulted, callOption, putOption}`: `redemption_type`, `defaulted_redemption`, and each option's terms `{firstDate, firstDatePassed, dates, deadline, notice, priceBasis}` (below) or `null` |
 
 **Cash-flow table.** Only scheduled entries are used: NSDL's `SCHEDULE` amounts are per bond, while its `INTEREST` category is in another unit and is never shown. `CashFlowScheduler` works the table out, so the site does no arithmetic:
 
@@ -2217,7 +2305,21 @@ ScreenerBondYield:
 
 `ScreenerBond` gains the required `ytm` (`ScreenerYieldFigure`), and `ScreenerBondDetail` the required `yieldToMaturity` (`ScreenerBondYield`). The webapp keeps a byte-for-byte copy and resyncs after the merge (bond-screener-web LLD section 5).
 
-**Response limits.** The response carries yields only in `bond.ytm` and `yieldToMaturity`, and no internal field-source map, storage location or source URL.
+**Listed shares and tax treatment** (decision 0024) are the row's values (section 20.6), so the details, the list and the filters never disagree.
+
+**Guarantors** (decision 0024, requirement AC-6). Each stored guarantee gives `kind` from its nature, trimmed and with case ignored: `Corporate` is `CORPORATE`; `Government`, or `Goverment` as NSDL spells it, is `GOVERNMENT`; `Personal` is `PERSONAL`; anything else, or none, is `OTHER`. `percent` is the stored decimal. `name` (`guaranteed_by`), `nature` (the stored text) and `details` (`other_details`) are sent only for `CORPORATE` and `GOVERNMENT`; for `PERSONAL` and `OTHER` all three are `null`, because they may name a person (owner answer 4: companies and governments only), and the kind already says what the site shows. An entry without a nature is therefore sent as `OTHER` without its text, even when its details name a government or a company: four profiled bonds, three naming a government (two "… GUARANTEE BY GOV OF ANDHRA PRADESH …", one "GOVT. OF INDIA GUARANTEED") and one a company (tech debt). Guarantors are listed in recording order.
+
+**Option terms** (decision 0024). `OptionTerms.of` reads an option's four stored texts:
+
+- A text or piece is meaningful when, trimmed, it is not blank, `-`, `N.A.`, `N.A`, `NA`, `Nil` or `Not Applicable` (case ignored). The option is on record when its deadline text or its notice text is meaningful, or one of the first three pieces of its dates text, split at `;`, is (owner answer of 2026-12-21). NSDL's dates text holds the dates in its first three pieces and a remark after them, so `NA;NA;NA;As per Term Sheet` with `NA` deadline and notice is not on record (eight put options of one issuer in the profiled files). A price basis alone (`discount`, such as `Premium`) does not put an option on record. Otherwise the option is `null`. Of the 808 profiled bonds, 49 options are on record under this rule.
+- On record, it is `{firstDate, firstDatePassed, dates, deadline, notice, priceBasis}`: `firstDate` and `firstDatePassed` (below) and the four texts as stored.
+- `firstDate` is `OptionDates.firstStated(deadline)`. It finds every date the text states in these forms: day, month and four-digit year as numbers separated by `.`, `/` or `-` (day first: `16.03.2027`, `12/03/2027`); ISO `2027-03-16`; an English month name or its three-letter abbreviation with a day (with or without `st`, `nd`, `rd`, `th`) and a four-digit year, in either order, with an optional comma (`May 18, 2027`, `9th September 2027`, `16 September 2028`); case ignored. It is that date when the text states exactly one distinct valid calendar date. It is `null` when the text states none, two or more different ones (`23/10/2026  23/11/2026`), an impossible one (`31/02/2027`), a date with a two-digit year (`07-AUG-24`), or only a year (`2027`). A phrase such as "At the end of 36 Months" or "66 months from allotment" never gives a date. The dates and notice texts are not read for it: they can hold a reference date that is not the option's (`66 MONTHS FROM DATE OF ALLOTMENT. EX AUG 07, 2024`).
+- Golden cases from the profiled files (U-SCR-33): `16.03.2027`, `12/03/2027`, `May 18, 2027`, `16 September 2028`, `March 25, 2027 and quarterly thereafter.` (2027-03-25), `9th September 2027 and any anniversary thereafter, Regulatory call, Tax call …` (2027-09-09), `Holder will have an one time Put option at the end of 2 years and 2 days 10th August 2026 …` (2026-08-10) and `… i.e. any date on or after September 25, 2031, the Bank shall have the option,` (2031-09-25) give a date; `23/10/2026  23/11/2026`, `30/08/2026  30/09/2026`, `2027`, `As per term sheet`, `As set out in the DTD`, `At the end of 36 Months` and `Any date after the expiry of the 12  months …` give `null`.
+- `firstDatePassed` (owner answer of 2026-12-21) is `true` when `firstDate` is before the response's `asOfDate`, `false` when on or after it, and `null` without a `firstDate`, so the site compares no date. Of the eight profiled options with a first date, one had passed on 2026-12-21 (`INE918K07PJ0`'s put, 2026-08-10).
+- Both rules run when the response is written, from the stored text and the copy's as-of date, so they never disagree with the text and change with the as-of date without a reprocess.
+- **The option flag beside the yield** belongs to this feature's web task W-2 (bond-screener-web decision 0018), not to `bond-yield`: the site words it from `firstDate`, `firstDatePassed` and whether the option is `null`, beside the yield figure and in the redemption terms. `security_yields` is unchanged and the yield stays to maturity (`bond-yield`'s HLD).
+
+**Response limits.** The response carries yields only in `bond.ytm` and `yieldToMaturity` (decision 0020), and no accrued interest outside `yieldToMaturity`, internal field-source map, storage location or source URL, and no name, nature text or details of a guarantor other than a company or a government.
 
 ### 20.13 Screener volume series
 
@@ -2250,6 +2352,39 @@ Counts are whole numbers; nothing is rounded. `DatedVolumeSeries` gains `statist
 
 **Response.** `latestTradeDate` (the anchor date), `asOfDate`, `scope`, `period`, `bucket`, `firstDay` and `lastDay` (the window's first and last calendar days), `bondCount`, `totalUnits`, `bars` (each with `inRange`), `band`, `range` and `statistics` (`{firstTradedDay, marketDays, daysTraded, longestNoTradeDays, lastTradedDay}`, decision 0016). Every property is present.
 
+### 20.14 Screener bond position
+
+Agreed (2026-12-20, decision 0025). `GET /v1/screener/bonds/{isin}/position` answers where a bond of the screener's copy stands in the list for given filters and sort, for the site's Previous and Next. It has the screener's origin check, throttle (10 per second, burst 20), cache header and problem handling (section 20.10), and its own request log route `position` and alarms.
+
+**Request.** The path ISIN is read as in section 20.12. The query takes every filter parameter of section 20.7 and the list parameters `sort`, `order` and `volumePeriod`, parsed by the list's rules (allow-lists, caps, defaults, two values of a single-valued parameter refused), with every sort the list has. `groupBy`, `group`, `pageToken` and any other parameter are a `400` naming at most the parameter: Previous and Next move through the flat list, even when the reader came from issuer groups (owner answer 6). An ISIN that is not a row of the serving copy is a `404` `NOT_FOUND`.
+
+**Computation.** `BondPosition.of` makes one pass over the copy's rows with the list's `ScreenerBondMatcher` (at the copy's as-of date) and the list's comparator for the sort, order and volume period (`ScreenerSort.comparator`):
+
+1. A row that fails the matcher is skipped; every other row adds 1 to `total`.
+2. A matching row that the comparator puts before the bond adds 1 to a count, and is the previous bond when it compares after the one held so far.
+3. A matching row the comparator puts after the bond is the next bond when it compares before the one held so far.
+4. When the bond itself matches, `position` is the count plus 1; otherwise `position`, `previous` and `next` are `null`.
+
+The comparator ends on the ISIN, so only the bond compares equal to itself. The pass is `O(n)` comparisons with no sort and no allocation per row; no database is read. `total` is the count the list pages through and the facets' `totals.matching` for the same filters, from the same copy.
+
+**Response.**
+
+```json
+{
+  "latestTradeDate": "2026-12-18",
+  "asOfDate": "2026-12-20",
+  "isin": "INE831R08076",
+  "position": 3,
+  "total": 779,
+  "previous": { "isin": "INE020B08BU9", "issuerName": "REC LIMITED" },
+  "next": { "isin": "INE296A07TH8", "issuerName": "BAJAJ FINANCE LIMITED" }
+}
+```
+
+Every property is present. `previous` is `null` at position 1 and `next` at the last position; `issuerName` is `null` for a row without one. The two dates are the serving copy's.
+
+**Consistency with list pages.** A position and a list page served by execution environments whose copies were loaded at different moments can disagree, as two list pages can (section 20.7, "Effect of a refresh between pages"). Each answer is consistent within its own copy.
+
 ## 21. Operational defaults
 
 Agreed 2026-10-02.
@@ -2262,7 +2397,7 @@ Agreed 2026-10-02.
 | Exhausted attempts | Job `FAILED`; message moves to a dead-letter queue with 14-day retention; later jobs in the same ordering group are released |
 | Internal file-processing queue and DLQ | SQS FIFO, created and owned by this service's Terraform. The external security-details queue remains supplied (section 14.2) |
 | Outbox dispatch | Attempted immediately after the creating transaction commits, when no older pending event exists in the same ordering group; a sweeper Lambda runs once a day at 22:00 IST and delivers anything still pending, in order (changed from every minute 2026-10-11). Failed sends retry indefinitely, preserving the original event. Each failure sets an exponential backoff, starting at 10 seconds and doubling to a cap of 5 minutes (start fixed 2026-10-03), before the event may be sent again; since the sweeper became daily (decision 0002), the next attempt is in practice the next 22:00 run |
-| Expired or missing upstream object | Job `FAILED` with `SOURCE_NOT_FOUND`, no automatic retry; the fetch-service artifact bucket expires objects after 30 days, so replay beyond that window requires a new fetch run |
+| Expired or missing upstream object | Job `FAILED` with `SOURCE_NOT_FOUND`, no automatic retry; the fetch-service artifact bucket expires objects after 30 days, so replay beyond that window requires a new fetch run. Within it, the reprocess command (section 25) admits a stored manifest again under the current contracts |
 
 ### 21.1 Retention and backups
 
@@ -2321,6 +2456,13 @@ CREATE TABLE securities_data.securities (
   seniority_repayment    TEXT,                                                       -- V11
   coupon_type            TEXT,
   listing_status         TEXT,
+  -- V16 (decision 0022): the bond page fields of section 15.3, all TEXT except the three
+  -- subscription dates (DATE): security_name, former_issuer_name_1..3, issuer_cin, issuer_nature,
+  -- industry_macro, industry_sector, industry, industry_basic, issue_mode, tax_free,
+  -- income_tax_section, subscription_opening_date, subscription_scheduled_closing_date,
+  -- subscription_actual_closing_date, guarantee_status, redemption_type, defaulted_redemption,
+  -- call_option_dates, call_option_deadline, call_option_notice, call_option_price_basis,
+  -- put_option_dates, put_option_deadline, put_option_notice, put_option_price_basis
   field_sources          JSONB NOT NULL DEFAULT '{}',
   created_at             TIMESTAMPTZ NOT NULL,
   updated_at             TIMESTAMPTZ NOT NULL
@@ -2339,6 +2481,7 @@ CREATE TABLE securities_data.security_daily_market_summaries (
   number_of_trades  NUMERIC CHECK (number_of_trades >= 0 AND number_of_trades = trunc(number_of_trades)),
   turnover          NUMERIC CHECK (turnover >= 0),
   face_value        NUMERIC CHECK (face_value >= 0),
+  security_short_name TEXT,                             -- V16 (decision 0023): BSE sc_name, trimmed
   source_request_id UUID NOT NULL,
   source_file       TEXT NOT NULL,
   source_location   TEXT NOT NULL,
@@ -2354,7 +2497,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS security_daily_market_summaries_bse_by_i
   WHERE exchange_name = 'BSE';
 ```
 
-The four append-only tables share one pattern: UUID `id` primary key, `isin` foreign key with `ON DELETE RESTRICT`, the agreed business columns (all nullable), the three origin-reference columns, `first_recorded_at`, and one unique index over ISIN plus every business column declared `NULLS NOT DISTINCT` so empty values compare equal (section 13.4). Inserts use `ON CONFLICT DO NOTHING`.
+The five append-only tables share one pattern: UUID `id` primary key, `isin` foreign key with `ON DELETE RESTRICT`, the agreed business columns (all nullable), the three origin-reference columns, `first_recorded_at`, and one unique index over ISIN plus every business column declared `NULLS NOT DISTINCT` so empty values compare equal (section 13.4). Inserts use `ON CONFLICT DO NOTHING`.
 
 | Table | Business columns in the unique index |
 |---|---|
@@ -2362,6 +2505,7 @@ The four append-only tables share one pattern: UUID `id` primary key, `isin` for
 | `security_listings` | `exchange_name`, `listing_date DATE` |
 | `security_ratings` | `source_category` (`CURRENT`/`EARLIER`, NOT NULL), `rating_agency_name`, `rating`, `outlook`, `rating_action`, `rating_date DATE`, `rating_change_date DATE`, `verification_date DATE` |
 | `security_collateral_assets` | `asset_type`, `collateral_description`, `remarks` |
+| `security_guarantees` (V16, decision 0022) | `guaranteed_by`, `guarantee_nature`, `other_details`, `guarantee_percent NUMERIC CHECK (guarantee_percent >= 0)` |
 
 The unique index leads with `isin`, so lookups by ISIN use it and no separate index on `isin` is needed. `NUMERIC` equality treats `89400` and `89400.00` as the same value, satisfying the normalized-comparison rule.
 
@@ -2475,6 +2619,48 @@ GRANT SELECT, INSERT, UPDATE ON securities_data.security_yields TO processing_yi
 `NOT_YET_COMPUTED` is never stored: it is the absence of a row. A figure is stored with its value and no reason, with its value and `OUT_OF_RANGE`, with `OUT_OF_RANGE` and no value (a root beyond the search bracket, section 24.6), or without a value and with any other reason. The primary key serves every read (the copy's probe, the details read, the upsert); no other index. At about 450 rows a trade day the table stays small.
 
 The covering summaries index holds one entry per BSE summary. At the assumed worst case of section 20.9 (2.5 million summaries) it is of the same order of size as the table, which the 20 GB of storage in section 21.2 allows; at today's volume it is small.
+
+Migration V16 (decisions 0022, 0023 and 0026), applied after V15, is one ordinary transactional script, additive only:
+
+```sql
+ALTER TABLE securities_data.securities
+  ADD COLUMN security_name TEXT, ADD COLUMN former_issuer_name_1 TEXT,
+  ADD COLUMN former_issuer_name_2 TEXT, ADD COLUMN former_issuer_name_3 TEXT,
+  ADD COLUMN issuer_cin TEXT, ADD COLUMN issuer_nature TEXT,
+  ADD COLUMN industry_macro TEXT, ADD COLUMN industry_sector TEXT,
+  ADD COLUMN industry TEXT, ADD COLUMN industry_basic TEXT,
+  ADD COLUMN issue_mode TEXT, ADD COLUMN tax_free TEXT, ADD COLUMN income_tax_section TEXT,
+  ADD COLUMN subscription_opening_date DATE, ADD COLUMN subscription_scheduled_closing_date DATE,
+  ADD COLUMN subscription_actual_closing_date DATE, ADD COLUMN guarantee_status TEXT,
+  ADD COLUMN redemption_type TEXT, ADD COLUMN defaulted_redemption TEXT,
+  ADD COLUMN call_option_dates TEXT, ADD COLUMN call_option_deadline TEXT,
+  ADD COLUMN call_option_notice TEXT, ADD COLUMN call_option_price_basis TEXT,
+  ADD COLUMN put_option_dates TEXT, ADD COLUMN put_option_deadline TEXT,
+  ADD COLUMN put_option_notice TEXT, ADD COLUMN put_option_price_basis TEXT;
+ALTER TABLE securities_data.security_daily_market_summaries ADD COLUMN security_short_name TEXT;
+CREATE TABLE securities_data.security_guarantees (
+  id                UUID PRIMARY KEY,
+  isin              TEXT NOT NULL REFERENCES securities_data.securities(isin) ON DELETE RESTRICT,
+  guaranteed_by     TEXT,
+  guarantee_nature  TEXT,
+  other_details     TEXT,
+  guarantee_percent NUMERIC CHECK (guarantee_percent >= 0),
+  source_request_id UUID NOT NULL,
+  source_file       TEXT NOT NULL,
+  source_location   TEXT NOT NULL,
+  first_recorded_at TIMESTAMPTZ NOT NULL
+);
+CREATE UNIQUE INDEX security_guarantees_identity ON securities_data.security_guarantees
+  (isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent) NULLS NOT DISTINCT;
+GRANT SELECT, INSERT ON securities_data.security_guarantees TO processing_worker;
+GRANT SELECT ON securities_data.security_guarantees TO processing_reader;
+-- the processing_reprocess login role of section 23.5, created and granted in the V5 pattern
+```
+
+- Every added column is nullable without a default, so PostgreSQL 16 changes only the catalogue and rewrites no row, the 2.5 million summaries included. The `ALTER TABLE`s take a short exclusive lock on each table and wait behind any open worker transaction on it; the deploy rule for the contract bumps (no job of either dataset queued, section 25.5) keeps that wait short.
+- The previous release keeps running against the new schema: it names its columns, ignores the new ones and never reads the new table (decision 0001).
+- The table is new and empty, so its unique index is built in the same transaction, without `CONCURRENTLY`.
+- No index is added for the screener: the new columns of `securities` are read by statement 1's existing per-security read, and the short name by its latest-summary read (section 20.9).
 
 ### 22.2 `data_processing`
 
@@ -2602,7 +2788,7 @@ Agreed 2026-10-02. The service runs on AWS Lambda and API Gateway instead of ECS
 
 ### 23.1 Functions
 
-One build artifact (a single Java application) is deployed as seven Lambda functions (six before decision 0020) that differ only in their handler and settings. All run in the private subnets of the shared VPC, on arm64 with SnapStart.
+One build artifact (a single Java application) is deployed as seven Lambda functions (six before decision 0020) that differ only in their handler and settings (the seventh, source reprocess, since decision 0026). All run in the private subnets of the shared VPC, on arm64 with SnapStart.
 
 | Function | Trigger | Responsibility | Timeout | Concurrency |
 |---|---|---|---|---|
@@ -2613,6 +2799,7 @@ One build artifact (a single Java application) is deployed as seven Lambda funct
 | Retention | EventBridge schedule, weekly on Sunday at 03:00 IST | The cleanup in section 21.1 | 5 minutes | 1 |
 | Yield recompute (decision 0020) | None: invoked by hand through the `recompute-yields.yml` workflow (section 24.8) | Recomputes every stored yield, resumably, as `processing_yield_recompute` | 15 minutes | Reserved 1 |
 | Migration | Invoked by the deployment workflow | Runs Flyway | 5 minutes | 1 |
+| Source reprocess (decision 0026) | Invoked only by the owner's manual workflow `reprocess-sources.yml`; no trigger | Admits stored jobs again under the current contracts, and lists the ISINs to fetch again (section 25). Its handler is `SourceReprocessHandler` | 5 minutes | Reserved 1 |
 
 The artifact is one zip with the compiled classes at its root and the dependencies under `lib/`; CI loads each handler class from it before uploading it. Initialization is SnapStart-safe. A function starts its application context while it initializes, and SnapStart runs that once, when a version is published, then restores every execution environment from the snapshot. So nothing made during initialization may be reused after a restore as if it were new:
 
@@ -2624,7 +2811,7 @@ The artifact is one zip with the compiled classes at its root and the dependenci
 ### 23.2 API Gateway and access
 
 - One HTTP API with the custom domain `processing.kagent.app`.
-- The six read `GET` routes, and the four screener routes `GET /v1/screener/bonds`, `GET /v1/screener/facets`, `GET /v1/screener/bonds/{isin}` (decision 0014) and `GET /v1/screener/bonds/{isin}/volumes` (decision 0015), have no authorizer and are integrated with the read API function; `POST /v1/event-ingestions` is integrated with the submission function. The public, unauthenticated code therefore runs with a database role that can only read and an IAM role with no AWS permissions beyond its logs and network interfaces (least privilege, agreed 2026-10-06). Each function turns on only its own routes, and both settings default to off, so neither function can serve the other's routes even if misrouted, and a function deployed without the setting serves nothing.
+- The six read `GET` routes, and the five screener routes `GET /v1/screener/bonds`, `GET /v1/screener/facets`, `GET /v1/screener/bonds/{isin}` (decision 0014), `GET /v1/screener/bonds/{isin}/volumes` (decision 0015) and `GET /v1/screener/bonds/{isin}/position` (decision 0025), have no authorizer and are integrated with the read API function; `POST /v1/event-ingestions` is integrated with the submission function. The public, unauthenticated code therefore runs with a database role that can only read and an IAM role with no AWS permissions beyond its logs and network interfaces (least privilege, agreed 2026-10-06). Each function turns on only its own routes, and both settings default to off, so neither function can serve the other's routes even if misrouted, and a function deployed without the setting serves nothing.
 - The read API's documentation is public too (agreed 2026-10-11): `GET /docs` serves a Swagger UI page and `GET /docs/openapi.yaml` the read OpenAPI document, with the page's script and style sheet at `GET /docs/initializer.js`, `GET /docs/swagger-ui.css` and `GET /docs/swagger-ui-bundle.js`. These five routes have no authorizer and go to the read API function. Only these fixed files are served, all from the deployed package, so the document always describes the deployed API. No other packaged file is served: Spring's default static file handlers are off. Each file carries an entity tag of its content and `Cache-Control: no-cache`, so a browser revalidates it and gets `304` until a deployment changes it. They are not API operations and are not listed in the read OpenAPI document. The submission API's document is not published.
 - Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. The documentation pages are the one exception: under `/docs` the policy is `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'`, so Swagger UI may load its own files and call the API from this origin but nothing from elsewhere. A problem response never quotes the request: a framework-detected error gets a fixed explanation that names at most a parameter. Query and path values are length-capped (ISIN and filters 64 characters, page tokens 1,024) and dates limited to the years 1900 to 9999 before any use. The screener routes use their own allow-lists and caps (section 20.7): search text 64 characters, at most 20 issuer values of up to 256 characters each, group keys and page tokens 1,024, and any unknown parameter is refused.
 - The screener routes are reached by browsers only through the bond screener's CloudFront distribution, same-origin, so no route sends CORS headers. The read function refuses a screener request without the CloudFront origin secret with `403` before any other work (section 20.10). Each screener route has its own throttle of 10 per second, burst 20; the other read routes keep the stage's 20, burst 40, and all read routes share the read function's reserved concurrency of 10, so a saturated screener can make the other read routes see `429`s (accepted risk).
@@ -2647,18 +2834,19 @@ A Lambda cannot run a background loop. After a transaction that created outbox e
 
 ### 23.5 Database connections
 
-Each Lambda execution environment holds one database connection. With API concurrency 10, worker concurrency 10, the scheduled functions and the yield recompute (reserved 1, decision 0020), the service uses at most about 26 connections, within the limit of a `db.t4g.micro`. RDS Proxy is not used. Raising concurrency requires revisiting this limit.
+Each Lambda execution environment holds one database connection. With API concurrency 10, worker concurrency 10, the scheduled functions, the yield recompute (reserved 1, decision 0020) and the source reprocess (reserved 1, decision 0026), the service uses at most about 27 connections, within the limit of a `db.t4g.micro`. RDS Proxy is not used. Raising concurrency requires revisiting this limit.
 
 No function holds a database password (agreed 2026-10-06). Each function logs in as a database role of its own with RDS IAM authentication: each function's IAM role is allowed `rds-db:connect` as that database role only, and the pool signs a fresh 15-minute token as the password of each connection it opens, locally and never during initialization, so a SnapStart snapshot holds none. Least privilege (agreed 2026-10-06): migration V5 creates one login role per function, grants each `rds_iam` (which disables password login), and grants each only the statements its code runs, table by table:
 
 | Role | Function | Privileges |
 |---|---|---|
-| `processing_reader` | Public read routes | `SELECT` on the seven `securities_data` tables (`security_yields` since V15, decision 0020) and on `ingestion_requests`, `processing_runs`, `source_files` and `validation_issues`; never `rejected_records`, which holds raw source rows |
+| `processing_reader` | Public read routes | `SELECT` on the eight `securities_data` tables (`security_yields` since V15, decision 0020; `security_guarantees` since V16, decision 0022) and on `ingestion_requests`, `processing_runs`, `source_files` and `validation_issues`; never `rejected_records`, which holds raw source rows |
 | `processing_submission` | `POST /v1/event-ingestions` | `SELECT`, `INSERT` on `ingestion_requests`; `SELECT`, `INSERT`, `UPDATE` on `outbox_events` |
 | `processing_worker` | Worker | `SELECT`, `INSERT`, `UPDATE` on `security_yields` (V15); `SELECT`, `UPDATE` on `ingestion_requests`; `SELECT`, `INSERT`, `UPDATE` on `processing_runs`, `outbox_events`, `securities` and `security_daily_market_summaries`; `SELECT`, `INSERT` on `source_files` and the four collection tables (an `ON CONFLICT` target reads its columns); `INSERT` on `rejected_records` and `validation_issues` |
 | `processing_yield_recompute` | Yield recompute (V15, decision 0020) | `SELECT` on `securities`, `security_daily_market_summaries` and `security_cash_flows`; `UPDATE (updated_at)` on `securities`, which only its row lock needs (`FOR UPDATE` requires `UPDATE` on a column; the code never updates); `SELECT`, `INSERT`, `UPDATE` on `security_yields`. Nothing in `data_processing` |
 | `processing_sweeper` | Outbox sweeper | `SELECT`, `UPDATE` on `ingestion_requests`, `processing_runs` and `outbox_events` |
 | `processing_retention` | Retention | `SELECT`, `DELETE` on `validation_issues`, `rejected_records` and `outbox_events` |
+| `processing_reprocess` (V16, decision 0026) | Source reprocess | `SELECT`, `INSERT` on `ingestion_requests`; `SELECT`, `INSERT`, `UPDATE` on `outbox_events`; for the refetch list, `SELECT` on `security_daily_market_summaries` and `SELECT (isin, security_name, industry_basic)` on `securities` |
 
 No role has DDL, `DELETE` outside retention, or any access to Flyway's history table, and there are no default privileges: a migration that adds a table grants it to the roles that need it. `FunctionRolesIT` runs every function's real work logged in as its role and fails if any role holds a privilege missing from this table. The reader role's sessions are also read-only (`default_transaction_read_only`) with a 10-second `statement_timeout`, set on the role by migration V6. The migration function logs in only as the master user. RDS requires a master user; its password is generated, stored and rotated by RDS in Secrets Manager. Only the migration function may read that secret, when invoked, through a Secrets Manager interface endpoint with private DNS; it migrates as the master user, which owns the schema. No NAT gateway is needed for this call or for the private PostgreSQL connection. IAM authentication requires TLS: the connection URL verifies the server against the RDS certificate bundle for the region, which the package carries as `rds/ap-south-1-bundle.pem` and `make package` checks. Terraform (plan PR 46) sets `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert=/var/task/rds/ap-south-1-bundle.pem`, a file path because the driver does not read classpath resources. Tests and local runs log in with a password, because the IAM switch (`DATABASE_IAM_AUTHENTICATION`) is off there.
 
@@ -2684,11 +2872,12 @@ Metrics are written to standard output as CloudWatch embedded metric format line
 | `RunDuration` | Milliseconds | `Dataset`; none | By the worker when an attempt ends, from its start to its end |
 | `StuckJobsFailed` | Count | none | By the sweeper once a day (section 23.3) |
 | `OldestPendingOutboxAge` | Seconds | none | By the sweeper once a day, after its sweep; zero when nothing is pending |
-| `ScreenerRequest` | Count | `Route` (`bonds`, `facets`, `bond`, `volumes`) and `Outcome` (`SUCCESS`, `FORBIDDEN`, `CLIENT_ERROR`, `SERVER_ERROR`); `Route` alone | By the read function when a screener request completes (section 20.10) |
+| `ScreenerRequest` | Count | `Route` (`bonds`, `facets`, `bond`, `volumes`, `position`) and `Outcome` (`SUCCESS`, `FORBIDDEN`, `CLIENT_ERROR`, `SERVER_ERROR`); `Route` alone | By the read function when a screener request completes (section 20.10) |
 | `ScreenerLatency` | Milliseconds | `Route` and `Refreshed` (`true` when the request attempted to load the screener copy, a failed load included) | By the read function when a screener request completes, from the request's arrival in the application to its completion |
 | `ScreenerCopyLoad` | Milliseconds | `Trigger` (`request`, `warmUp`) | By the read function after each successful load of the screener copy (section 20.9) |
 | `YieldComputation` (decision 0020) | Count | `Trigger` (`bhavcopy`, `nsdl`, `recompute`) and `Outcome` (`AVAILABLE` or the headline yield's reason, `CALCULATION_ERROR` included); `Outcome` alone | By the worker after a bhavcopy or NSDL publication commits, and by the yield recompute function after each batch (section 24.9) |
 | `YieldComputationDuration` (decision 0020) | Milliseconds | `Trigger` | With `YieldComputation`, the time spent computing and writing the records |
+| `ReadmittedJobs` (decision 0026) | Count | `Dataset` and `Outcome` (`ADMITTED`, `ALREADY_ADMITTED`, `PREVIOUSLY_FAILED`, `SKIPPED`); `Outcome` alone | By the source reprocess function after each ordering group's transaction commits (section 25.6) |
 
 Alarms on these metrics are part of the deployment (plan stack I): `JobOutcome` with `Outcome` = `FAILED`, any `YieldComputation` with `Outcome` = `CALCULATION_ERROR` (decision 0020, section 24.9), any `StuckJobsFailed`, and `OldestPendingOutboxAge` above ten minutes after the daily sweep, or missing for a day. Per screener route (decision 0011): `ScreenerLatency` with `Refreshed=false` p95 above 300 ms in 3 of 5 minutes, and server errors above 1% of `ScreenerRequest` for 5 minutes; and the database's `CPUCreditBalance` below 50 for 15 minutes (section 20.10). None of the alarms notifies anyone while `alert_email` is unset, an accepted risk for the screener pilot.
 
@@ -2906,3 +3095,95 @@ Metrics (section 23.8), recorded after the transaction commits; a failure to rec
 - **`ln` and `exp` references** for U-YLD-01 are Python `decimal` at 40 digits, generated by the same script.
 
 Real bonds are snapshots of the public read API for bonds traded in the 13 Oct–18 Dec 2026 bhavcopies; U-YLD-06 adds fixtures built from the NSDL schedules of `INE918K07QV3` (a zero-coupon bond whose NSDL redemption omits a premium, so its yield is wrong inside the range), `INE03K307215` (instalments labelled "Full Redemption"), `INE549K07IV3` (face-value mismatch), `INE939X07275` (no redemption), `INE062A08314` (perpetual redeemed at a call date), `INE01HV07593` (final due date a day before the redemption date, computes) and an amortised bond whose bhavcopy face value has stepped down (`INE148I07NG9`, ₹400 on a ₹1,000 issue), to keep that behaviour explicit. `calibration/` holds the offline evidence of decision 0021 (`calibrate_icdm.py` with its extracted inputs and per-bond results, `face_value_check.py`, and a README with both outputs); no test reads it. I-YLD-07 carries the `load` tag; the PR that adds it extends `load.yml`'s path filter, `make test-load` and AGENTS.md's description of them to `bondyield/**`.
+
+## 25. Reprocessing stored source files
+
+Agreed (2026-12-20, decision 0026; approved at G2 on 2026-12-22). Section 24 is the bond yield of decision 0020, merged and deployed.
+
+### 25.1 Purpose and limits
+
+A contract version change (decisions 0022 and 0023) reaches existing data only when its files are processed again. The reprocess command admits the stored jobs of one dataset again under the current contract versions, so the worker reads their manifests and files again and stores what the new contracts select. It reads nothing itself and calls no source. It works only while the fetch service still holds the files: its artifact bucket expires run artifacts and manifests 30 days after they are written (data-fetch-service LLD section 7, "S3 object layout and lifecycle"). The bucket held 865 runs on 2026-12-20: 819 NSDL runs for 808 ISINs (11 ISINs have two runs) and the 46 bhavcopies of 13 Oct to 18 Dec 2026. Only the latest completed job of each ordering group is readmitted (section 25.2), so about 808 NSDL jobs and 46 BSE jobs. For the files written on 2026-12-20, expiry is about 2027-01-19. A job whose files have expired fails with `SOURCE_NOT_FOUND` (section 21) and changes no data.
+
+### 25.2 Selection
+
+`ReadmitStoredJobs` (`admission.application`) walks the ordering groups of one dataset (`trade-date:{date}` for BSE, `isin:{isin}` for NSDL) in ascending text order, after the `afterGroup` cursor. For each group, inside one `READ COMMITTED` transaction that first takes the group's admission lock (`lockOrderingGroup`, the advisory lock of `AdmitSubmission`):
+
+1. Its candidate is its latest job by `acceptance_sequence` whose status is `COMPLETED` or `COMPLETED_WITH_ERRORS`. No candidate: `SKIPPED`.
+2. `SKIPPED` when the candidate already pins the current source contract version, so a group processed under the new contracts, by a live job or an earlier reprocess, is left alone.
+3. `SKIPPED` when the candidate's `submitted_at` is more than 29 days before the invocation's clock: its files may be gone, and a day is kept in hand for the bucket's asynchronous expiry.
+4. `SKIPPED` when any job of the group accepted after the candidate has a status other than `FAILED`. Such a job is newer data, queued or done; reprocessing the older manifest after it would overwrite newer scalars (section 13.5 orders requests by submission). A newer `FAILED` job wrote nothing, so it does not block.
+5. Otherwise the candidate is readmitted (section 25.3): `ADMITTED`; or, when a job with the reprocess idempotency key already exists (a rerun with the same label), `PREVIOUSLY_FAILED` if that job is `FAILED` and `ALREADY_ADMITTED` otherwise, and nothing is admitted.
+
+**Reruns with the same label.** A rerun never retries anything under that label. A group whose reprocess job completed is `SKIPPED` by step 2 (that job is now the candidate and pins the current version); one whose reprocess job is still queued, processing or waiting to retry is `SKIPPED` by step 4; one whose reprocess job failed reaches step 5 again, because a `FAILED` job does not block, and is reported `PREVIOUSLY_FAILED`, counted apart so the owner sees it. Such groups are retried with a new label: its key is new, and the failed job does not block step 4. A job that failed with `SOURCE_NOT_FOUND` fails the same way again and changes no data; the runbook sends those ISINs to the refetch instead (section 25.5).
+
+### 25.3 Admission of a reprocess job
+
+The new `ingestion_requests` row copies the candidate's `dataset_urn`, `subject`, `ordering_group`, `event_source`, `run_id`, `inputs`, manifest bucket, key and version, and `dataset_fingerprint`, and sets:
+
+| Column | Value |
+|---|---|
+| `idempotency_key` | `reprocess:{label}:{originalJobId}` |
+| `event_id` | `urn:bond-platform:reprocess:{label}:{originalJobId}` |
+| `submission_event` | the candidate's stored event with `id` replaced by that `event_id`; every other attribute, `time` and `data` included, unchanged |
+| `payload_hash` | the hash of that event's canonical form, as for a submission |
+| pinned contracts | the current versions and hashes (`ContractRegistry.contractsFor`) |
+| `submitted_at`, `acceptance_sequence` | now and the next value, so the job runs after every job already in its group |
+
+`label` is the owner's input: 1–40 characters of `[a-z0-9-]`, such as `bond-page-data-1`. The keys are unique (`UNIQUE (idempotency_key)`, `UNIQUE (event_source, event_id)`), so a rerun with the same label finds the job it admitted and admits nothing; a new label admits again. `ManifestVerifier` compares `dataschema`, `subject`, `data.event_type`, `data.event_id`, `data.run_id`, `data.inputs` and `data.dataset_fingerprint` with the manifest (section 19), all copied unchanged, and never the event's own `id` or `time`, so a reprocess job passes it exactly as its original did. The same transaction appends the job's `FILE_PROCESSING` outbox event; after it commits, the invocation sends it as `POST /v1/event-ingestions` does (section 23.4).
+
+**Failures** (each covered by U-ADM-07 and I-ADM-08):
+
+| Failure | Effect | What the invocation does |
+|---|---|---|
+| The send after a group's commit fails | The job and its pending outbox event stand (section 23.4). Every later job admitted to that ordering group (a live submission, such as a missing-detail request the BSE reprocess caused, a forced NSDL run of the refetch or a bhavcopy for that date) also waits: its own send is skipped because an older event of its group is pending | Counts it in `unsent`, starts no further group and returns `stopReason` `SEND_FAILED` with `nextGroup` the group just committed. The next invocation with the same label delivers the group's pending events first (catch-up delivery, below), the live ones behind it included. If none runs before the next 22:00 IST sweep, the sweep, which fails stuck jobs before it delivers events (section 23.3), fails the reprocess job and every job queued behind it for more than an hour, without a run, then delivers their events, which the worker drops because the jobs are terminal. None of their data lands, and nothing resubmits them (runbook step 6) |
+| The group's admission lock is not granted within the 5-second `lock_timeout` (a live submission holds it) | The group's transaction rolls back; nothing of it is stored | Returns `stopReason` `LOCK_TIMEOUT` with `nextGroup` the last group committed, so the next invocation starts at the timed-out group |
+| Any other temporary database failure (`TransientDataAccessException`, a lost connection) | The group's transaction rolls back. A connection lost during the commit may still have committed it; then its event is pending and unsent | Returns `stopReason` `DATABASE_ERROR` with `nextGroup` the last group known committed. On resume the group is `ALREADY_ADMITTED`, and catch-up delivery sends its pending event |
+| A programming error | The group's transaction rolls back | Fails the invocation; the workflow stops and prints the last `nextGroup` it received |
+
+Because each group commits alone, a resumed run from `nextGroup`, or a rerun from the start with the same label, admits every remaining group once.
+
+**Catch-up delivery.** Every `reprocessSources` invocation first delivers what earlier invocations with its label left unsent, before it reads any candidate. It finds the ordering groups holding a `PENDING` `FILE_PROCESSING` outbox event whose job (`payload->>'jobId'`) has an idempotency key starting with `reprocess:{label}:`. For each such group, in ascending order, it delivers that group's `PENDING` `FILE_PROCESSING` events in `ordering_key` order, due or not: its own event and the events of any live jobs admitted behind it, so none of them is left for the sweep. It stops a group at its first failed send, and stops altogether after 500 sends or 60 seconds, like one sweep (section 23.4). It uses the existing dispatcher and the function's `sqs:SendMessage` on the processing queue; `SECURITY_DETAILS` events, which go to the fetch service's queue, are never sent by it. The same step runs after step 5 for an `ALREADY_ADMITTED` group whose job's event is still pending. Delivered events are counted in `delivered`. When an event is still pending after catch-up, the invocation admits nothing and says why: `SEND_FAILED` when a send failed (the queue is refusing sends), or `CATCH_UP_LIMIT` when no send failed but the 500-send or 60-second cap was reached first (more than about 500 events behind one label, possible only after a long queue outage with live jobs queued behind). The next invocation continues the catch-up.
+
+A reprocess job is an ordinary job from then on: it is queued in its group's FIFO message group, read, processed by both stages and published by the worker with its existing permissions; its status is public at `GET /v1/processing-jobs/{jobId}`. Re-applying an NSDL set writes no unchanged scalar and no existing collection entry (sections 13.5, 13.6); a bhavcopy rewrites its summaries with the same values plus the short name, its coupon rates by the precedence of section 15.3, and its missing-detail requests within their limits (section 14.4). After `bond-yield`, both recompute the same yields.
+
+### 25.4 Refetch list
+
+The ISINs without stored files cannot be reprocessed; the owner fetches them again from NSDL through the fetch service's manual run with `force: true` (`POST /v1/events/nsdl-bond-data/runs` at `https://fetch.kagent.app`, signed with SigV4; data-fetch-service LLD section 14, "REST API"), at a slow pace because NSDL serves a bot-protection page to bursts (fetch-service decision 0005). This service changes nothing for those runs: they arrive as ordinary submissions, pinned to v5. `listRefetch` gives the list: the ISINs, in ascending order after `afterIsin` and at most 1,000 per invocation, that have a BSE summary in the screener window `(anchor − 12 months, anchor]` (section 20.6) and either no NSDL job with status `COMPLETED` or `COMPLETED_WITH_ERRORS` pinned to the current NSDL source contract version, or neither a bond name nor a finest industry level stored (`security_name` and `industry_basic` both null). The second case lists bonds whose isin-details file was empty or an error body when it was fetched (seven of the 808 profiled sets had an isin-details file with every value null; two of them also had NSDL's `No Record Found` error body as their instrument and redemption files), so a completed v5 job brought them nothing to show. They stay on every later list for as long as NSDL keeps sending an empty isin-details file for them, as it did for all seven on 2026-12-20; a refetch that brings the same empty file changes nothing, and the owner may leave them out of later runs. One read-only statement, under a 10-second statement timeout.
+
+### 25.5 Entry point, workflow and runbook
+
+`SourceReprocessHandler` (`lambda`) is the handler of the `source-reprocess` function (section 23.1). It takes exactly one of:
+
+- `{"reprocessSources": {"dataset": "BSE" | "NSDL", "label": "...", "afterGroup": null | "..."}}` → `{"done": true|false, "nextGroup": null | "...", "stopReason": null | "TIME_BUDGET" | "CATCH_UP_LIMIT" | "LOCK_TIMEOUT" | "DATABASE_ERROR" | "SEND_FAILED", "admitted": n, "alreadyAdmitted": n, "previouslyFailed": n, "skipped": n, "unsent": n, "delivered": n}`. It stops starting groups once 4 minutes of its 5-minute timeout have passed (`TIME_BUDGET`) or on a failure of section 25.3, and returns the last group it committed as `nextGroup`; `stopReason` is `null` exactly when `done` is `true`.
+- `{"listRefetch": {"afterIsin": null | "..."}}` → `{"done": true|false, "nextIsin": null | "...", "isins": [...]}`.
+
+Any other payload, an unknown member, or a value outside these shapes fails the invocation with a message that names the member and never a value. Reserved concurrency 1, so two runs never overlap; no trigger, so only an invocation by the owner's workflow runs it.
+
+`.github/workflows/reprocess-sources.yml` (`workflow_dispatch` only, inputs `mode` (`reprocess` or `list-refetch`), `dataset`, `label` and an optional `after_group` to resume; runs only on `refs/heads/main`, in the `prod` environment, assuming `AWS_ROLE_TO_ASSUME` through OIDC like `deploy.yml`) runs `scripts/reprocess_sources.sh`. The script invokes the function's live alias synchronously with `AWS_MAX_ATTEMPTS=1` and `--cli-read-timeout 360`, so the CLI never retries an invocation by itself and waits longer than the function's 300-second timeout, and repeats with the returned cursor until `done`, printing each response's counts. On `TIME_BUDGET` or `CATCH_UP_LIMIT` it continues at once; on `LOCK_TIMEOUT` or `DATABASE_ERROR` it waits 30 seconds and continues, and fails after three such responses in a row without a committed group; on `SEND_FAILED` or a failed invocation it fails, printing the last `nextGroup` and the instruction of the runbook. In `list-refetch` mode it writes the ISINs to the workflow artifact `refetch-isins` (kept 7 days). The deploy role already may invoke the service's functions (implementation context, "OIDC deployment role"). Agents never run the workflow or the refetch.
+
+Runbook (owner):
+
+1. Deploy each contract bump while no job of its dataset is queued (AGENTS.md, "PR workflow"); check with `GET /v1/processing-jobs/{jobId}` of the latest jobs, or the queue's depth in the console.
+2. Read `securitiesCountWithoutDetails` from `GET /v1/metrics` before the BSE run. Reprocessing the bhavcopies runs decision 0008's missing-detail rule again, so up to that many details requests (still at most three per security, a day apart, section 14.4) go to the fetch service within the run; it fetches them at its own NSDL pace, at most two NSDL requests in flight (data-fetch-service decision 0005, written after such a burst on 2026-12-20).
+3. Run "Reprocess sources" with `dataset` `BSE`, then `NSDL`, and one label, on a day before 2027-01-18. Avoid 20:00–22:00 IST: the day's bhavcopy arrives then, and the 22:00 IST sweep fails any job that has waited an hour without progress (section 23.3).
+4. Watch `JobOutcome`, the `JobOutcome` `FAILED` alarm and `database-cpu-credits`. A job `FAILED` with `SOURCE_NOT_FOUND` has expired files; its group is listed by step 5.
+5. Run it in `list-refetch` mode and submit the listed ISINs as forced NSDL runs at the fetch service, slowly. The ISINs whose isin-details file NSDL sent empty stay on every list while NSDL keeps sending it empty (section 25.4); after one refetch that brings nothing, leave them out of later runs.
+6. If the workflow stopped (`SEND_FAILED`, a failed invocation, or three temporary failures in a row), rerun it with the same label and `after_group` set to the printed `nextGroup`, or from the start: nothing is admitted twice, and its catch-up delivery first sends every pending event of the label's groups, the live jobs queued behind them included. After `SEND_FAILED`, rerun as soon as the queue accepts sends, and in any case before the next 22:00 IST sweep. If a sweep ran first, it failed the label's unsent jobs and the live jobs queued behind them: find them in that night's sweeper log lines `Stuck job failed, jobId=…` (with the `StuckJobsFailed` metric) and check each with `GET /v1/processing-jobs/{jobId}`. Retry a reprocess job with a new label (step 7). Resubmit a live job through the fetch service: a forced rerun of its run (`POST /v1/runs/{run_id}/reruns`, data-fetch-service LLD section 14), found in the fetch service's run history for its event and date; a missing-detail NSDL request is also asked again by decision 0008 within its limits.
+7. A rerun with the same label retries nothing: completed and still-queued reprocess jobs are `SKIPPED` and failed ones are counted as `previouslyFailed`. To retry failed jobs, run again with a new label after the 22:00 IST sweep has ended any job still waiting; groups already processed under the current contracts are skipped, and jobs that failed with `SOURCE_NOT_FOUND` are left to step 5.
+
+### 25.6 Observability
+
+- Per group, after its transaction commits: INFO `Stored job readmitted` with `jobId` (the new or existing reprocess job), `originalJobId`, `dataset` and `outcome` (`ADMITTED`, `ALREADY_ADMITTED` or `PREVIOUSLY_FAILED`); a `SKIPPED` group logs nothing. A failed send logs WARN `Reprocess event not sent` with `jobId`. Each invocation ends with INFO `Reprocess batch` with `mode`, `dataset`, the six counts, `done`, `stopReason` and `durationMs`. No line holds a label, an ISIN outside `jobId`'s job, or a source value.
+- Metric `ReadmittedJobs` (Count, `Dataset` and `Outcome`; section 23.8). The readmitted jobs then record `JobOutcome` and `RunDuration` like every job.
+- No alarm is added: the run is manual and watched by the owner through the workflow's output; failures of the jobs it admits raise the existing `JobOutcome` `FAILED` alarm.
+
+### 25.7 Security
+
+- The function's IAM role has `sqs:SendMessage` on the processing queue, `rds-db:connect` as `processing_reprocess`, and its logs and network interfaces, nothing else: no S3 permission, because it reads no file.
+- `processing_reprocess` is created by V16 in the pattern of V5 (a login role with `rds_iam`) with the privileges of section 23.5.
+- No permission of data-fetch-service changes: its bucket policy only refuses requests without TLS, and the worker's existing grant `ReadFetchedFiles` reads the manifests and files, as it does for every job.
+- The invocation payload is validated as above; the label is limited to `[a-z0-9-]` so it cannot alter the event identity's form.
+
+### 25.8 Tests
+
+U-ADM-05 to U-ADM-09, I-ADM-07e, I-ADM-08, I-DB-08 and I-OPS-07 (`docs/engineering/testing-strategy.md`).
