@@ -87,6 +87,7 @@ class SecuritiesRepositoriesIT extends PostgresIntegrationTest {
     assertThat(decimal(row, "open_price").scale()).isEqualTo(2);
     assertThat(decimal(row, "traded_volume")).isEqualByComparingTo("14");
     assertThat(decimal(row, "face_value")).isEqualByComparingTo("100000.00");
+    assertThat(row.get("security_short_name")).isEqualTo("1003EFSL35");
     assertThat(row.get("security_code")).isEqualTo("976009");
     assertThat(row.get("source_request_id")).isEqualTo(REQUEST.value());
     assertThat(row.get("source_file")).isEqualTo("BSE_fgroup01012026.csv");
@@ -106,6 +107,7 @@ class SecuritiesRepositoriesIT extends PostgresIntegrationTest {
     assertThat(row.get("open_price")).isNull();
     assertThat(row.get("traded_volume")).isNull();
     assertThat(row.get("face_value")).isNull();
+    assertThat(row.get("security_short_name")).isNull();
     assertThat(row.get("source_location")).isEqualTo("7");
     assertThat(instantOf(row, "created_at")).isEqualTo(FIRST);
     assertThat(instantOf(row, "updated_at")).isEqualTo(LATER);
@@ -192,6 +194,7 @@ class SecuritiesRepositoriesIT extends PostgresIntegrationTest {
         null,
         null,
         faceValue == null ? null : new BigDecimal(faceValue),
+        openPrice == null ? null : "1003EFSL35",
         new SourceReference(REQUEST, "BSE_fgroup01012026.csv", recordNumber));
   }
 
@@ -210,11 +213,13 @@ class SecuritiesRepositoriesIT extends PostgresIntegrationTest {
         BigInteger.valueOf(base + 6),
         BigDecimal.valueOf(base + 7),
         BigDecimal.valueOf(base + 8),
+        "short-" + base,
         new SourceReference(REQUEST, "file-" + base + ".csv", String.valueOf(base + 9)));
   }
 
   private static void assertEveryColumn(Map<String, Object> row, int base) {
     assertThat(row.get("security_code")).isEqualTo("code-" + base);
+    assertThat(row.get("security_short_name")).isEqualTo("short-" + base);
     assertThat(decimal(row, "open_price")).isEqualByComparingTo(BigDecimal.valueOf(base + 1));
     assertThat(decimal(row, "high_price")).isEqualByComparingTo(BigDecimal.valueOf(base + 2));
     assertThat(decimal(row, "low_price")).isEqualByComparingTo(BigDecimal.valueOf(base + 3));

@@ -1,0 +1,47 @@
+# Stage 1 (source -> canonical) for urn:bond-platform:dataset:bse-debt-trades
+# Parses, normalizes and validates selected columns into canonical rows.
+# Stage 2 (canonical -> internal model) is bse-debt-bhavcopy-mapping-v3.yaml.
+#
+# v2 (decision 0004) adds coupon_rate from COUP0N (%), spelled with a zero as BSE writes it. Zero
+# means "not reported", like a blank, and an invalid value is ignored with an error instead of
+# quarantining the row: the row's market data is still published.
+#
+# v3 (decision 0023) adds security_short_name from sc_name, BSE's short code for the bond (12
+# characters padded with spaces): trimmed, and a blank is no value. A file without the header
+# fails like any missing selected header.
+#
+# This file holds only what the service reads from it; an unknown key fails startup.
+# Behaviour that is the same for every CSV dataset is fixed in code and specified in the LLD:
+# file encoding, CSV dialect, blank lines, header matching and filename rules (sections 2.1, 5.1),
+# number format (5.2), row-rule execution (5.3), and duplicate winner selection (5.4).
+id: bse-debt-bhavcopy-csv
+version: v3
+dataset: urn:bond-platform:dataset:bse-debt-trades
+format: csv
+
+file:
+  maxBytes: 10485760
+
+fields:
+  security_code:    { header: Security_cd,         type: text,    requiredValue: false, normalize: [trim, blankToNull] }
+  security_short_name: { header: sc_name,        type: text,    requiredValue: false, normalize: [trim, blankToNull] }
+  open_price:       { header: Open Price,          type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  high_price:       { header: High Price,          type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  low_price:        { header: Low Price,           type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  close_price:      { header: Close Price,         type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  traded_volume:    { header: Total Traded Volume, type: integer, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  number_of_trades: { header: Number of Trades,    type: integer, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  turnover:         { header: Total Turnover,      type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  face_value:       { header: FACE VALUE,          type: decimal, requiredValue: false, normalize: [trim, blankToNull, normalizeGroupedNumber], validate: [nonNegative] }
+  isin:             { header: ISIN No.,            type: text,    requiredValue: true,  normalize: [trim, blankToNull, uppercase] }
+  coupon_rate:      { header: COUP0N (%),          type: percent, requiredValue: false, normalize: [trim, blankToNull, zeroToNull, normalizeGroupedNumber], validate: [nonNegative], onInvalid: ignoreValue }
+
+rowRules:
+  - { rule: greaterThanOrEqual, left: high_price,  right: low_price }
+  - { rule: greaterThanOrEqual, left: open_price,  right: low_price }
+  - { rule: lessThanOrEqual,    left: open_price,  right: high_price }
+  - { rule: greaterThanOrEqual, left: close_price, right: low_price }
+  - { rule: lessThanOrEqual,    left: close_price, right: high_price }
+
+duplicates:
+  key: isin

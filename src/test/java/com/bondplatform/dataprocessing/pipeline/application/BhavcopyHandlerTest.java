@@ -171,8 +171,8 @@ class BhavcopyHandlerTest {
                 LocalDate.of(2026, 1, 1),
                 FILE.bucket(),
                 FILE.key(),
-                "bse-debt-bhavcopy-csv-v2",
-                "bse-debt-bhavcopy-mapping-v2"));
+                "bse-debt-bhavcopy-csv-v3",
+                "bse-debt-bhavcopy-mapping-v3"));
     verify(canonicalFile, times(8)).append(any(CanonicalRow.class));
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<RejectedRow>> rejected = ArgumentCaptor.forClass(List.class);
@@ -199,7 +199,7 @@ class BhavcopyHandlerTest {
   @Test
   void fileWithOnlyAcceptedRowsStoresNoRejectedRows() {
     ClaimedJob job = claimed(pinnedVersions());
-    givenSource(job, csv("973812,INE001A07AB1,100,101,99,100,1,1,100,100,8.50"));
+    givenSource(job, csv("973812,SHORT973812  ,INE001A07AB1,100,101,99,100,1,1,100,100,8.50"));
     when(canonicalFile.commit()).thenReturn(CANONICAL_KEY);
 
     handler.process(job);
@@ -271,7 +271,7 @@ class BhavcopyHandlerTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessage(
             "The job is pinned to bse-debt-bhavcopy-csv-v0,"
-                + " but this deployment holds bse-debt-bhavcopy-csv-v2");
+                + " but this deployment holds bse-debt-bhavcopy-csv-v3");
     assertThatThrownBy(() -> handler.process(mappingDiffers))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("bse-debt-bhavcopy-mapping-v0");
@@ -299,12 +299,12 @@ class BhavcopyHandlerTest {
     assertThatThrownBy(() -> handler.process(sourceChanged))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage(
-            "The job is pinned to bse-debt-bhavcopy-csv-v2 with hash sha256:old,"
+            "The job is pinned to bse-debt-bhavcopy-csv-v3 with hash sha256:old,"
                 + " but this deployment's copy has hash "
                 + deployed.sourceHash());
     assertThatThrownBy(() -> handler.process(mappingChanged))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("bse-debt-bhavcopy-mapping-v2 with hash sha256:old");
+        .hasMessageContaining("bse-debt-bhavcopy-mapping-v3 with hash sha256:old");
     verifyNoInteractions(manifests);
   }
 
@@ -395,9 +395,9 @@ class BhavcopyHandlerTest {
     givenSource(
         job,
         csv(
-            "973812,INE001A07AB1,100,101,99,100,1,1,100,100,8.50",
-            "973813,INE002B08CD2,100,101,99,100,1,1,100,100,9 % p.a.",
-            "973814,INE003C07EF3,100,101,99,100,1,1,100,100,0"));
+            "973812,SHORT973812  ,INE001A07AB1,100,101,99,100,1,1,100,100,8.50",
+            "973813,SHORT973813  ,INE002B08CD2,100,101,99,100,1,1,100,100,9 % p.a.",
+            "973814,SHORT973814  ,INE003C07EF3,100,101,99,100,1,1,100,100,0"));
     when(canonicalFile.commit()).thenReturn(CANONICAL_KEY);
 
     handler.process(job);
@@ -418,7 +418,9 @@ class BhavcopyHandlerTest {
     ArgumentCaptor<List<ExchangeCoupon>> coupons = ArgumentCaptor.forClass(List.class);
     ArgumentCaptor<JobOutcome> outcome = ArgumentCaptor.forClass(JobOutcome.class);
     verify(publication).publish(eq(job), accepted.capture(), coupons.capture(), outcome.capture());
-    assertThat(accepted.getValue()).hasSize(3);
+    assertThat(accepted.getValue())
+        .extracting(DailyMarketSummary::securityShortName)
+        .containsExactly("SHORT973812", "SHORT973813", "SHORT973814");
     assertThat(coupons.getValue())
         .extracting(ExchangeCoupon::isin, coupon -> coupon.rate().value().toPlainString())
         .containsExactly(tuple(Isin.of("INE001A07AB1"), "8.50"));
@@ -431,9 +433,9 @@ class BhavcopyHandlerTest {
                 1));
   }
 
-  /** A bhavcopy with the eleven selected headers and the given rows. */
+  /** A bhavcopy with the twelve selected headers and the given rows. */
   private static byte[] csv(String... rows) {
-    return ("Security_cd,ISIN No.,Open Price,High Price,Low Price,Close Price,"
+    return ("Security_cd,sc_name,ISIN No.,Open Price,High Price,Low Price,Close Price,"
             + "Total Traded Volume,Number of Trades,Total Turnover,FACE VALUE,COUP0N (%)\n"
             + String.join("\n", rows)
             + "\n")

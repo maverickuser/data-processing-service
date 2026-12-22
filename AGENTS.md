@@ -21,7 +21,7 @@ It does not download source files, and it does not expose any write operation on
 
 1. `docs/README.md` — documentation map and which file is authoritative for what.
 2. `docs/specs/structured-file-processing-lld.md` — the design. It is the source of truth for behaviour, and its sections agree with each other; a contradiction is a defect to fix, not resolved by section order. `docs/decisions/` explains each change made after the plan; every record also updates the LLD.
-3. `contracts/*.yaml` — the four processing contracts (two stages per dataset). They override the illustrative YAML in LLD section 6.
+3. `contracts/*.yaml` — the processing contracts (two stages per dataset; the shipped BSE v2 files stay beside v3). They override the illustrative YAML in LLD section 6.
 4. `docs/specs/data-processing-service-openapi.yaml` (submission) and `docs/specs/data-processing-service-read-openapi.yaml` (public reads, the screener included since 1.1.0).
 5. `docs/plans/implementation-status.md` — verified progress. `docs/plans/active/` holds the plan of any change that spans several PRs; `docs/plans/completed/` holds finished plans, including the original build plan; `docs/plans/tech-debt.md` lists known gaps.
 6. `docs/plans/implementation-context-spec.md` — toolchain pins, deployment inputs, and what is still pending.
@@ -33,7 +33,7 @@ Do not resolve a contradiction between documents by inventing behaviour. Name th
 
 ```text
 .github/workflows/              ci, load, package, deploy, destroy-application, recompute-yields, smoke
-contracts/                      four YAML processing contracts, packaged as classpath resources
+contracts/                      YAML processing contracts, packaged as classpath resources
 docs/                           specs, plans, engineering standards, decision records
 scripts/                        contract, docs, coverage, and package checks; release, smoke and yield-recompute (`recompute_yields.sh`) scripts, with tests
 infra/bootstrap                 Lambda package bucket (the deploy workflow creates the state bucket)

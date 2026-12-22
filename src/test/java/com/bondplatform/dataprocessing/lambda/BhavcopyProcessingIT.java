@@ -52,7 +52,7 @@ class BhavcopyProcessingIT extends PostgresIntegrationTest {
   private static final String SOURCE_BUCKET = "data-fetch-service-artifacts";
   private static final String CANONICAL_BUCKET = "data-processing-service-canonical";
   private static final String HEADER =
-      "Security_cd,ISIN No.,Open Price,High Price,Low Price,Close Price,"
+      "Security_cd,sc_name,ISIN No.,Open Price,High Price,Low Price,Close Price,"
           + "Total Traded Volume,Number of Trades,Total Turnover,FACE VALUE,COUP0N (%)";
   private static final S3Client S3 = S3Mock.client();
   private static final SqsClient SQS = ElasticMq.client();
@@ -97,8 +97,8 @@ class BhavcopyProcessingIT extends PostgresIntegrationTest {
             "run_e2e_1",
             "2026-01-05",
             csv(
-                "973812,INE001A07AB1,100,101,99,100.5,10,2,1000,1000,8.50",
-                "973813,INE002B08CD2,99,99,99,99,1,1,99,100,"));
+                "973812,SHORT973812  ,INE001A07AB1,100,101,99,100.5,10,2,1000,1000,8.50",
+                "973813,SHORT973813  ,INE002B08CD2,99,99,99,99,1,1,99,100,"));
 
     assertThat(statusOf(job)).isEqualTo("COMPLETED");
     assertThat(countsOf(job))
@@ -205,7 +205,9 @@ class BhavcopyProcessingIT extends PostgresIntegrationTest {
   @Test
   void malformedLateRecordFailsTheJobAndChangesNoSummary() {
     process(
-        "run_e2e_3", "2026-01-06", csv("973812,INE001A07AB1,100,101,99,100.5,10,2,1000,1000,8.50"));
+        "run_e2e_3",
+        "2026-01-06",
+        csv("973812,SHORT973812  ,INE001A07AB1,100,101,99,100.5,10,2,1000,1000,8.50"));
     detailRequests(1);
 
     JobId failed =
@@ -213,9 +215,9 @@ class BhavcopyProcessingIT extends PostgresIntegrationTest {
             "run_e2e_4",
             "2026-01-06",
             csv(
-                "973812,INE001A07AB1,200,201,199,200.5,10,2,1000,1000,8.50",
-                "973813,INE002B08CD2,99,99,99,99,1,1,99,100,",
-                "973814,INE003C07EF3,99,99"));
+                "973812,SHORT973812  ,INE001A07AB1,200,201,199,200.5,10,2,1000,1000,8.50",
+                "973813,SHORT973813  ,INE002B08CD2,99,99,99,99,1,1,99,100,",
+                "973814,SHORT973814  ,INE003C07EF3,99,99"));
 
     assertThat(statusOf(failed)).isEqualTo("FAILED");
     assertThat(

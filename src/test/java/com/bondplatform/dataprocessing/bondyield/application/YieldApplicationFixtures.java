@@ -73,6 +73,7 @@ final class YieldApplicationFixtures {
         null,
         new BigDecimal("100000.00"),
         new BigDecimal("100.00"),
+        null,
         new SourceReference(
             new JobId(UUID.fromString("0190f3a0-0000-7000-8000-000000000001")),
             "BSE_fgroup01012026.csv",

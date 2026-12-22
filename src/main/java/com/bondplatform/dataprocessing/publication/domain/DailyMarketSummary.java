@@ -13,7 +13,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The security, trade date, and exchange identify the summary. Every other value is optional,
  * and an absent value is meaningful: publishing a summary replaces the stored one entirely, so a
- * {@code null} here clears what was stored before (LLD section 7).
+ * {@code null} here clears what was stored before (LLD section 7), the BSE short name ({@code
+ * securityShortName}, decision 0023) included.
  *
  * @param source the canonical row this summary was mapped from
  */
@@ -30,6 +31,7 @@ public record DailyMarketSummary(
     @Nullable BigInteger numberOfTrades,
     @Nullable BigDecimal turnover,
     @Nullable BigDecimal faceValue,
+    @Nullable String securityShortName,
     SourceReference source) {
 
   /** Rejects a summary without its identity or its source. */

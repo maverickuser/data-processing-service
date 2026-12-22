@@ -368,6 +368,7 @@ class PublishDailyMarketSummariesTest {
         null,
         null,
         null,
+        null,
         new SourceReference(
             new JobId(UUID.fromString("0190f3a0-0000-7000-8000-000000000001")),
             "BSE_fgroup01012026.csv",

@@ -25,8 +25,8 @@ public final class GoldenBhavcopy {
           LocalDate.of(2026, 1, 1),
           "data-fetch-service-artifacts",
           "runs/run_101/raw/debt-bhavcopy/1/BSE_fgroup01012026.csv",
-          "bse-debt-bhavcopy-csv-v2",
-          "bse-debt-bhavcopy-mapping-v2");
+          "bse-debt-bhavcopy-csv-v3",
+          "bse-debt-bhavcopy-mapping-v3");
 
   private GoldenBhavcopy() {}
 

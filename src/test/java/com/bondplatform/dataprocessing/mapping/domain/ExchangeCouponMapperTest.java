@@ -60,7 +60,7 @@ class ExchangeCouponMapperTest {
     assertThatThrownBy(
             () -> new ExchangeCouponMapper(contract(Map.of("coupon_rate", "couponType"))))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Contract bse-debt-bhavcopy-mapping-v2 fills security field couponType");
+        .hasMessage("Contract bse-debt-bhavcopy-mapping-v3 fills security field couponType");
 
     MappingContract withoutIsin =
         new MappingContract(
@@ -72,7 +72,7 @@ class ExchangeCouponMapperTest {
             Map.of("coupon_rate", "couponRate"));
     assertThatThrownBy(() -> new ExchangeCouponMapper(withoutIsin))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Contract bse-debt-bhavcopy-mapping-v2 does not map the ISIN");
+        .hasMessage("Contract bse-debt-bhavcopy-mapping-v3 does not map the ISIN");
   }
 
   private static MappingContract contract(Map<String, String> securityFields) {

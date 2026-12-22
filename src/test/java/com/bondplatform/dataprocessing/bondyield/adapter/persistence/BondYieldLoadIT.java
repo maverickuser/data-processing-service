@@ -336,6 +336,7 @@ class BondYieldLoadIT {
                 null,
                 new BigDecimal("100000.00"),
                 new BigDecimal("100.00"),
+                null,
                 source));
   }
 

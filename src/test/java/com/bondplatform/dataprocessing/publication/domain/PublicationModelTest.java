@@ -42,6 +42,7 @@ class PublicationModelTest {
             null,
             null,
             null,
+            null,
             SOURCE);
 
     assertThat(summary.openPrice()).isNull();
@@ -63,7 +64,7 @@ class PublicationModelTest {
   private static DailyMarketSummary summary(
       Isin isin, TradeDate date, ExchangeName exchange, SourceReference source) {
     return new DailyMarketSummary(
-        isin, date, exchange, null, null, null, null, null, null, null, null, null, source);
+        isin, date, exchange, null, null, null, null, null, null, null, null, null, null, source);
   }
 
   @SuppressWarnings({"NullAway", "TypeParameterUnusedInFormals"})

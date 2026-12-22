@@ -41,6 +41,7 @@ public final class InternalModel {
               Map.ofEntries(
                   Map.entry("isin", FieldType.TEXT),
                   Map.entry("securityCode", FieldType.TEXT),
+                  Map.entry("securityShortName", FieldType.TEXT),
                   Map.entry("openPrice", FieldType.DECIMAL),
                   Map.entry("highPrice", FieldType.DECIMAL),
                   Map.entry("lowPrice", FieldType.DECIMAL),

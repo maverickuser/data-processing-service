@@ -28,10 +28,10 @@ class CanonicalLineWriterTest {
         .isEqualTo("data-fetch-service-artifacts");
     assertThat(node.get("source").get("key").asString()).endsWith("BSE_fgroup01012026.csv");
     assertThat(node.get("source").get("recordNumber").asLong()).isEqualTo(2);
-    assertThat(node.get("sourceContractVersion").asString()).isEqualTo("bse-debt-bhavcopy-csv-v2");
+    assertThat(node.get("sourceContractVersion").asString()).isEqualTo("bse-debt-bhavcopy-csv-v3");
     assertThat(node.get("mappingContractVersion").asString())
-        .isEqualTo("bse-debt-bhavcopy-mapping-v2");
-    assertThat(node.get("fields").size()).isEqualTo(11);
+        .isEqualTo("bse-debt-bhavcopy-mapping-v3");
+    assertThat(node.get("fields").size()).isEqualTo(12);
     assertThat(node.get("rowValidationStatus").asString()).isEqualTo("PASSED");
     assertThat(node.get("disposition").asString()).isEqualTo("ACCEPTED");
     assertThat(node.get("supersededBy").isNull()).isTrue();
@@ -46,7 +46,7 @@ class CanonicalLineWriterTest {
             .get("close_price");
 
     assertThat(close.get("sourceHeader").asString()).isEqualTo("Close Price");
-    assertThat(close.get("columnIndex").asInt()).isEqualTo(7);
+    assertThat(close.get("columnIndex").asInt()).isEqualTo(6);
     assertThat(close.get("rawValue").asString()).isEqualTo("1000.2500");
     assertThat(close.get("normalizedValue").asString()).isEqualTo("1000.2500");
     assertThat(close.get("parsedValue").isString()).isTrue();

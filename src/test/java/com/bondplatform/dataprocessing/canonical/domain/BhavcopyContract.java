@@ -21,7 +21,7 @@ public final class BhavcopyContract {
       new ClasspathContractCatalog(
               new YamlContractLoader(), new ContractValidator(RuleRegistry.standard()))
           .load(
-              List.of(new ContractPair("bse-debt-bhavcopy-csv-v2", "bse-debt-bhavcopy-mapping-v2")))
+              List.of(new ContractPair("bse-debt-bhavcopy-csv-v3", "bse-debt-bhavcopy-mapping-v3")))
           .contractsFor(new DatasetUrn("urn:bond-platform:dataset:bse-debt-trades"));
 
   static final SourceContract.Csv CONTRACT = (SourceContract.Csv) PINNED.source();
@@ -29,15 +29,16 @@ public final class BhavcopyContract {
   /** The real bhavcopy mapping contract. */
   public static final MappingContract MAPPING = PINNED.mapping();
 
-  /** The eleven selected headers, in the order a real bhavcopy has them, with one extra column. */
+  /** The twelve selected headers, in the order a real bhavcopy has them, with one extra column. */
   static final String HEADER =
-      "Security_cd,ISIN No.,Open Price,High Price,Low Price,Close Price,Total Traded Volume,"
-          + "Number of Trades,Total Turnover,FACE VALUE,COUP0N (%),Extra";
+      "Security_cd,sc_name,ISIN No.,Open Price,High Price,Low Price,Close Price,"
+          + "Total Traded Volume,Number of Trades,Total Turnover,FACE VALUE,COUP0N (%),Extra";
 
   /** The selected fields in the column order of {@link BhavcopyContract#HEADER}. */
   static final List<String> COLUMNS =
       List.of(
           "security_code",
+          "security_short_name",
           "isin",
           "open_price",
           "high_price",
@@ -58,6 +59,7 @@ public final class BhavcopyContract {
             Map.ofEntries(
                 Map.entry("coupon_rate", "8.50"),
                 Map.entry("security_code", "1001"),
+                Map.entry("security_short_name", "1001ABC27"),
                 Map.entry("isin", "INE121A07QY9"),
                 Map.entry("open_price", "100"),
                 Map.entry("high_price", "101"),
