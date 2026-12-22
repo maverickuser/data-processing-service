@@ -294,7 +294,7 @@ class JdbcIngestionRequestRepositoryTest {
     assertThat(mapper.getValue().mapRow(row, 0)).isEqualTo(new OrderingGroup("isin:C"));
     assertThat(JdbcIngestionRequestRepository.FIND_GROUPS_WITH_PENDING_DISPATCH)
         .contains("e.status = 'PENDING'", "e.destination = 'FILE_PROCESSING'")
-        .contains("j.id = (e.payload ->> 'jobId')::uuid")
+        .contains("j.ordering_group = e.message_group")
         .contains("starts_with(j.idempotency_key, :keyPrefix)")
         .contains("SELECT DISTINCT e.message_group COLLATE \"C\" AS ordering_group")
         .containsPattern("ORDER BY 1\\s+LIMIT :limit");

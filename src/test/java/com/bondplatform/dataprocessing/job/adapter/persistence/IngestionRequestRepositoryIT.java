@@ -209,10 +209,13 @@ class IngestionRequestRepositoryIT extends PostgresIntegrationTest {
     dispatch(job("reprocess:l10:x5", NSDL, "isin:d", "QUEUED"), "isin:d", "FILE_PROCESSING", false);
     dispatch(job("run_6", NSDL, "isin:e", "QUEUED"), "isin:e", "FILE_PROCESSING", false);
     dispatch(job("reprocess:l1:x7", NSDL, "isin:b", "QUEUED"), "isin:b", "FILE_PROCESSING", false);
+    // The label's event already sent, a live event behind it still pending: the group is found.
+    dispatch(job("reprocess:l1:x8", NSDL, "isin:f", "QUEUED"), "isin:f", "FILE_PROCESSING", true);
+    dispatch(job("run_9", NSDL, "isin:f", "QUEUED"), "isin:f", "FILE_PROCESSING", false);
 
     assertThat(requests.findGroupsWithPendingDispatch("reprocess:l1:", 10))
         .extracting(OrderingGroup::value)
-        .containsExactly("isin:B", "isin:b");
+        .containsExactly("isin:B", "isin:b", "isin:f");
     assertThat(requests.findGroupsWithPendingDispatch("reprocess:l1:", 1))
         .extracting(OrderingGroup::value)
         .containsExactly("isin:B");

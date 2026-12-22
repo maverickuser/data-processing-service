@@ -558,6 +558,31 @@ class ReadmitStoredJobsTest {
     assertThat(calls).containsExactly("send", "send", "send");
   }
 
+  // U-ADM-07: a label event sent while a live event behind it failed leaves the group to the next
+  // invocation with the label, which finds it by the label's job and sends the live event
+  @Test
+  void liveEventLeftBehindTheLabelsSentEventIsSentByTheNextInvocation() {
+    final Row job = reprocessJobPending("INE000000A01");
+    final Row live = liveJobPending("INE000000A01");
+    queue.refused.add(eventOf(live));
+
+    ReadmissionBatch first = readmit.readmit(ReprocessDataset.NSDL, LABEL, null, deadline());
+
+    assertThat(first.stopReason()).isEqualTo(ReprocessStopReason.SEND_FAILED);
+    assertThat(first.delivered()).isEqualTo(1);
+    assertThat(events.pending.keySet()).containsExactly(eventOf(live));
+    queue.refused.clear();
+
+    ReadmissionBatch second = readmit.readmit(ReprocessDataset.NSDL, LABEL, null, deadline());
+
+    assertThat(second.done()).isTrue();
+    assertThat(second.delivered()).isEqualTo(1);
+    assertThat(queue.sent)
+        .extracting(OutboxEvent::payloadJson)
+        .containsExactly(payloadOf(job), payloadOf(live));
+    assertThat(events.pending).isEmpty();
+  }
+
   // U-ADM-07: 500 sends end the catch-up while one of 501 pending events is left; the next
   // invocation continues it
   @Test
@@ -1068,7 +1093,7 @@ class ReadmitStoredJobsTest {
                   rows.stream()
                       .anyMatch(
                           row ->
-                              event.payloadJson().contains(row.id.toString())
+                              row.group.value().equals(event.messageGroup())
                                   && row.key.startsWith(keyPrefix)))
           .map(event -> new OrderingGroup(Objects.requireNonNull(event.messageGroup())))
           .distinct()

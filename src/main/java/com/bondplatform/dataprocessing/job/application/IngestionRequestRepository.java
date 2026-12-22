@@ -64,8 +64,8 @@ public interface IngestionRequestRepository {
 
   /**
    * Returns at most {@code limit} ordering groups, in ascending byte order, holding a pending
-   * {@code FILE_PROCESSING} outbox event of a job whose idempotency key starts with {@code
-   * keyPrefix}.
+   * {@code FILE_PROCESSING} outbox event and a job, in any state, whose idempotency key starts with
+   * {@code keyPrefix}.
    */
   List<OrderingGroup> findGroupsWithPendingDispatch(String keyPrefix, int limit);
 }

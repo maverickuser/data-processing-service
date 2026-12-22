@@ -17,11 +17,12 @@ import org.jspecify.annotations.Nullable;
  * Delivers what earlier reprocess invocations with a label left unsent (LLD section 25.3, "Catch-up
  * delivery").
  *
- * <p>It finds the ordering groups holding a pending {@code FILE_PROCESSING} event of a job with the
- * label's key and, group by group in ascending order, sends every pending {@code FILE_PROCESSING}
- * event of the group in ordering-key order, due or not: the label's own and those of live jobs
- * admitted behind them. A failed send ends its group; 500 sends or 60 seconds end the catch-up,
- * like one sweep. {@code SECURITY_DETAILS} events are never sent here.
+ * <p>It finds the ordering groups holding a job with the label's key and a pending {@code
+ * FILE_PROCESSING} event, the label's own or one queued behind it, and, group by group in ascending
+ * order, sends every pending {@code FILE_PROCESSING} event of the group in ordering-key order, due
+ * or not: the label's own and those of live jobs admitted behind them. A failed send ends its
+ * group; 500 sends or 60 seconds end the catch-up, like one sweep. {@code SECURITY_DETAILS} events
+ * are never sent here.
  */
 public class ReprocessCatchUp {
 

@@ -96,14 +96,16 @@ public class JdbcIngestionRequestRepository implements IngestionRequestRepositor
           AND acceptance_sequence > :acceptanceSequence AND status <> 'FAILED')
       """;
 
-  /** Byte order, as the group walk's; the job is the event's {@code jobId}. */
+  /** Byte order, as the group walk's; the label's job may be done while events behind it wait. */
   static final String FIND_GROUPS_WITH_PENDING_DISPATCH =
       """
       SELECT DISTINCT e.message_group COLLATE "C" AS ordering_group
       FROM data_processing.outbox_events e
-      JOIN data_processing.ingestion_requests j ON j.id = (e.payload ->> 'jobId')::uuid
       WHERE e.status = 'PENDING' AND e.destination = 'FILE_PROCESSING'
-        AND starts_with(j.idempotency_key, :keyPrefix)
+        AND EXISTS (
+          SELECT 1 FROM data_processing.ingestion_requests j
+          WHERE j.ordering_group = e.message_group
+            AND starts_with(j.idempotency_key, :keyPrefix))
       ORDER BY 1
       LIMIT :limit
       """;
