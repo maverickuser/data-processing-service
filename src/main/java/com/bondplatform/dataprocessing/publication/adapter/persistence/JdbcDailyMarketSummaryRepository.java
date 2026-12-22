@@ -26,15 +26,16 @@ public class JdbcDailyMarketSummaryRepository implements DailyMarketSummaryRepos
   static final String UPSERT =
       """
       INSERT INTO securities_data.security_daily_market_summaries
-        (isin, trade_date, exchange_name, security_code, open_price, high_price, low_price,
-         close_price, traded_volume, number_of_trades, turnover, face_value,
+        (isin, trade_date, exchange_name, security_code, security_short_name, open_price,
+         high_price, low_price, close_price, traded_volume, number_of_trades, turnover, face_value,
          source_request_id, source_file, source_location, created_at, updated_at)
       VALUES
-        (:isin, :tradeDate, :exchangeName, :securityCode, :openPrice, :highPrice, :lowPrice,
-         :closePrice, :tradedVolume, :numberOfTrades, :turnover, :faceValue,
+        (:isin, :tradeDate, :exchangeName, :securityCode, :securityShortName, :openPrice,
+         :highPrice, :lowPrice, :closePrice, :tradedVolume, :numberOfTrades, :turnover, :faceValue,
          :sourceRequestId, :sourceFile, :sourceLocation, :recordedAt, :recordedAt)
       ON CONFLICT (isin, trade_date, exchange_name) DO UPDATE SET
         security_code = EXCLUDED.security_code,
+        security_short_name = EXCLUDED.security_short_name,
         open_price = EXCLUDED.open_price,
         high_price = EXCLUDED.high_price,
         low_price = EXCLUDED.low_price,
@@ -88,6 +89,7 @@ public class JdbcDailyMarketSummaryRepository implements DailyMarketSummaryRepos
         .addValue("tradeDate", summary.tradeDate().value())
         .addValue("exchangeName", summary.exchangeName().value())
         .addValue("securityCode", summary.securityCode())
+        .addValue("securityShortName", summary.securityShortName())
         .addValue("openPrice", summary.openPrice())
         .addValue("highPrice", summary.highPrice())
         .addValue("lowPrice", summary.lowPrice())

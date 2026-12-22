@@ -450,6 +450,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         BigInteger.ONE,
         new BigDecimal("100000.00"),
         new BigDecimal("100.00"),
+        null,
         new SourceReference(job.job().id(), "BSE_fgroup.csv", "2"));
   }
 

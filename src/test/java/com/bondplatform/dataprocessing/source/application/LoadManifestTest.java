@@ -48,7 +48,7 @@ class LoadManifestTest {
               new YamlContractLoader(), new ContractValidator(RuleRegistry.standard()))
           .load(
               List.of(
-                  new ContractPair("bse-debt-bhavcopy-csv-v2", "bse-debt-bhavcopy-mapping-v2"),
+                  new ContractPair("bse-debt-bhavcopy-csv-v3", "bse-debt-bhavcopy-mapping-v3"),
                   new ContractPair("nsdl-security-json-v4", "nsdl-security-mapping-v4")));
 
   private final List<Long> requestedLimits = new ArrayList<>();

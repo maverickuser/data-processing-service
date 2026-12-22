@@ -55,6 +55,7 @@ class JdbcDailyMarketSummaryRepositoryTest {
             BigInteger.ONE,
             new BigDecimal("1598800.00"),
             new BigDecimal("100000.00"),
+            "1003EFSL35",
             new SourceReference(REQUEST, "BSE_fgroup01012026.csv", "2"));
 
     repository.upsertAll(List.of(summary), RECORDED_AT);
@@ -72,6 +73,7 @@ class JdbcDailyMarketSummaryRepositoryTest {
     assertThat(bound.getValue("numberOfTrades")).isEqualTo(new BigDecimal("1"));
     assertThat(bound.getValue("turnover")).isEqualTo(new BigDecimal("1598800.00"));
     assertThat(bound.getValue("faceValue")).isEqualTo(new BigDecimal("100000.00"));
+    assertThat(bound.getValue("securityShortName")).isEqualTo("1003EFSL35");
     assertThat(bound.getValue("sourceRequestId")).isEqualTo(REQUEST.value());
     assertThat(bound.getValue("sourceFile")).isEqualTo("BSE_fgroup01012026.csv");
     assertThat(bound.getValue("sourceLocation")).isEqualTo("2");
@@ -173,6 +175,7 @@ class JdbcDailyMarketSummaryRepositoryTest {
         Isin.of("TEST%08d".formatted(index)),
         TradeDate.parseIso("2026-01-01"),
         ExchangeName.of("BSE"),
+        null,
         null,
         null,
         null,

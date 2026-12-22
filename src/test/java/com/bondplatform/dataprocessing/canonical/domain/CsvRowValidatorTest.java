@@ -43,7 +43,7 @@ class CsvRowValidatorTest {
             new CanonicalField(
                 "close_price",
                 "Close Price",
-                6,
+                7,
                 " 1,234.5600 ",
                 "1234.5600",
                 "1234.5600",

@@ -48,6 +48,7 @@ class DailyMarketSummaryMapperTest {
     assertThat(summary.numberOfTrades()).isEqualTo(BigInteger.valueOf(3));
     assertThat(summary.turnover()).isEqualByComparingTo("1200300");
     assertThat(summary.faceValue()).isEqualByComparingTo("1000");
+    assertThat(summary.securityShortName()).isEqualTo("ALPHAFIN27");
     assertThat(summary.source())
         .isEqualTo(new SourceReference(GoldenBhavcopy.RUN.jobId(), "BSE_fgroup01012026.csv", "2"));
   }

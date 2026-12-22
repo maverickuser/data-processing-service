@@ -19,6 +19,11 @@ class CsvCanonicalizerTest {
 
   private static final String FIXTURE = "/fixtures/bse/BSE_fgroup01012026";
 
+  /** The header of a real bhavcopy (LLD 2.2), with its trailing space after Number of Trades. */
+  private static final String REAL_HEADER =
+      "Security_cd,sc_name,Open Price,High Price,Low Price,Close Price,Total Traded Volume,"
+          + "Number of Trades ,Total Turnover,ISIN No.,FACE VALUE,COUP0N (%),Maturity Date";
+
   private final CsvCanonicalizer canonicalizer =
       new CsvCanonicalizer(BhavcopyContract.CONTRACT, RuleRegistry.standard());
   private final List<CanonicalRow> rows = new ArrayList<>();
@@ -36,7 +41,7 @@ class CsvCanonicalizerTest {
 
   @Test
   void rejectedFileHandsOverNoRows() {
-    String content = BhavcopyContract.HEADER + "\n1,INE1,1,1,1,1,1,1,1,1,1,x\n1,2\n";
+    String content = BhavcopyContract.HEADER + "\n1,N1,INE1,1,1,1,1,1,1,1,1,1,x\n1,2\n";
 
     CsvCanonicalizer.Outcome outcome = canonicalizer.canonicalize(text(content), rows::add);
 
@@ -49,12 +54,49 @@ class CsvCanonicalizerTest {
 
   @Test
   void contentThatChangesBetweenReadsIsRefused() {
-    String first = BhavcopyContract.HEADER + "\n1,INE1,1,1,1,1,1,1,1,1,1,x\n";
-    Iterator<String> reads = List.of(first + "2,INE2,1,1,1,1,1,1,1,1,1,x\n", first).iterator();
+    String first = BhavcopyContract.HEADER + "\n1,N1,INE1,1,1,1,1,1,1,1,1,1,x\n";
+    Iterator<String> reads = List.of(first + "2,N2,INE2,1,1,1,1,1,1,1,1,1,x\n", first).iterator();
 
     assertThatThrownBy(() -> canonicalizer.canonicalize(() -> stream(reads.next()), rows::add))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageStartingWith("The content changed between reads");
+  }
+
+  /** U-CSV-14: the real header is accepted, {@code sc_name} is trimmed, and a blank one is none. */
+  @Test
+  void shortNameIsTrimmedBlankIsNoValueAndMaturityDateIsIgnored() {
+    String content =
+        REAL_HEADER
+            + "\n976020,1003EFSL35  ,1,1,1,1,1,1,1,INE001A07AB1,100,,31-Mar-2027\n"
+            + "976021,            ,1,1,1,1,1,1,1,INE002B08CD2,100,,\n";
+
+    CsvCanonicalizer.Outcome outcome = canonicalizer.canonicalize(text(content), rows::add);
+
+    assertThat(outcome)
+        .isEqualTo(new CsvCanonicalizer.Outcome.Completed(new RowCounts(2, 2, 0, 0)));
+    assertThat(rows.get(0).record().field("security_short_name").parsedValue())
+        .isEqualTo("1003EFSL35");
+    assertThat(rows.get(0).record().field("security_short_name").columnIndex()).isEqualTo(2);
+    assertThat(rows.get(1).record().field("security_short_name").parsedValue()).isNull();
+    assertThat(rows.get(1).disposition()).isEqualTo(Disposition.ACCEPTED);
+    assertThat(rows.get(0).record().fields()).doesNotContainKey("maturity_date");
+  }
+
+  @Test
+  void fileWithoutShortNameHeaderIsRejectedAsMissingHeader() {
+    String content =
+        REAL_HEADER.replace("sc_name,", "") + "\n976020,1,1,1,1,1,1,1,INE001A07AB1,100,,\n";
+
+    CsvCanonicalizer.Outcome outcome = canonicalizer.canonicalize(text(content), rows::add);
+
+    assertThat(outcome)
+        .isInstanceOfSatisfying(
+            CsvCanonicalizer.Outcome.Rejected.class,
+            rejected -> {
+              assertThat(rejected.rejection().code()).isEqualTo(ErrorCode.REQUIRED_HEADER_MISSING);
+              assertThat(rejected.rejection().detail()).contains("sc_name");
+            });
+    assertThat(rows).isEmpty();
   }
 
   /** One golden line: record, disposition, winner, ISIN, close price, volume, error codes. */

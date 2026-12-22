@@ -63,13 +63,13 @@ class ContractStartupIT {
   void failsWhenThePairIsInconsistent() {
     runner
         .withPropertyValues(
-            PREFIX + "source=bse-debt-bhavcopy-csv-v2", PREFIX + "mapping=nsdl-security-mapping-v4")
+            PREFIX + "source=bse-debt-bhavcopy-csv-v3", PREFIX + "mapping=nsdl-security-mapping-v4")
         .run(
             context ->
                 assertThat(context)
                     .getFailure()
                     .rootCause()
-                    .hasMessageContaining("bse-debt-bhavcopy-csv-v2 with nsdl-security-mapping-v4")
+                    .hasMessageContaining("bse-debt-bhavcopy-csv-v3 with nsdl-security-mapping-v4")
                     .hasMessageContaining("is paired with"));
   }
 }

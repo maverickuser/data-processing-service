@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.admission.SubmissionEvents;
 import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
+import com.bondplatform.dataprocessing.canonical.domain.BhavcopyContract;
+import com.bondplatform.dataprocessing.canonical.domain.CanonicalRun;
+import com.bondplatform.dataprocessing.canonical.domain.GoldenBhavcopy;
 import com.bondplatform.dataprocessing.job.application.JobRunRepository;
 import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
 import com.bondplatform.dataprocessing.job.domain.JobOutcome;
 import com.bondplatform.dataprocessing.job.domain.JobStatus;
+import com.bondplatform.dataprocessing.mapping.domain.DailyMarketSummaryMapper;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
 import com.bondplatform.dataprocessing.publication.domain.ExchangeCoupon;
@@ -24,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -91,6 +96,48 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
     assertThat((BigDecimal) stored(BETA).get("close_price")).isEqualByComparingTo("99");
     assertThat(stored(BETA)).containsEntry("source_request_id", first.job().id().value());
     assertThat(detailRequests()).containsExactly("isin/" + ALPHA, "isin/" + BETA);
+  }
+
+  /**
+   * I-CSV-10: the summaries mapped from the real-header fixture are stored with their BSE short
+   * name, trimmed; a later file for the same trade date without it sets the name to null.
+   */
+  @Test
+  void fixtureSummariesKeepTheirShortNameAndALaterBlankOneClearsIt() {
+    ClaimedJob first = start("run_101");
+    CanonicalRun run = GoldenBhavcopy.RUN;
+    DailyMarketSummaryMapper mapper = new DailyMarketSummaryMapper(BhavcopyContract.MAPPING);
+    List<DailyMarketSummary> summaries =
+        GoldenBhavcopy.rows().stream()
+            .map(
+                row ->
+                    mapper.map(
+                        new CanonicalRun(
+                            first.job().id(),
+                            1,
+                            run.tradeDate(),
+                            run.sourceBucket(),
+                            run.sourceKey(),
+                            run.sourceContractVersion(),
+                            run.mappingContractVersion()),
+                        ExchangeName.of("BSE"),
+                        row))
+            .flatMap(Optional::stream)
+            .toList();
+
+    publish.publish(first, summaries, List.of(), outcome(JobStatus.COMPLETED));
+
+    assertThat(summaries).hasSize(3);
+    assertThat(stored(ALPHA)).containsEntry("security_short_name", "ALPHAFIN27");
+    assertThat(stored(BETA)).containsEntry("security_short_name", "BETAINFRA29");
+    assertThat(stored("INE004D07GH4")).containsEntry("security_short_name", "DELTAHSG31");
+
+    ClaimedJob second = start("run_102");
+    publish.publish(
+        second, List.of(summary(second, ALPHA, "100.5")), List.of(), outcome(JobStatus.COMPLETED));
+
+    assertThat(stored(ALPHA)).containsEntry("security_short_name", null);
+    assertThat(stored(BETA)).containsEntry("security_short_name", "BETAINFRA29");
   }
 
   /** I-EVT-03. */
@@ -329,6 +376,7 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
         BigInteger.ONE,
         null,
         new BigDecimal("1000"),
+        null,
         new SourceReference(job.job().id(), "BSE_fgroup01012026.csv", "2"));
   }
 
@@ -378,7 +426,7 @@ class PublishDailyMarketSummariesIT extends PostgresIntegrationTest {
   private Map<String, Object> stored(String isin) {
     return jdbc.sql(
             """
-            SELECT close_price, source_request_id
+            SELECT close_price, security_short_name, source_request_id
             FROM securities_data.security_daily_market_summaries
             WHERE isin = :isin AND trade_date = DATE '2026-01-01' AND exchange_name = 'BSE'
             """)

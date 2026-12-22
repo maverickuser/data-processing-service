@@ -1360,7 +1360,7 @@ A null stored value stays null; no earlier summary fills it.
 
 **Price convention (assumption, owner decision at G3 review, 2026-11-28).** `close_price` is the rupee price of one bond, in the same unit as `face_value`. No production scan and no runtime guard check it. Its basis:
 
-- The bhavcopy contract maps `Close Price` and `FACE VALUE` as plain decimals of the same row, with no unit conversion ([`bse-debt-bhavcopy-csv-v2.yaml`](../../contracts/bse-debt-bhavcopy-csv-v2.yaml), lines 26 and 30).
+- The bhavcopy contract maps `Close Price` and `FACE VALUE` as plain decimals of the same row, with no unit conversion ([`bse-debt-bhavcopy-csv-v3.yaml`](../../contracts/bse-debt-bhavcopy-csv-v3.yaml), lines 31 and 35).
 - In the BSE fixture [`BSE_fgroup01012026.csv`](../../src/test/resources/fixtures/bse/BSE_fgroup01012026.csv), all 6 rows with a close price have it near their face value: about 1,000 for face value 1,000, and about 100 for face value 100.
 
 The face-value-100 rows cannot tell a per-bond price from a per-₹100 one. If production data later shows prices quoted per ₹100 of a larger face value, a normalisation rule and its decision record come first; until then the price is shown and sorted as stored.

@@ -44,9 +44,9 @@ class YamlContractLoaderTest {
   @Test
   void loadsTheCommittedBseSourceContract() {
     SourceContract.Csv contract =
-        (SourceContract.Csv) loader.loadSourceContract(committed("bse-debt-bhavcopy-csv-v2"));
+        (SourceContract.Csv) loader.loadSourceContract(committed("bse-debt-bhavcopy-csv-v3"));
 
-    assertThat(contract.id().name()).isEqualTo("bse-debt-bhavcopy-csv-v2");
+    assertThat(contract.id().name()).isEqualTo("bse-debt-bhavcopy-csv-v3");
     assertThat(contract.dataset().value()).isEqualTo("urn:bond-platform:dataset:bse-debt-trades");
     assertThat(contract.maxBytes()).isEqualTo(10_485_760L);
     assertThat(contract.duplicateKey()).isEqualTo("isin");
@@ -54,6 +54,7 @@ class YamlContractLoaderTest {
         .extracting(CsvField::name)
         .containsExactly(
             "security_code",
+            "security_short_name",
             "open_price",
             "high_price",
             "low_price",
@@ -155,14 +156,15 @@ class YamlContractLoaderTest {
   @Test
   void loadsTheCommittedBseMappingContract() {
     MappingContract contract =
-        loader.loadMappingContract(committed("bse-debt-bhavcopy-mapping-v2"));
+        loader.loadMappingContract(committed("bse-debt-bhavcopy-mapping-v3"));
 
-    assertThat(contract.id().name()).isEqualTo("bse-debt-bhavcopy-mapping-v2");
-    assertThat(contract.sourceContract()).isEqualTo("bse-debt-bhavcopy-csv-v2");
+    assertThat(contract.id().name()).isEqualTo("bse-debt-bhavcopy-mapping-v3");
+    assertThat(contract.sourceContract()).isEqualTo("bse-debt-bhavcopy-csv-v3");
     assertThat(contract.primary().target())
         .isEqualTo("securities_data.security_daily_market_summaries");
     assertThat(contract.primary().fields())
-        .hasSize(10)
+        .hasSize(11)
+        .containsEntry("security_short_name", "securityShortName")
         .containsEntry("face_value", "faceValue")
         .containsEntry("number_of_trades", "numberOfTrades");
     assertThat(contract.collections()).isEmpty();
@@ -260,7 +262,7 @@ class YamlContractLoaderTest {
   @Test
   void onInvalidChoosesBetweenRejectingTheRowAndIgnoringTheValue() {
     SourceContract.Csv bse =
-        (SourceContract.Csv) loader.loadSourceContract(committed("bse-debt-bhavcopy-csv-v2"));
+        (SourceContract.Csv) loader.loadSourceContract(committed("bse-debt-bhavcopy-csv-v3"));
     assertThat(field(bse, "coupon_rate").ignoreInvalid()).isTrue();
     assertThat(field(bse, "coupon_rate").type()).isEqualTo(FieldType.PERCENT);
     assertThat(field(bse, "close_price").ignoreInvalid()).isFalse();
@@ -345,7 +347,7 @@ class YamlContractLoaderTest {
 
   @Test
   void unsupportedKeyInMappingContractIsRejected() {
-    String csvMapping = committed("bse-debt-bhavcopy-mapping-v2");
+    String csvMapping = committed("bse-debt-bhavcopy-mapping-v3");
     String jsonMapping = committed("nsdl-security-mapping-v4");
 
     assertMappingRejected(csvMapping + "eligibleDisposition: FAILED\n", "eligibleDisposition");
@@ -365,7 +367,7 @@ class YamlContractLoaderTest {
   @Test
   void mappingWithBothShapesIsRejected() {
     String both =
-        committed("bse-debt-bhavcopy-mapping-v2")
+        committed("bse-debt-bhavcopy-mapping-v3")
             + "security:\n  target: securities_data.securities\n  fields: { isin: isin }\n"
             + "collections: {}\n";
 
@@ -441,6 +443,42 @@ class YamlContractLoaderTest {
     assertThatThrownBy(() -> loader.loadSourceContract(yaml))
         .isInstanceOf(ContractFormatException.class)
         .hasMessageContaining("'" + location + "'");
+  }
+
+  /** U-CON-06: v3 selects {@code sc_name} as a trimmed, optional text (decision 0023). */
+  @Test
+  void bseVersion3SelectsTheShortNameAndNotTheMaturityDate() {
+    SourceContract.Csv v3 =
+        (SourceContract.Csv) loader.loadSourceContract(committed("bse-debt-bhavcopy-csv-v3"));
+
+    assertThat(field(v3, "security_short_name"))
+        .isEqualTo(
+            new CsvField(
+                "security_short_name",
+                "sc_name",
+                FieldType.TEXT,
+                false,
+                List.of("trim", "blankToNull"),
+                List.of(),
+                false));
+    assertThat(v3.fields()).hasSize(12);
+    assertThat(v3.fields()).extracting(CsvField::header).doesNotContain("Maturity Date");
+    // the shipped v2 files are unchanged, so jobs pinned to them keep their hashes
+    assertThat(sha256(committed("bse-debt-bhavcopy-csv-v2")))
+        .isEqualTo("019164a2c466d6dba5860bd3fed5d4b17ede1b2f298525bcd7b4223aab38bda1");
+    assertThat(sha256(committed("bse-debt-bhavcopy-mapping-v2")))
+        .isEqualTo("318ac15f817f7a7fc90f89bd7512c1ff1fb0d251a1a132795537f72b3e050460");
+  }
+
+  private static String sha256(String text) {
+    try {
+      return java.util.HexFormat.of()
+          .formatHex(
+              java.security.MessageDigest.getInstance("SHA-256")
+                  .digest(text.getBytes(StandardCharsets.UTF_8)));
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static CsvField field(SourceContract.Csv contract, String name) {

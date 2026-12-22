@@ -38,6 +38,7 @@ public final class DailyMarketSummaryMapper {
       Set.of(
           ISIN,
           "securityCode",
+          "securityShortName",
           "openPrice",
           "highPrice",
           "lowPrice",
@@ -114,6 +115,7 @@ public final class DailyMarketSummaryMapper {
             whole(values.get("numberOfTrades")),
             decimal(values.get("turnover")),
             decimal(values.get("faceValue")),
+            values.get("securityShortName"),
             new SourceReference(
                 run.jobId(),
                 key.substring(key.lastIndexOf('/') + 1),
