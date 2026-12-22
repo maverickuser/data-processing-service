@@ -212,7 +212,7 @@ New IDs: DPS U-CON-06, U-CSV-14, U-JSON-18 to U-JSON-22, U-ADM-05 to U-ADM-09, U
 
 ## 8. Rollout and merge order
 
-Task IDs below are the HLD's; the task DAG splits D-1, D-3, D-4a and D-4b into PR-sized tasks (plan, "Task DAG"). Every implementation task updates `docs/plans/implementation-status.md` in its own PR. Every merge to `main` deploys, in both repositories (DPS `deploy.yml`: build, migrate, promote, Terraform, smoke S-01, S-02, S-06 to S-08; web `deploy.yml`: CI, Terraform, upload, S-WEB-01). `bond-yield` is merged and deployed, so no task of this feature waits for it:
+Task IDs below are the HLD's; the task DAG splits D-1, D-3, D-4a and D-4b into PR-sized tasks (plan, "Task DAG"). Every implementation task updates `docs/plans/implementation-status.md` in its own PR. Every merge to `main` deploys, in both repositories (DPS `deploy.yml`: build and package, then apply `infra/application`, then migrate the database and promote the live aliases, then activate the API, queue and schedules; smoke S-01, S-02, S-06 to S-08 follows; web `deploy.yml`: CI, Terraform, upload, S-WEB-01). `bond-yield` is merged and deployed, so no task of this feature waits for it:
 
 1. **D-0** design documents (this PR), rebased onto `main` at `a67a76d` (`bond-yield` merged). Deploys nothing new.
 2. **D-1** V16 and NSDL contract v5 (with real-file golden fixtures and the withheld raw values). V16 follows V15 (`bond-yield`'s migration, merged and deployed 2026-12-22; Flyway runs without `outOfOrder`, so V16 is the next free number). Merges when no NSDL job is queued. From its deploy, new NSDL jobs store the fields.

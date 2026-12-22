@@ -182,7 +182,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "MERGE CONDITION (owner confirms before the merge; migrations run without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Touches db/migration, so load.yml runs. Additive: the previous release ignores every new object. Must deploy before D-1b, D-2 and D-4b1. Critical path for the 2027-01-18 file expiry."
+      "notes": "MERGE CONDITION (owner confirms before the merge; V16 runs without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Touches db/migration, so load.yml runs. Additive: the previous release ignores every new object. Must deploy before D-1b, D-2 and D-4b1. Critical path for the 2027-01-18 file expiry."
     },
     {
       "id": "D-1b",
@@ -224,7 +224,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "MERGE CONDITION (owner confirms before the merge; migrations run without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. In particular no NSDL job queued (jobs pinned to v4 would fail after deploy). Line count includes the full v5 YAML files (copies of v4 plus new paths). SLIP RULE: if not merged and deployed by 2027-01-08, the owner decides that day on the full NSDL refetch (HLD section 8)."
+      "notes": "MERGE CONDITION (owner confirms before the merge; NSDL jobs pinned to v4 fail after the deploy): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Line count includes the full v5 YAML files (copies of v4 plus new paths). SLIP RULE: if not merged and deployed by 2027-01-08, the owner decides that day on the full NSDL refetch (HLD section 8)."
     },
     {
       "id": "D-3a",
@@ -236,7 +236,7 @@
       "depends_on": [
         "D-1b"
       ],
-      "estimated_prod_lines": 360,
+      "estimated_prod_lines": 385,
       "design_refs": [
         "docs/specs/bond-page-data-hld.md 4.3, 6.2",
         "docs/specs/structured-file-processing-lld.md 25.1-25.3",
@@ -258,7 +258,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Holds the ordinary send after a group's commit; D-3b1 adds what happens when it fails. I-ADM-08 here covers the NSDL v4->v5 readmission, identity, rerun, newer-job and expired-manifest cases; D-3b1 adds the BSE v2->v3 readmission and the failure-injection cases. Unused by any entry point: deploys no behaviour."
+      "notes": "Estimate 385: about 360 for selection, admission and repository reads plus about 25 for the ordinary send after a group's commit, which reuses the existing outbox dispatcher as AdmitSubmission does and stays here because I-ADM-08's end-to-end cases need the event sent; if the diff exceeds about 400, move the send into D-3b1 and stop to ask. D-3b1 adds what happens when it fails. I-ADM-08 here covers the NSDL v4->v5 readmission, identity, rerun, newer-job and expired-manifest cases; D-3b1 adds the BSE v2->v3 readmission and the failure-injection cases. Unused by any entry point: deploys no behaviour."
     },
     {
       "id": "D-3b1",
@@ -400,7 +400,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "MERGE CONDITION (owner confirms before the merge; migrations run without lock_timeout, LLD 22.1): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. In particular no BSE job queued (jobs pinned to v2 would fail after deploy). Parallel with D-1b once D-1a has merged."
+      "notes": "MERGE CONDITION (owner confirms before the merge; BSE jobs pinned to v2 fail after the deploy): no NSDL or BSE job queued or processing; not between 20:00 IST and that day's bhavcopy processing; no recompute-yields or reprocess-sources workflow running. Parallel with D-1b once D-1a has merged."
     },
     {
       "id": "D-4a1",
