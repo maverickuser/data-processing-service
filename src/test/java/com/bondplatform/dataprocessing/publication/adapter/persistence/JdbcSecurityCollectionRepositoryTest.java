@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.bondplatform.dataprocessing.publication.domain.CashFlow;
 import com.bondplatform.dataprocessing.publication.domain.CollateralAsset;
+import com.bondplatform.dataprocessing.publication.domain.Guarantee;
 import com.bondplatform.dataprocessing.publication.domain.Listing;
 import com.bondplatform.dataprocessing.publication.domain.Rating;
 import com.bondplatform.dataprocessing.publication.domain.Rating.SourceCategory;
@@ -156,6 +157,29 @@ class JdbcSecurityCollectionRepositoryTest {
     assertThat(bound.getValue("collateralDescription")).isEqualTo("Secured by loans.");
     assertThat(bound.hasValue("remarks")).isTrue();
     assertThat(bound.getValue("remarks")).isNull();
+  }
+
+  @Test
+  void bindsEveryColumnOfGuaranteeAndNullsAbsentOnes() {
+    databaseAddsEveryRow();
+
+    int appended =
+        repository.appendGuarantees(
+            List.of(entry(new Guarantee("Acme Ltd", "Corporate", null, new BigDecimal("100.0")))),
+            RECORDED_AT);
+
+    SqlParameterSource bound = singleBatch(JdbcSecurityCollectionRepository.INSERT_GUARANTEE)[0];
+    assertThat(appended).isEqualTo(1);
+    assertThat(bound.getValue("guaranteedBy")).isEqualTo("Acme Ltd");
+    assertThat(bound.getValue("guaranteeNature")).isEqualTo("Corporate");
+    assertThat(bound.hasValue("otherDetails")).isTrue();
+    assertThat(bound.getValue("otherDetails")).isNull();
+    assertThat(bound.getValue("guaranteePercent")).isEqualTo(new BigDecimal("100.0"));
+    assertThat(JdbcSecurityCollectionRepository.INSERT_GUARANTEE)
+        .contains("INSERT INTO securities_data.security_guarantees")
+        .contains(
+            "ON CONFLICT (isin, guaranteed_by, guarantee_nature, other_details,"
+                + " guarantee_percent) DO NOTHING");
   }
 
   @Test

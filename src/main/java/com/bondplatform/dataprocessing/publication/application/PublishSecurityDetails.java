@@ -143,6 +143,7 @@ public class PublishSecurityDetails {
   private int appendOthers(SecurityCollections entries, Instant now) {
     return collections.appendListings(entries.listings(), now)
         + collections.appendRatings(entries.ratings(), now)
-        + collections.appendCollateralAssets(entries.collateralAssets(), now);
+        + collections.appendCollateralAssets(entries.collateralAssets(), now)
+        + collections.appendGuarantees(entries.guarantees(), now);
   }
 }

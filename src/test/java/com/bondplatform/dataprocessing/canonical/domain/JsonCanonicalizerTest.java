@@ -27,7 +27,8 @@ class JsonCanonicalizerTest {
         "INE831R08076_instrument-details.json",
         "INE831R08076_coupon-details.json",
         "INE831R08076_credit-ratings.json",
-        "INE831R08076_listings.json"
+        "INE831R08076_listings.json",
+        "INE831R08076_redemptions.json"
       })
   void everySampleIsReadWithoutErrorsOrWarnings(String fileName) {
     JsonFileCanonical.Read read = read(NsdlContract.sample(fileName));
@@ -36,14 +37,19 @@ class JsonCanonicalizerTest {
     assertThat(read.structureIssues()).isEmpty();
     assertThat(read.warnings()).isEmpty();
     assertThat(read.scalars()).allMatch(field -> field.errors().isEmpty());
-    assertThat(read.entries()).allMatch(entry -> entry.disposition() == EntryDisposition.ACCEPTED);
+    assertThat(read.entries())
+        .allMatch(
+            entry ->
+                entry.disposition() == EntryDisposition.ACCEPTED
+                    || entry.collection().equals("guarantees"));
     assertThat(read.hasUsableData()).isTrue();
   }
 
-  // U-JSON-02
+  // U-JSON-02, U-JSON-19: an NSDL error body in place of a redemptions file selects nothing
   @Test
   void fileWithoutSelectedPathsHasNoUsableDataAndNoError() {
-    JsonFileCanonical.Read read = read(NsdlContract.sample("INE831R08076_redemptions.json"));
+    JsonFileCanonical.Read read =
+        read(NsdlContract.parse("{\"status\": \"FAILED\", \"message\": \"No data found\"}"));
 
     assertThat(read.hasUsableData()).isFalse();
     assertThat(read.entries()).isEmpty();

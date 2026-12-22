@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # Verify the processing contracts and OpenAPI documents are present and well formed:
-# - exactly the expected contracts exist (the shipped BSE v2 files stay beside v3, decision 0023), parse, and carry their identifying keys;
+# - exactly the expected contracts exist (the shipped BSE v2 and NSDL v4 files stay beside v3 and v5,
+#   decisions 0022 and 0023), parse, and carry their identifying keys;
 # - each mapping contract names an existing source contract;
 # - each OpenAPI document has the same content in its YAML and JSON forms and the core sections;
 # - every schema in an OpenAPI document uses only JSON Schema 2020-12 and OpenAPI 3.1 keywords (or
@@ -15,8 +16,8 @@ require 'yaml'
 
 ROOT = ARGV[0] || '.'
 
-SOURCE_CONTRACTS = %w[bse-debt-bhavcopy-csv-v2 bse-debt-bhavcopy-csv-v3 nsdl-security-json-v4].freeze
-MAPPING_CONTRACTS = %w[bse-debt-bhavcopy-mapping-v2 bse-debt-bhavcopy-mapping-v3 nsdl-security-mapping-v4].freeze
+SOURCE_CONTRACTS = %w[bse-debt-bhavcopy-csv-v2 bse-debt-bhavcopy-csv-v3 nsdl-security-json-v4 nsdl-security-json-v5].freeze
+MAPPING_CONTRACTS = %w[bse-debt-bhavcopy-mapping-v2 bse-debt-bhavcopy-mapping-v3 nsdl-security-mapping-v4 nsdl-security-mapping-v5].freeze
 OPENAPI_DOCUMENTS = %w[data-processing-service-openapi data-processing-service-read-openapi].freeze
 
 # JSON Schema 2020-12 keywords (core, applicator, unevaluated, validation, format, content and

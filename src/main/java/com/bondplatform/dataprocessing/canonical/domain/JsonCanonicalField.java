@@ -48,6 +48,12 @@ public record JsonCanonicalField(
     errors = List.copyOf(errors);
   }
 
+  /** Returns the field's name, path and status only; no source or parsed value (LLD section 16). */
+  @Override
+  public String toString() {
+    return "JsonCanonicalField[" + name + " " + path + " " + validationStatus + "]";
+  }
+
   /**
    * Returns the value its reviewable errors may show: the raw value, or {@link SourceValue.Missing}
    * when the contract withholds it.

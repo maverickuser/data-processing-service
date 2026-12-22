@@ -8,6 +8,7 @@ import com.bondplatform.dataprocessing.contract.domain.MappingContract;
 import com.bondplatform.dataprocessing.contract.domain.MappingContract.CollectionMapping;
 import com.bondplatform.dataprocessing.publication.domain.CashFlow;
 import com.bondplatform.dataprocessing.publication.domain.CollateralAsset;
+import com.bondplatform.dataprocessing.publication.domain.Guarantee;
 import com.bondplatform.dataprocessing.publication.domain.Listing;
 import com.bondplatform.dataprocessing.publication.domain.Rating;
 import com.bondplatform.dataprocessing.publication.domain.SecurityCollections;
@@ -29,8 +30,9 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Turns a request's accepted collection entries into cash flows, listings, ratings, and collateral
- * assets, as the mapping contract directs (LLD sections 13.4, 13.6, and 15.4 to 15.6).
+ * Turns a request's accepted collection entries into cash flows, listings, ratings, collateral
+ * assets, and guarantees, as the mapping contract directs (LLD sections 13.4, 13.6, and 15.4 to
+ * 15.6).
  *
  * <ul>
  *   <li>Only usable fields carry a value. A field that is missing, {@code null}, a placeholder, or
@@ -50,7 +52,8 @@ public final class CollectionEntryMapper {
           InternalModel.CASH_FLOWS,
           InternalModel.LISTINGS,
           InternalModel.RATINGS,
-          InternalModel.COLLATERAL_ASSETS);
+          InternalModel.COLLATERAL_ASSETS,
+          InternalModel.GUARANTEES);
 
   private final Map<String, CollectionMapping> collections;
 
@@ -113,7 +116,8 @@ public final class CollectionEntryMapper {
         entries(distinct, CashFlow.class),
         entries(distinct, Listing.class),
         entries(distinct, Rating.class),
-        entries(distinct, CollateralAsset.class));
+        entries(distinct, CollateralAsset.class),
+        entries(distinct, Guarantee.class));
   }
 
   /**
@@ -152,6 +156,12 @@ public final class CollectionEntryMapper {
               values.date("ratingDate"),
               values.date("ratingChangeDate"),
               values.date("verificationDate"));
+      case InternalModel.GUARANTEES ->
+          new Guarantee(
+              values.text("guaranteedBy"),
+              values.text("guaranteeNature"),
+              values.text("otherDetails"),
+              values.decimal("guaranteePercent"));
       default ->
           new CollateralAsset(
               values.text("assetType"),

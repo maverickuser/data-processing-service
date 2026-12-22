@@ -21,7 +21,7 @@ class ContractStartupIT {
   void startsWithValidContractPair() {
     runner
         .withPropertyValues(
-            PREFIX + "source=nsdl-security-json-v4", PREFIX + "mapping=nsdl-security-mapping-v4")
+            PREFIX + "source=nsdl-security-json-v5", PREFIX + "mapping=nsdl-security-mapping-v5")
         .run(context -> assertThat(context.getBean(ContractRegistry.class).datasets()).hasSize(1));
   }
 
@@ -38,7 +38,7 @@ class ContractStartupIT {
   @Test
   void failsWhenThePairHasNoMapping() {
     runner
-        .withPropertyValues(PREFIX + "source=nsdl-security-json-v4")
+        .withPropertyValues(PREFIX + "source=nsdl-security-json-v5")
         .run(
             context ->
                 assertThat(context)
@@ -63,13 +63,13 @@ class ContractStartupIT {
   void failsWhenThePairIsInconsistent() {
     runner
         .withPropertyValues(
-            PREFIX + "source=bse-debt-bhavcopy-csv-v3", PREFIX + "mapping=nsdl-security-mapping-v4")
+            PREFIX + "source=bse-debt-bhavcopy-csv-v3", PREFIX + "mapping=nsdl-security-mapping-v5")
         .run(
             context ->
                 assertThat(context)
                     .getFailure()
                     .rootCause()
-                    .hasMessageContaining("bse-debt-bhavcopy-csv-v3 with nsdl-security-mapping-v4")
+                    .hasMessageContaining("bse-debt-bhavcopy-csv-v3 with nsdl-security-mapping-v5")
                     .hasMessageContaining("is paired with"));
   }
 }

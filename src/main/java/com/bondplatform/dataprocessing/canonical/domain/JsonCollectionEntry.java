@@ -17,4 +17,10 @@ public record JsonCollectionEntry(
   public JsonCollectionEntry {
     fields = List.copyOf(fields);
   }
+
+  /** Returns the collection, path and disposition only; no field value (LLD section 16). */
+  @Override
+  public String toString() {
+    return "JsonCollectionEntry[" + collection + " " + path + " " + disposition + "]";
+  }
 }

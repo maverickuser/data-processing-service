@@ -74,7 +74,42 @@ public class JdbcSecurityRepository implements SecurityRepository {
           new Column("couponType", FieldType.TEXT, "coupon_type", null),
           new Column("listingStatus", FieldType.TEXT, "listing_status", null),
           new Column("totalIssueSize", FieldType.DECIMAL, "total_issue_size", null),
-          new Column("seniorityRepayment", FieldType.TEXT, "seniority_repayment", null));
+          new Column("seniorityRepayment", FieldType.TEXT, "seniority_repayment", null),
+          new Column("securityName", FieldType.TEXT, "security_name", null),
+          new Column("formerIssuerName1", FieldType.TEXT, "former_issuer_name_1", null),
+          new Column("formerIssuerName2", FieldType.TEXT, "former_issuer_name_2", null),
+          new Column("formerIssuerName3", FieldType.TEXT, "former_issuer_name_3", null),
+          new Column("issuerCin", FieldType.TEXT, "issuer_cin", null),
+          new Column("issuerNature", FieldType.TEXT, "issuer_nature", null),
+          new Column("industryMacro", FieldType.TEXT, "industry_macro", null),
+          new Column("industrySector", FieldType.TEXT, "industry_sector", null),
+          new Column("industry", FieldType.TEXT, "industry", null),
+          new Column("industryBasic", FieldType.TEXT, "industry_basic", null),
+          new Column("issueMode", FieldType.TEXT, "issue_mode", null),
+          new Column("taxFree", FieldType.TEXT, "tax_free", null),
+          new Column("incomeTaxSection", FieldType.TEXT, "income_tax_section", null),
+          new Column("subscriptionOpeningDate", FieldType.DATE, "subscription_opening_date", null),
+          new Column(
+              "subscriptionScheduledClosingDate",
+              FieldType.DATE,
+              "subscription_scheduled_closing_date",
+              null),
+          new Column(
+              "subscriptionActualClosingDate",
+              FieldType.DATE,
+              "subscription_actual_closing_date",
+              null),
+          new Column("guaranteeStatus", FieldType.TEXT, "guarantee_status", null),
+          new Column("redemptionType", FieldType.TEXT, "redemption_type", null),
+          new Column("defaultedRedemption", FieldType.TEXT, "defaulted_redemption", null),
+          new Column("callOptionDates", FieldType.TEXT, "call_option_dates", null),
+          new Column("callOptionDeadline", FieldType.TEXT, "call_option_deadline", null),
+          new Column("callOptionNotice", FieldType.TEXT, "call_option_notice", null),
+          new Column("callOptionPriceBasis", FieldType.TEXT, "call_option_price_basis", null),
+          new Column("putOptionDates", FieldType.TEXT, "put_option_dates", null),
+          new Column("putOptionDeadline", FieldType.TEXT, "put_option_deadline", null),
+          new Column("putOptionNotice", FieldType.TEXT, "put_option_notice", null),
+          new Column("putOptionPriceBasis", FieldType.TEXT, "put_option_price_basis", null));
 
   /** Locks in ISIN order, the same order {@link #INSERT_MISSING} takes, so it cannot deadlock. */
   static final String LOCK =

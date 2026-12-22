@@ -234,7 +234,7 @@ class ReadContractIT extends PostgresIntegrationTest {
     long stored =
         rejections.saveJson(
             new JsonCanonicalRun(
-                job, 1, Isin.of(ISIN), "nsdl-security-json-v4", "nsdl-security-mapping-v4"),
+                job, 1, Isin.of(ISIN), "nsdl-security-json-v5", "nsdl-security-mapping-v5"),
             run,
             List.of(
                 JsonEvidence.read(JsonEvidence.WITH_ERRORS, List.of(JsonEvidence.IGNORED)),
