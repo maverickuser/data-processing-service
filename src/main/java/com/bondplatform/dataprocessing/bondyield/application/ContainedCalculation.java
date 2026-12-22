@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.application;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.SettlementDate;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
@@ -43,17 +44,27 @@ public class ContainedCalculation {
    *
    * @param prices the summaries
    * @param inputs the stored inputs per bond; a bond without an entry has none
+   * @param decisions the price basis decision per bond; a bond without an entry is {@link
+   *     PriceBasisDecision#cleanDefault()}
    * @return one record per summary, in the order of {@code prices}
    */
-  public List<BondYieldRecord> calculate(List<YieldPrices> prices, Map<Isin, YieldInputs> inputs) {
+  public List<BondYieldRecord> calculate(
+      List<YieldPrices> prices,
+      Map<Isin, YieldInputs> inputs,
+      Map<Isin, PriceBasisDecision> decisions) {
     List<BondYieldRecord> records = new ArrayList<>(prices.size());
     Map<Isin, Failure> failures = new LinkedHashMap<>();
     for (YieldPrices summary : prices) {
+      PriceBasisDecision decision =
+          decisions.getOrDefault(summary.isin(), PriceBasisDecision.cleanDefault());
       try {
-        records.add(calculator.calculate(summary, inputs.getOrDefault(summary.isin(), NO_INPUTS)));
+        records.add(
+            calculator.calculate(
+                summary, inputs.getOrDefault(summary.isin(), NO_INPUTS), decision));
       } catch (RuntimeException failure) {
         failures.compute(summary.isin(), (isin, seen) -> Failure.add(seen, summary, failure));
-        records.add(BondYieldRecord.failed(summary, SettlementDate.of(summary.tradeDate())));
+        records.add(
+            BondYieldRecord.failed(summary, SettlementDate.of(summary.tradeDate()), decision));
       }
     }
     failures.forEach(ContainedCalculation::log);

@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.StreetCompounding;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -159,7 +162,9 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
     assertThat(stored)
         .containsEntry("isin", ISIN)
         .containsEntry("exchange_name", "BSE")
-        .containsEntry("calculation_version", 1)
+        .containsEntry("calculation_version", 2)
+        .containsEntry("price_basis", "DIRTY")
+        .containsEntry("price_basis_source", "SOURCE")
         .containsEntry("street_yield_compounding", "QUARTERLY")
         .containsEntry("xirr_reason", null)
         .containsEntry("street_yield_reason", "OUT_OF_RANGE")
@@ -186,7 +191,11 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
   @Test
   void recordWithNothingButReasonsIsStored() {
     new JdbcBondYieldStore(asRecompute().template)
-        .upsert(List.of(BondYieldRecord.failed(prices(), LocalDate.of(2026, 12, 21))), COMPUTED_AT);
+        .upsert(
+            List.of(
+                BondYieldRecord.failed(
+                    prices(), LocalDate.of(2026, 12, 21), PriceBasisDecision.cleanDefault())),
+            COMPUTED_AT);
 
     assertThat(
             jdbc.sql("SELECT xirr_reason FROM securities_data.security_yields")
@@ -251,7 +260,8 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
     BondYieldRecord orphan =
         BondYieldRecord.failed(
             new YieldPrices(Isin.of(ISIN), TRADE_DATE.minusDays(1), "BSE", null, null, null, null),
-            LocalDate.of(2026, 12, 21));
+            LocalDate.of(2026, 12, 21),
+            PriceBasisDecision.cleanDefault());
 
     assertThatThrownBy(() -> store.upsert(List.of(orphan), COMPUTED_AT))
         .isInstanceOf(DataIntegrityViolationException.class);
@@ -462,7 +472,9 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
                 + " price_basis = 'DIRTY', price_basis_source = 'SOURCE'")
         .update();
 
-    new JdbcBondYieldStore(asRecompute().template).upsert(List.of(fullRecord()), COMPUTED_AT);
+    asRecompute()
+        .template
+        .update(PREVIOUS_RELEASE_UPSERT, Map.of("isin", ISIN, "tradeDate", TRADE_DATE));
 
     Map<String, Object> stored =
         jdbc.sql("SELECT * FROM securities_data.security_yields").query().singleRow();
@@ -562,12 +574,31 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
     return new YieldPrices(Isin.of(ISIN), TRADE_DATE, "BSE", null, null, null, null);
   }
 
+  /**
+   * The previous release's version 1 upsert, reduced to the columns this test reads: it names
+   * neither basis column (calculation version 1, before D-2a2).
+   */
+  private static final String PREVIOUS_RELEASE_UPSERT =
+      """
+      INSERT INTO securities_data.security_yields
+        (isin, trade_date, exchange_name, calculation_version, settlement_date,
+         xirr_reason, street_yield_reason, vwap_yield_reason, computed_at)
+      VALUES (:isin, :tradeDate, 'BSE', 1, DATE '2026-12-21', 'NO_PRICE', 'OUT_OF_RANGE',
+              'NO_PRICE', TIMESTAMPTZ '2026-12-21 10:00:00+00')
+      ON CONFLICT (isin, trade_date, exchange_name) DO UPDATE SET
+        calculation_version = EXCLUDED.calculation_version,
+        xirr = NULL, street_yield = NULL, vwap_yield = NULL,
+        xirr_reason = EXCLUDED.xirr_reason,
+        street_yield_reason = EXCLUDED.street_yield_reason,
+        vwap_yield_reason = EXCLUDED.vwap_yield_reason
+      """;
+
   private static BondYieldRecord fullRecord() {
     return new BondYieldRecord(
         Isin.of(ISIN),
         TRADE_DATE,
         "BSE",
-        1,
+        2,
         LocalDate.of(2026, 12, 21),
         new BigDecimal("98.50"),
         new BigDecimal("1.25"),
@@ -576,6 +607,8 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
         StreetCompounding.QUARTERLY,
         YieldFigure.shown(new BigDecimal("0.091234567890")),
         YieldFigure.outOfRange(new BigDecimal("0.600000000000")),
-        YieldFigure.absent(YieldReason.NOT_CONVERGED));
+        YieldFigure.absent(YieldReason.NOT_CONVERGED),
+        PriceBasis.DIRTY,
+        PriceBasisSource.SOURCE);
   }
 }

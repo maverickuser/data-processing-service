@@ -1,5 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.domain;
 
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -27,6 +29,9 @@ import org.jspecify.annotations.Nullable;
  * @param xirr the headline yield
  * @param streetYield the street yield
  * @param vwapYield the yield at the volume-weighted price
+ * @param priceBasis the basis the close was read on (since version 2), or {@code null} on a version
+ *     1 record
+ * @param priceBasisSource what decided that basis, {@code null} exactly when the basis is
  */
 public record BondYieldRecord(
     Isin isin,
@@ -41,7 +46,9 @@ public record BondYieldRecord(
     @Nullable StreetCompounding streetYieldCompounding,
     YieldFigure xirr,
     YieldFigure streetYield,
-    YieldFigure vwapYield) {
+    YieldFigure vwapYield,
+    @Nullable PriceBasis priceBasis,
+    @Nullable PriceBasisSource priceBasisSource) {
 
   private static final int PAISE_SCALE = 2;
 
@@ -52,7 +59,8 @@ public record BondYieldRecord(
    *     interest or the VWAP price has more than 2 decimal places, the dirty price is not the clean
    *     price plus the accrued interest, or a figure carries a reason its column does not allow
    *     ({@code IRREGULAR_SCHEDULE} for the XIRR and VWAP figures, {@code NOT_YET_COMPUTED} for
-   *     any)
+   *     any), or the price basis and its source are not both set from version 2 on and both {@code
+   *     null} before it
    */
   public BondYieldRecord {
     require(calculationVersion >= 1, "calculation version");
@@ -67,6 +75,10 @@ public record BondYieldRecord(
             || accruedInterest == null
             || dirtyPrice.compareTo(cleanPrice.add(accruedInterest)) == 0,
         "dirty price");
+    require(
+        (priceBasis == null) == (priceBasisSource == null)
+            && (priceBasis != null) == (calculationVersion >= 2),
+        "price basis");
     require(isStorable(xirr, false), "XIRR reason");
     require(isStorable(streetYield, true), "street yield reason");
     require(isStorable(vwapYield, false), "VWAP yield reason");
@@ -78,9 +90,11 @@ public record BondYieldRecord(
    *
    * @param prices the summary
    * @param settlementDate the settlement date of its trade
+   * @param decision the bond's price basis decision, recorded on the record
    * @return the record, at the current calculation version
    */
-  public static BondYieldRecord failed(YieldPrices prices, LocalDate settlementDate) {
+  public static BondYieldRecord failed(
+      YieldPrices prices, LocalDate settlementDate, PriceBasisDecision decision) {
     YieldFigure error = YieldFigure.absent(YieldReason.CALCULATION_ERROR);
     return new BondYieldRecord(
         prices.isin(),
@@ -95,7 +109,9 @@ public record BondYieldRecord(
         null,
         error,
         error,
-        error);
+        error,
+        decision.basis(),
+        decision.source());
   }
 
   private static boolean isStorable(YieldFigure figure, boolean mayBeIrregular) {

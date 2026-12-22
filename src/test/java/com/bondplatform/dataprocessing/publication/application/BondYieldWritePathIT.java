@@ -98,7 +98,9 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(1);
+    assertThat(alpha.get("calculation_version")).isEqualTo(2);
+    assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
+    assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
     assertThat(alpha.get("accrued_interest")).isNotNull();
     assertThat(alpha.get("dirty_price")).isNotNull();

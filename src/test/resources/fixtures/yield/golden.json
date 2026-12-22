@@ -3147,5 +3147,423 @@
    "quantlib": "0.037172411302519",
    "pyxirr": "0.03717241130254778"
   }
+ ],
+ "basis": [
+  {
+   "isin": "INE000B00011",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1012.40",
+   "faceValue": "1000.00",
+   "allotment": "2023-09-01",
+   "redemption": "2028-09-01",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2024-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2024-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2025-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2025-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2026-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2026-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2028-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2028-09-01",
+     "40.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2028-09-01",
+     "1000.00"
+    ]
+   ],
+   "basis": "CLEAN",
+   "reason": null,
+   "accrued": "23.87",
+   "dirty": "1036.27",
+   "xirrQuantlib": "0.07309079693725815",
+   "xirrPyxirr": "0.07309079693596332",
+   "street": {
+    "compounding": "HALF_YEARLY",
+    "hand": "0.0720172273948598187474478101501433484830",
+    "quantlib": "0.07201722739485987",
+    "differs": false
+   }
+  },
+  {
+   "isin": "INE000B00029",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1012.40",
+   "faceValue": "1000.00",
+   "allotment": "2023-09-01",
+   "redemption": "2028-09-01",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2024-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2024-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2025-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2025-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2026-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2026-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-09-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2028-03-01",
+     "40.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2028-09-01",
+     "40.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2028-09-01",
+     "1000.00"
+    ]
+   ],
+   "basis": "DIRTY",
+   "reason": null,
+   "accrued": "23.87",
+   "dirty": "1012.40",
+   "xirrQuantlib": "0.08889528711258426",
+   "xirrPyxirr": "0.08889528711258299",
+   "clean": "988.53",
+   "street": {
+    "compounding": "HALF_YEARLY",
+    "hand": "0.0872646235345614630204203154345560244730",
+    "quantlib": "0.0872646235345616",
+    "differs": false
+   }
+  },
+  {
+   "isin": "INE000B00037",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1004.10",
+   "faceValue": "1000.00",
+   "allotment": "2022-03-01",
+   "redemption": "2027-03-01",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2023-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2024-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2025-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2026-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-03-01",
+     "85.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2027-03-01",
+     "1000.00"
+    ]
+   ],
+   "basis": "CLEAN",
+   "reason": null,
+   "accrued": "68.00",
+   "dirty": "1072.10",
+   "xirrQuantlib": "0.06162762481138731",
+   "xirrPyxirr": "0.061627624811387394",
+   "street": {
+    "compounding": "YEARLY",
+    "hand": "0.0616276248113865762543110381053897283815",
+    "quantlib": "0.06162762481138731",
+    "differs": false
+   }
+  },
+  {
+   "isin": "INE000B00045",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1004.10",
+   "faceValue": "1000.00",
+   "allotment": "2022-03-01",
+   "redemption": "2027-03-01",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2023-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2024-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2025-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2026-03-01",
+     "85.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-03-01",
+     "85.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2027-03-01",
+     "1000.00"
+    ]
+   ],
+   "basis": "DIRTY",
+   "reason": null,
+   "accrued": "68.00",
+   "dirty": "1004.10",
+   "xirrQuantlib": "0.4732072774154151",
+   "xirrPyxirr": "0.47320727741541435",
+   "clean": "936.10",
+   "street": {
+    "compounding": "YEARLY",
+    "hand": "0.4732072774154151538770755107147049959746",
+    "quantlib": "0.4732072774154151",
+    "differs": false
+   }
+  },
+  {
+   "isin": "INE000B00052",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1890.00",
+   "faceValue": "1000.00",
+   "allotment": "2019-06-30",
+   "redemption": "2027-06-30",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2019-06-30",
+     "90.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-06-30",
+     "1100.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2027-06-30",
+     "1000.00"
+    ]
+   ],
+   "basis": "ACCRETED",
+   "reason": null,
+   "accrued": "0",
+   "dirty": "1890.00",
+   "xirrQuantlib": "0.21924258765594531",
+   "xirrPyxirr": "0.21924258765594584",
+   "clean": "1890.00",
+   "street": {
+    "compounding": "YEARLY",
+    "hand": "0.2192425876559456742631197626936742662174",
+    "quantlib": "0.21924258765594531",
+    "differs": false
+   }
+  },
+  {
+   "isin": "INE000B00060",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1890.00",
+   "faceValue": "1000.00",
+   "allotment": "2019-06-30",
+   "redemption": "2027-06-30",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2019-06-30",
+     "90.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-06-30",
+     "1100.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2027-06-30",
+     "1000.00"
+    ]
+   ],
+   "basis": "CLEAN",
+   "reason": null,
+   "accrued": "0",
+   "dirty": "1890.00",
+   "xirrQuantlib": "0.21924258765594531",
+   "xirrPyxirr": "0.21924258765594584",
+   "street": {
+    "compounding": "YEARLY",
+    "hand": "0.2192425876559456742631197626936742662174",
+    "quantlib": "0.21924258765594531",
+    "differs": false
+   }
+  },
+  {
+   "isin": "INE000B00078",
+   "tradeDate": "2026-12-17",
+   "closePrice": "1540.00",
+   "faceValue": "1000.00",
+   "allotment": "2025-06-30",
+   "redemption": "2027-06-30",
+   "cashFlows": [
+    [
+     "Interest",
+     null,
+     "2026-06-30",
+     "50.00"
+    ],
+    [
+     "Interest",
+     null,
+     "2027-06-30",
+     "600.00"
+    ],
+    [
+     "Full Redemption",
+     null,
+     "2027-06-30",
+     "1000.00"
+    ]
+   ],
+   "basis": "ACCRETED",
+   "reason": null,
+   "accrued": "0",
+   "dirty": "1540.00",
+   "xirrQuantlib": "0.07455975206899997",
+   "xirrPyxirr": "0.07455975206900001",
+   "clean": "1540.00",
+   "street": {
+    "compounding": "YEARLY",
+    "hand": "0.0745597520690000902386987318148406652045",
+    "quantlib": "0.07455975206899997",
+    "differs": false
+   }
+  }
  ]
 }

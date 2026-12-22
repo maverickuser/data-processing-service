@@ -2,6 +2,8 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
@@ -23,11 +25,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Test case U-YLD-06 (AC-4, AC-5, AC-6): the NSDL schedules and prices of 60 bonds traded on 1
- * October 2026 ({@code real-bonds.json}, built from the calibration inputs of decision 0021) go
- * through {@link BondYieldCalculator}. A bond with a recorded reason has it for every figure; any
- * other has its XIRR within 1e-6 of QuantLib and pyxirr and its street yield within 1e-9 of the
- * hand value and within 1e-6 of QuantLib, except the bonds recorded as differing (LLD section
- * 24.11).
+ * October 2026 ({@code real-bonds.json}, built from the calibration inputs of decision 0021), each
+ * on {@code CLEAN}, and the two bonds of the yield-price-basis requirement traded on 17 December
+ * 2026 ({@code INE039A09OG1} on {@code ACCRETED}, {@code INE027E07AL1} on {@code DIRTY}) go through
+ * {@link BondYieldCalculator} on the fixture's basis. A bond with a recorded reason has it for
+ * every figure; any other has its XIRR within 1e-6 of QuantLib and pyxirr and its street yield
+ * within 1e-9 of the hand value and within 1e-6 of QuantLib, except the bonds recorded as differing
+ * (LLD section 24.11).
  */
 class RealBondsTest {
   private static final BigDecimal XIRR_TOLERANCE = new BigDecimal("1E-6");
@@ -54,7 +58,20 @@ class RealBondsTest {
     return text == null ? null : LocalDate.parse(text);
   }
 
-  private static YieldInputs inputsOf(JsonNode bond) {
+  /** The decision a fixture's basis stands for, with a source section 26.4 pairs it with. */
+  static PriceBasisDecision decisionOf(JsonNode bond) {
+    return switch (PriceBasis.valueOf(bond.get("basis").asString())) {
+      case CLEAN -> PriceBasisDecision.cleanDefault();
+      case DIRTY ->
+          new PriceBasisDecision(
+              PriceBasis.DIRTY, PriceBasisSource.SOURCE, null, 0, 2, 0, null, null);
+      case ACCRETED ->
+          new PriceBasisDecision(
+              PriceBasis.ACCRETED, PriceBasisSource.INFERRED, null, 0, 0, 0, null, null);
+    };
+  }
+
+  static YieldInputs inputsOf(JsonNode bond) {
     List<StoredCashFlow> flows = new ArrayList<>();
     for (JsonNode flow : bond.get("cashFlows")) {
       String amount = flow.get(3).isNull() ? null : flow.get(3).asString();
@@ -70,7 +87,7 @@ class RealBondsTest {
     return new YieldInputs(flows, date(text(bond, "allotment")), date(text(bond, "redemption")));
   }
 
-  private static YieldPrices pricesOf(JsonNode bond) {
+  static YieldPrices pricesOf(JsonNode bond) {
     return new YieldPrices(
         Isin.of(bond.get("isin").asString()),
         LocalDate.parse(bond.get("tradeDate").asString()),
@@ -85,7 +102,8 @@ class RealBondsTest {
     Map<String, BondYieldRecord> records = new HashMap<>();
     for (JsonNode bond : bonds) {
       records.put(
-          bond.get("isin").asString(), calculator.calculate(pricesOf(bond), inputsOf(bond)));
+          bond.get("isin").asString(),
+          calculator.calculate(pricesOf(bond), inputsOf(bond), decisionOf(bond)));
     }
     return records;
   }
@@ -98,6 +116,45 @@ class RealBondsTest {
       JsonMapper.builder().build().readTree(in).forEach(bonds::add);
       return bonds;
     }
+  }
+
+  /**
+   * Asserts one computed fixture: accrued interest, clean and dirty prices exact, the XIRR within
+   * 1e-6 of both oracles, the street yield against its oracles, no VWAP yield without volume, and
+   * the record's basis, source and version.
+   */
+  static void assertComputed(JsonNode bond, BondYieldRecord stored) {
+    String isin = bond.get("isin").asString();
+    PriceBasisDecision decision = decisionOf(bond);
+    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(2);
+    assertThat(stored.priceBasis()).as("%s basis", isin).isEqualTo(decision.basis());
+    assertThat(stored.priceBasisSource()).as("%s source", isin).isEqualTo(decision.source());
+    assertThat(stored.accruedInterest())
+        .as("%s accrued", isin)
+        .isEqualByComparingTo(bond.get("accrued").asString());
+    assertThat(stored.dirtyPrice())
+        .as("%s dirty", isin)
+        .isEqualByComparingTo(bond.get("dirty").asString());
+    String clean = bond.has("clean") ? text(bond, "clean") : bond.get("closePrice").asString();
+    if (clean == null) {
+      assertThat(stored.cleanPrice()).as("%s clean", isin).isNull();
+    } else {
+      assertThat(stored.cleanPrice()).as("%s clean", isin).isEqualByComparingTo(clean);
+    }
+    assertThat(
+            value(stored.xirr())
+                .subtract(new BigDecimal(bond.get("xirrQuantlib").asString()))
+                .abs())
+        .as("%s against QuantLib", isin)
+        .isLessThan(XIRR_TOLERANCE);
+    assertThat(
+            value(stored.xirr()).subtract(new BigDecimal(bond.get("xirrPyxirr").asString())).abs())
+        .as("%s against pyxirr", isin)
+        .isLessThan(XIRR_TOLERANCE);
+    assertStreetYield(isin, stored, bond.get("street"));
+    assertThat(stored.vwapYield())
+        .as("%s has no volume", isin)
+        .isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
   }
 
   @Test
@@ -116,32 +173,11 @@ class RealBondsTest {
         refused++;
         continue;
       }
-      assertThat(stored.accruedInterest())
-          .as("%s accrued", isin)
-          .isEqualByComparingTo(bond.get("accrued").asString());
-      assertThat(stored.dirtyPrice())
-          .as("%s dirty", isin)
-          .isEqualByComparingTo(bond.get("dirty").asString());
-      assertThat(
-              value(stored.xirr())
-                  .subtract(new BigDecimal(bond.get("xirrQuantlib").asString()))
-                  .abs())
-          .as("%s against QuantLib", isin)
-          .isLessThan(XIRR_TOLERANCE);
-      assertThat(
-              value(stored.xirr())
-                  .subtract(new BigDecimal(bond.get("xirrPyxirr").asString()))
-                  .abs())
-          .as("%s against pyxirr", isin)
-          .isLessThan(XIRR_TOLERANCE);
-      assertStreetYield(isin, stored, bond.get("street"));
-      assertThat(stored.vwapYield())
-          .as("%s has no volume", isin)
-          .isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
+      assertComputed(bond, stored);
       computed++;
     }
     assertThat(refused).isEqualTo(9);
-    assertThat(computed).isEqualTo(51);
+    assertThat(computed).isEqualTo(53);
   }
 
   private static void assertStreetYield(String isin, BondYieldRecord stored, JsonNode street) {
@@ -181,6 +217,34 @@ class RealBondsTest {
         .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
     assertThat(record(records, "INE540P07418").xirr().reason())
         .isEqualTo(YieldReason.NO_CASH_FLOWS);
+  }
+
+  @Test
+  void cumulativeBondWithStalePastEntryHasAboutFifteenPercent() throws IOException {
+    // AC-4: close 18,199, 18,618 due 2027-02-15; version 1 accrued years of interest on top
+    BondYieldRecord ifci = record(calculateAll(bonds()), "INE039A09OG1");
+
+    assertThat(ifci.accruedInterest()).isEqualByComparingTo("0");
+    assertThat(value(ifci.xirr())).isBetween(new BigDecimal("0.15"), new BigDecimal("0.155"));
+    assertThat(ifci.streetYieldCompounding()).isEqualTo(StreetCompounding.YEARLY);
+  }
+
+  @Test
+  void dirtyQuotedBondHasAboutNinePercentOnDirtyAndIsOutOfRangeOnClean() throws IOException {
+    // AC-5: close 1,060.50, 9.05% annual, 90.50 and 1,000 due 2027-04-15
+    JsonNode ireda =
+        bonds().stream()
+            .filter(bond -> bond.get("isin").asString().equals("INE027E07AL1"))
+            .findFirst()
+            .orElseThrow();
+
+    BondYieldRecord dirty = record(calculateAll(List.of(ireda)), "INE027E07AL1");
+    BondYieldRecord clean =
+        calculator.calculate(pricesOf(ireda), inputsOf(ireda), PriceBasisDecision.cleanDefault());
+
+    assertThat(value(dirty.xirr())).isBetween(new BigDecimal("0.0895"), new BigDecimal("0.0905"));
+    assertThat(clean.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+    assertThat(clean.dirtyPrice()).isEqualByComparingTo("1121.74");
   }
 
   @Test

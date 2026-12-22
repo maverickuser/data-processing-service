@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.StreetCompounding;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -44,7 +46,7 @@ class JdbcBondYieldStoreTest {
             Isin.of("INE000000001"),
             LocalDate.of(2026, 12, 18),
             "BSE",
-            1,
+            2,
             LocalDate.of(2026, 12, 21),
             new BigDecimal("98.50"),
             new BigDecimal("1.25"),
@@ -53,7 +55,9 @@ class JdbcBondYieldStoreTest {
             StreetCompounding.HALF_YEARLY,
             YieldFigure.shown(new BigDecimal("0.091234567890")),
             YieldFigure.outOfRange(new BigDecimal("0.600000000000")),
-            YieldFigure.absent(YieldReason.NOT_CONVERGED));
+            YieldFigure.absent(YieldReason.NOT_CONVERGED),
+            PriceBasis.DIRTY,
+            PriceBasisSource.SOURCE);
 
     store.upsert(List.of(record), COMPUTED_AT);
 
@@ -61,7 +65,7 @@ class JdbcBondYieldStoreTest {
     assertThat(bound.getValue("isin")).isEqualTo("INE000000001");
     assertThat(bound.getValue("tradeDate")).isEqualTo(LocalDate.of(2026, 12, 18));
     assertThat(bound.getValue("exchangeName")).isEqualTo("BSE");
-    assertThat(bound.getValue("calculationVersion")).isEqualTo(1);
+    assertThat(bound.getValue("calculationVersion")).isEqualTo(2);
     assertThat(bound.getValue("settlementDate")).isEqualTo(LocalDate.of(2026, 12, 21));
     assertThat(bound.getValue("cleanPrice")).isEqualTo(new BigDecimal("98.50"));
     assertThat(bound.getValue("accruedInterest")).isEqualTo(new BigDecimal("1.25"));
@@ -74,6 +78,8 @@ class JdbcBondYieldStoreTest {
     assertThat(bound.getValue("streetYieldReason")).isEqualTo("OUT_OF_RANGE");
     assertThat(bound.getValue("vwapYield")).isNull();
     assertThat(bound.getValue("vwapYieldReason")).isEqualTo("NOT_CONVERGED");
+    assertThat(bound.getValue("priceBasis")).isEqualTo("DIRTY");
+    assertThat(bound.getValue("priceBasisSource")).isEqualTo("SOURCE");
     assertThat(bound.getValue("computedAt")).isEqualTo(COMPUTED_AT.atOffset(ZoneOffset.UTC));
   }
 
@@ -190,6 +196,8 @@ class JdbcBondYieldStoreTest {
         null,
         error,
         error,
-        error);
+        error,
+        null,
+        null);
   }
 }

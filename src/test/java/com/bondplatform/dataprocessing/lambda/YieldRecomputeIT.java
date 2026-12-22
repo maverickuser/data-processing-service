@@ -12,6 +12,7 @@ import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYiel
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
@@ -182,7 +183,8 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
               if (prices.isin().value().equals("INE000000002")) {
                 throw new IllegalStateException("defect");
               }
-              return real.calculate(prices, invocation.getArgument(1));
+              return real.calculate(
+                  prices, invocation.getArgument(1), PriceBasisDecision.cleanDefault());
             });
 
     Map<String, Object> answer =

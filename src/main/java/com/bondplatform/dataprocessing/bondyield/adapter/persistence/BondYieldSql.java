@@ -68,12 +68,12 @@ final class BondYieldSql {
         (isin, trade_date, exchange_name, calculation_version, settlement_date, clean_price,
          accrued_interest, dirty_price, vwap_price, street_yield_compounding,
          xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield, vwap_yield_reason,
-         computed_at)
+         price_basis, price_basis_source, computed_at)
       VALUES
         (:isin, :tradeDate, :exchangeName, :calculationVersion, :settlementDate, :cleanPrice,
          :accruedInterest, :dirtyPrice, :vwapPrice, :streetYieldCompounding,
          :xirr, :xirrReason, :streetYield, :streetYieldReason, :vwapYield, :vwapYieldReason,
-         :computedAt)
+         :priceBasis, :priceBasisSource, :computedAt)
       ON CONFLICT (isin, trade_date, exchange_name) DO UPDATE SET
         calculation_version = EXCLUDED.calculation_version,
         settlement_date = EXCLUDED.settlement_date,
@@ -87,6 +87,8 @@ final class BondYieldSql {
         street_yield = EXCLUDED.street_yield,
         street_yield_reason = EXCLUDED.street_yield_reason,
         vwap_yield = EXCLUDED.vwap_yield,
+        price_basis = EXCLUDED.price_basis,
+        price_basis_source = EXCLUDED.price_basis_source,
         vwap_yield_reason = EXCLUDED.vwap_yield_reason,
         computed_at = EXCLUDED.computed_at
       """;

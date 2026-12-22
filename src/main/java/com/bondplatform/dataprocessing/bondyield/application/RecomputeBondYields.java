@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.publication.application.SecurityYieldRecomputer;
@@ -31,6 +32,12 @@ public class RecomputeBondYields implements SecurityYieldRecomputer {
 
   private static final Logger LOG = LoggerFactory.getLogger(RecomputeBondYields.class);
 
+  /**
+   * No bond has a decision until the price basis review is wired (task D-2b2), so every record is
+   * {@code CLEAN}, {@code DEFAULT} (LLD section 26.5).
+   */
+  private static final Map<Isin, PriceBasisDecision> NO_DECISIONS = Map.of();
+
   private final BondYieldInputs inputs;
   private final BondYieldStore store;
   private final ContainedCalculation calculation;
@@ -59,7 +66,7 @@ public class RecomputeBondYields implements SecurityYieldRecomputer {
       return YieldCounts.none();
     }
     Map<Isin, YieldInputs> stored = inputs.inputsFor(List.of(isin));
-    List<BondYieldRecord> records = calculation.calculate(window, stored);
+    List<BondYieldRecord> records = calculation.calculate(window, stored, NO_DECISIONS);
     store.upsert(records, now);
     YieldCounts counts = ContainedCalculation.countsOf(records);
     LOG.info(
@@ -91,7 +98,7 @@ public class RecomputeBondYields implements SecurityYieldRecomputer {
       return YieldCounts.none();
     }
     List<BondYieldRecord> records =
-        calculation.calculate(summaries, inputs.inputsFor(List.of(isin)));
+        calculation.calculate(summaries, inputs.inputsFor(List.of(isin)), NO_DECISIONS);
     store.upsert(records, now);
     return ContainedCalculation.countsOf(records);
   }

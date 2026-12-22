@@ -411,7 +411,10 @@ class AccrualTimelineTest {
                 face,
                 null,
                 null);
-        BigDecimal accrued = calculator.calculate(prices, bondInputs).accruedInterest();
+        BigDecimal accrued =
+            calculator
+                .calculate(prices, bondInputs, PriceBasisDecision.cleanDefault())
+                .accruedInterest();
         assertThat(timeline.buildsAt(settlement, face))
             .as("%s builds at %s", bond.get("isin").asString(), settlement)
             .isEqualTo(accrued != null);

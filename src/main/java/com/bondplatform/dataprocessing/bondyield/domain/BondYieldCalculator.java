@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 import com.bondplatform.dataprocessing.bondyield.domain.SolveOutcome.Converged;
 import com.bondplatform.dataprocessing.bondyield.domain.SolveOutcome.OutOfRange;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldCashFlows.CashFlow;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import java.math.BigDecimal;
@@ -17,14 +18,15 @@ import org.jspecify.annotations.Nullable;
 /**
  * Computes the three yield figures of one daily market summary (LLD sections 24.3 to 24.6): the
  * headline XIRR at the close price, the street yield at the coupon frequency, and the XIRR at the
- * volume-weighted price. Every data condition is a reason, never a yield of 0. An {@link
+ * volume-weighted price, each read on the bond's price basis (section 24.4, decision 0028) and
+ * solved on the dirty price. Every data condition is a reason, never a yield of 0. An {@link
  * ArithmeticException} in one figure's solve gives that figure {@code NOT_CONVERGED} and leaves the
  * others; any other exception is a defect, which the application layer contains per bond.
  * Stateless.
  */
 public final class BondYieldCalculator {
   /** The version of the calculation, stored with every record (LLD section 22.1). */
-  public static final int VERSION = 1;
+  public static final int VERSION = 2;
 
   private static final int PAISE_SCALE = 2;
 
@@ -47,11 +49,13 @@ public final class BondYieldCalculator {
    *
    * @param prices the summary's key and prices
    * @param inputs the bond's stored inputs
+   * @param decision the bond's price basis decision; its basis and source are stored on the record
    * @return the record with every figure or its reason
    * @throws IllegalArgumentException if the inputs break an invariant of the record or of a present
    *     value (a defect)
    */
-  public BondYieldRecord calculate(YieldPrices prices, YieldInputs inputs) {
+  public BondYieldRecord calculate(
+      YieldPrices prices, YieldInputs inputs, PriceBasisDecision decision) {
     LocalDate settlement = SettlementDate.of(prices.tradeDate());
     BigDecimal close = positive(prices.closePrice());
     BigDecimal vwap = vwapPrice(prices);
@@ -61,7 +65,9 @@ public final class BondYieldCalculator {
       vwapFlows = YieldCashFlows.build(inputs, withClose(prices, positive(vwap)), settlement);
     }
     BigDecimal accrued = accruedOf(flows, vwapFlows);
-    BigDecimal dirty = close == null || accrued == null ? null : close.add(accrued);
+    boolean clean = decision.basis() == PriceBasis.CLEAN;
+    BigDecimal dirty = clean ? plus(close, accrued) : close;
+    BigDecimal cleanPrice = clean ? close : cleanOf(close, accrued);
     Optional<StreetPeriods> street =
         flows.reason() == null
             ? StreetPeriods.of(flows, settlement, inputs.allotmentDate(), inputs.redemptionDate())
@@ -72,14 +78,32 @@ public final class BondYieldCalculator {
         prices.exchangeName(),
         VERSION,
         settlement,
-        close,
+        cleanPrice,
         accrued,
         dirty,
         vwap,
         street.map(StreetPeriods::compounding).orElse(null),
         xirr(flows, settlement, dirty),
         streetYield(flows, street, dirty),
-        vwapYield(vwapFlows, settlement, vwap));
+        vwapYield(vwapFlows, settlement, vwap, clean),
+        decision.basis(),
+        decision.source());
+  }
+
+  /** The close plus the accrued interest, or {@code null} without either. */
+  private static @Nullable BigDecimal plus(
+      @Nullable BigDecimal price, @Nullable BigDecimal accrued) {
+    return price == null || accrued == null ? null : price.add(accrued);
+  }
+
+  /** A dirty close less the accrued interest; {@code null} without either or below 0. */
+  private static @Nullable BigDecimal cleanOf(
+      @Nullable BigDecimal close, @Nullable BigDecimal accrued) {
+    if (close == null || accrued == null) {
+      return null;
+    }
+    BigDecimal clean = close.subtract(accrued);
+    return clean.signum() < 0 ? null : clean;
   }
 
   /** The accrued interest of whichever cash flows exist; both are built from the same inputs. */
@@ -97,15 +121,18 @@ public final class BondYieldCalculator {
         : xirrFigure(flows, settlement, dirty);
   }
 
-  /** The XIRR at the volume-weighted price, with the cash flows built for it. */
+  /**
+   * The XIRR at the volume-weighted price, with the cash flows built for it; on a clean basis the
+   * accrued interest is added, otherwise the price is already dirty.
+   */
   private YieldFigure vwapYield(
-      YieldCashFlows flows, LocalDate settlement, @Nullable BigDecimal vwap) {
+      YieldCashFlows flows, LocalDate settlement, @Nullable BigDecimal vwap, boolean clean) {
     if (vwap == null || vwap.signum() == 0) {
       return YieldFigure.absent(YieldReason.NO_PRICE);
     }
     return flows.reason() != null
         ? YieldFigure.absent(flows.reason())
-        : xirrFigure(flows, settlement, vwap.add(flows.accrued()));
+        : xirrFigure(flows, settlement, clean ? vwap.add(flows.accrued()) : vwap);
   }
 
   private static YieldReason reasonOf(YieldCashFlows flows) {

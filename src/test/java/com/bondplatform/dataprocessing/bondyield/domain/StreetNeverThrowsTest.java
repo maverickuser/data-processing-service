@@ -57,7 +57,8 @@ class StreetNeverThrowsTest {
             interest("2027-10-05", "2500"),
             full("2027-10-05", "70000"));
 
-    BondYieldRecord stored = calculator.calculate(prices(date("2026-10-16")), bond);
+    BondYieldRecord stored =
+        calculator.calculate(prices(date("2026-10-16")), bond, PriceBasisDecision.cleanDefault());
 
     assertThat(stored.streetYield().reason()).isNull();
     assertThat(stored.streetYield().value()).isNotNull();
@@ -70,7 +71,8 @@ class StreetNeverThrowsTest {
     for (int n = 0; n < SCHEDULES; n++) {
       LocalDate trade = date("2026-10-28").plusDays(random.nextInt(300) - 150L);
       YieldInputs bond = randomBond(random, trade);
-      BondYieldRecord stored = calculator.calculate(prices(trade), bond);
+      BondYieldRecord stored =
+          calculator.calculate(prices(trade), bond, PriceBasisDecision.cleanDefault());
       assertThat(stored.xirr().reason()).isNotEqualTo(YieldReason.CALCULATION_ERROR);
       if (stored.streetYield().reason() == null) {
         street++;

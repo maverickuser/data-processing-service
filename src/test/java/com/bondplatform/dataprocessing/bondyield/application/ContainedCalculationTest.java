@@ -15,6 +15,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
@@ -53,14 +54,14 @@ class ContainedCalculationTest {
 
   private void badBondThrows(RuntimeException failure) {
     BondYieldCalculator real = new BondYieldCalculator(new DecimalMath(), new YieldSolver());
-    when(calculator.calculate(any(), any()))
+    when(calculator.calculate(any(), any(), any()))
         .thenAnswer(
             call -> {
               YieldPrices p = call.getArgument(0);
               if (p.isin().equals(Isin.of(BAD))) {
                 throw failure;
               }
-              return real.calculate(p, call.getArgument(1));
+              return real.calculate(p, call.getArgument(1), PriceBasisDecision.cleanDefault());
             });
   }
 
@@ -75,7 +76,7 @@ class ContainedCalculationTest {
             prices(BAD, "2026-09-29", "100.00"));
 
     List<BondYieldRecord> records =
-        contained.calculate(input, Map.of(Isin.of(GOOD), bond(), Isin.of(BAD), bond()));
+        contained.calculate(input, Map.of(Isin.of(GOOD), bond(), Isin.of(BAD), bond()), Map.of());
 
     assertThat(records).hasSize(4);
     assertThat(records.get(0).xirr().reason()).isNull();
@@ -102,6 +103,7 @@ class ContainedCalculationTest {
             prices(BAD, "2026-09-30", "100.00"),
             prices(BAD, "2026-09-29", "100.00"),
             prices(GOOD, "2026-10-01", "100.00")),
+        Map.of(),
         Map.of());
 
     assertThat(log.list).hasSize(1);
@@ -120,7 +122,7 @@ class ContainedCalculationTest {
 
   @Test
   void invariantViolationWhileBuildingTheRecordIsContained() {
-    when(calculator.calculate(any(), any()))
+    when(calculator.calculate(any(), any(), any()))
         .thenAnswer(
             call -> {
               YieldPrices p = call.getArgument(0);
@@ -140,11 +142,13 @@ class ContainedCalculationTest {
                   com.bondplatform.dataprocessing.screener.domain.YieldFigure.absent(
                       YieldReason.NO_PRICE),
                   com.bondplatform.dataprocessing.screener.domain.YieldFigure.absent(
-                      YieldReason.NO_PRICE));
+                      YieldReason.NO_PRICE),
+                  null,
+                  null);
             });
 
     List<BondYieldRecord> records =
-        contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of());
+        contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of(), Map.of());
 
     assertThat(records.get(0).xirr().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
     assertThat(log.list.get(0).getFormattedMessage())
@@ -159,31 +163,37 @@ class ContainedCalculationTest {
         };
     badBondThrows(bare);
 
-    contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of());
+    contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of(), Map.of());
 
     assertThat(log.list.get(0).getFormattedMessage()).contains("topFrame=unknown");
   }
 
   @Test
   void errorIsNotCaught() {
-    when(calculator.calculate(any(), any())).thenThrow(new StackOverflowError());
+    when(calculator.calculate(any(), any(), any())).thenThrow(new StackOverflowError());
 
     assertThatThrownBy(
-            () -> contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of()))
+            () ->
+                contained.calculate(
+                    List.of(prices(BAD, "2026-10-01", "100.00")), Map.of(), Map.of()))
         .isInstanceOf(StackOverflowError.class);
   }
 
   @Test
   void bondWithNoEntryGetsEmptyInputs() {
-    when(calculator.calculate(any(), any()))
+    when(calculator.calculate(any(), any(), any()))
         .thenAnswer(
             call -> {
               YieldInputs in = call.getArgument(1);
               assertThat(in.cashFlows()).isEmpty();
-              return BondYieldRecord.failed(call.getArgument(0), LocalDate.parse("2026-10-02"));
+              return BondYieldRecord.failed(
+                  call.getArgument(0),
+                  LocalDate.parse("2026-10-02"),
+                  PriceBasisDecision.cleanDefault());
             });
 
-    assertThat(contained.calculate(List.of(prices(GOOD, "2026-10-01", "100.00")), Map.of()))
+    assertThat(
+            contained.calculate(List.of(prices(GOOD, "2026-10-01", "100.00")), Map.of(), Map.of()))
         .hasSize(1);
   }
 
@@ -195,11 +205,54 @@ class ContainedCalculationTest {
     List<BondYieldRecord> records =
         realContained.calculate(
             List.of(prices(GOOD, "2026-10-01", "100.00"), prices(BAD, "2026-10-01", null)),
-            Map.of(Isin.of(GOOD), bond()));
+            Map.of(Isin.of(GOOD), bond()),
+            Map.of());
     YieldCounts counts = ContainedCalculation.countsOf(records);
 
     assertThat(counts.count(YieldCounts.AVAILABLE)).isEqualTo(1);
     assertThat(counts.count("NO_PRICE")).isEqualTo(1);
     assertThat(counts.total()).isEqualTo(2);
+  }
+
+  @Test
+  void eachSummaryIsCalculatedOnItsBondsDecisionAndFailuresKeepIt() {
+    PriceBasisDecision dirty =
+        new PriceBasisDecision(
+            com.bondplatform.dataprocessing.screener.domain.PriceBasis.DIRTY,
+            com.bondplatform.dataprocessing.screener.domain.PriceBasisSource.SOURCE,
+            null,
+            0,
+            2,
+            0,
+            null,
+            null);
+    BondYieldCalculator real = new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+    when(calculator.calculate(any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              YieldPrices p = call.getArgument(0);
+              if (p.isin().equals(Isin.of(BAD))) {
+                throw new IllegalStateException("defect");
+              }
+              return real.calculate(p, call.getArgument(1), call.getArgument(2));
+            });
+
+    List<BondYieldRecord> records =
+        contained.calculate(
+            List.of(prices(GOOD, "2026-10-01", "100.00"), prices(BAD, "2026-10-01", "100.00")),
+            Map.of(Isin.of(GOOD), bond()),
+            Map.of(Isin.of(GOOD), dirty, Isin.of(BAD), dirty));
+    List<BondYieldRecord> defaults =
+        contained.calculate(
+            List.of(prices(GOOD, "2026-10-01", "100.00")), Map.of(Isin.of(GOOD), bond()), Map.of());
+
+    assertThat(records.get(0).priceBasis()).isEqualTo(dirty.basis());
+    assertThat(records.get(0).dirtyPrice()).isEqualByComparingTo("100.00");
+    assertThat(records.get(1).xirr().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+    assertThat(records.get(1).priceBasis()).isEqualTo(dirty.basis());
+    assertThat(records.get(1).priceBasisSource()).isEqualTo(dirty.source());
+    assertThat(defaults.get(0).priceBasis()).isEqualTo(PriceBasisDecision.cleanDefault().basis());
+    assertThat(defaults.get(0).priceBasisSource())
+        .isEqualTo(PriceBasisDecision.cleanDefault().source());
   }
 }

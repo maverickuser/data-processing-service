@@ -398,21 +398,49 @@ def street_compounding(coupons, cumulative):
         else 1 if 355 <= g <= 375 else None
 
 
-def real_fixture(cal, b):
-    """One real bond: the inputs as stored, and the reason or the oracles of every figure."""
-    s = REAL_SETTLEMENT
-    clean = (b["wap"] / 100 * b["face"]).quantize(PAISE, ROUND_HALF_EVEN)
-    out = {"isin": b["isin"], "tradeDate": iso(REAL_TRADE_DATE), "closePrice": str(clean),
+def cumulative_at(cal, resolved, coupons, kept, s):
+    """Calculation version 2's cumulative rule (LLD 24.3 step 3, decision 0029): every coupon date
+    after S is the latest full redemption's due date, there is one, and the final period is not a
+    regular one (no earlier coupon date, one more than 375 days before, or a final interest above
+    0.50 a year of the kept redemptions over the final period). A bond with no coupon date at all
+    is zero-coupon and also compounds yearly."""
+    if not coupons:
+        return True
+    last_full = max(x[2] for x in resolved if x[0] in cal.FULL)
+    after = [c for c in coupons if c > s]
+    if not after or any(c != last_full for c in after):
+        return False
+    earlier = [c for c in coupons if c < last_full]
+    if not earlier:
+        return True
+    p = earlier[-1]
+    days = (last_full - p).days
+    if days > 375:
+        return True
+    interest = [x[3] for x in resolved if x[0] == "Interest" and x[2] == last_full]
+    redeemed = [x[3] for x in kept if x[0] in cal.PRINCIPAL and p < x[2] <= last_full]
+    if not interest or interest[0] is None or any(a is None for a in redeemed) or sum(redeemed) <= 0:
+        return False
+    return interest[0] * 365 / (sum(redeemed) * days) > Decimal("0.50")
+
+
+def real_fixture(cal, b, trade=REAL_TRADE_DATE, s=REAL_SETTLEMENT):
+    """One real bond: the inputs as stored, and the reason or the oracles of every figure on the
+    bond's price basis (LLD 24.4): CLEAN solves on close + A, DIRTY and ACCRETED on the close."""
+    basis = b.get("basis", "CLEAN")
+    close = b["close"] if "close" in b else (b["wap"] / 100 * b["face"]).quantize(PAISE, ROUND_HALF_EVEN)
+    out = {"isin": b["isin"], "tradeDate": iso(trade), "closePrice": str(close),
            "faceValue": str(b["face"]), "allotment": iso(b["allotment"]),
            "redemption": iso(b["redemption"]),
            "cashFlows": [[e, iso(r), iso(due), None if a is None else str(a)]
-                         for e, r, due, a in b["flows"]]}
-    floats = [(e, r, due, None if a is None else float(a)) for e, r, due, a in b["flows"]]
-    _, _, reason = cal.bond_yields(floats, b["allotment"], float(b["face"]), float(b["wap"]),
-                                   b["redemption"])
-    if reason:
-        out["reason"] = reason.split(" (")[0]
-        return out
+                         for e, r, due, a in b["flows"]], "basis": basis}
+    if "wap" in b:
+        floats = [(e, r, due, None if a is None else float(a)) for e, r, due, a in b["flows"]]
+        _, _, reason = cal.bond_yields(floats, b["allotment"], float(b["face"]), float(b["wap"]),
+                                       b["redemption"])
+        if reason:
+            out["reason"] = reason.split(" (")[0]
+            return out
     out["reason"] = None
     latest = {}
     for e, rec, due, amt in b["flows"]:
@@ -420,8 +448,7 @@ def real_fixture(cal, b):
     resolved, _ = cal.resolve(list(latest.values()))
     coupons = sorted({x[2] for x in resolved if x[0] == "Interest" and (x[3] is None or x[3] > 0)})
     kept = [x for x in resolved if x[2] > s and not (x[1] and x[1] <= s)]
-    last_full = max(x[2] for x in resolved if x[0] in cal.FULL)
-    cumulative = not coupons or coupons == [last_full]
+    cumulative = cumulative_at(cal, resolved, coupons, kept, s)
     accrued = Decimal(0)
     nexts = [c for c in coupons if any(x[2] == c for x in kept)]
     if nexts and not cumulative:
@@ -434,10 +461,13 @@ def real_fixture(cal, b):
     for _, _, due, amt in kept:
         flows[due] = flows.get(due, Decimal(0)) + amt
     cash_flows = [[iso(due), str(amt)] for due, amt in sorted(flows.items())]
-    dirty = clean + accrued
+    dirty = close + accrued if basis == "CLEAN" else close
+    clean = dirty - accrued
     quantlib, pyxirr_rate = xirr_oracles(iso(s), cash_flows, str(dirty))
     out.update({"accrued": str(accrued), "dirty": str(dirty), "xirrQuantlib": quantlib,
                 "xirrPyxirr": pyxirr_rate})
+    if basis != "CLEAN":
+        out["clean"] = None if clean < 0 else str(clean)
     m = street_compounding(coupons, cumulative)
     out["street"] = None
     if m:
@@ -453,9 +483,65 @@ def real_fixture(cal, b):
     return out
 
 
+# The bonds of the yield-price-basis requirement (AC-4, AC-5), traded on 2026-12-17. INE027E07AL1's
+# schedule is NSDL's complete one. INE039A09OG1's future payments are NSDL's, as the service's public
+# details route served them on 2026-12-23; its past interest entry is reconstructed, see README.md.
+BASIS_TRADE_DATE = date(2026, 12, 17)
+BASIS_SETTLEMENT = date(2026, 12, 18)
+
+
+def basis_bonds():
+    ifci = [("Interest", None, date(2013, 2, 15), Decimal("458.00")),
+            ("Interest", None, date(2027, 2, 15), Decimal("13618.00")),
+            ("Full Redemption", None, date(2027, 2, 15), Decimal("5000.00"))]
+    # INE027E07AL1: NSDL's full schedule as stored by R-DATA-1 (2026-12-22), record dates included
+    ireda = [("Interest", date(y, 3, 31), date(y, 4, 15), Decimal("90.5")) for y in range(2020, 2028)]
+    ireda[3] = ("Interest", date(2023, 4, 2), date(2023, 4, 17), Decimal("90.5"))
+    ireda.append(("Full Redemption", date(2027, 3, 31), date(2027, 4, 15), Decimal("1000.0")))
+    return [
+        # cumulative: 15 years of interest in the 2027 payment, one stale past interest entry
+        {"isin": "INE039A09OG1", "face": Decimal("5000.00"), "close": Decimal("18199.00"),
+         "allotment": date(2012, 2, 15), "redemption": date(2027, 2, 15), "flows": ifci,
+         "basis": "ACCRETED"},
+        # 9.05% annual; the close holds about 8 months of accrued interest
+        {"isin": "INE027E07AL1", "face": Decimal("1000.00"), "close": Decimal("1060.50"),
+         "allotment": date(2019, 4, 15), "redemption": date(2027, 4, 15), "flows": ireda,
+         "basis": "DIRTY"},
+    ]
+
+
+def basis_cases():
+    """Synthetic calculator cases of calculation version 2 (U-YLD-17, U-YLD-19), in the schema of
+    real-bonds.json, all traded on 2026-12-17 (settlement 2026-12-18)."""
+    half = [("Interest", None, date(y, m, 1), Decimal("40.00")) for y in range(2024, 2029)
+            for m in (3, 9)]
+    half.append(("Full Redemption", None, date(2028, 9, 1), Decimal("1000.00")))
+    annual = [("Interest", None, date(y, 3, 1), Decimal("85.00")) for y in range(2023, 2028)]
+    annual.append(("Full Redemption", None, date(2027, 3, 1), Decimal("1000.00")))
+    stale = [("Interest", None, date(2019, 6, 30), Decimal("90.00")),
+             ("Interest", None, date(2027, 6, 30), Decimal("1100.00")),
+             ("Full Redemption", None, date(2027, 6, 30), Decimal("1000.00"))]
+    large = [("Interest", None, date(2026, 6, 30), Decimal("50.00")),
+             ("Interest", None, date(2027, 6, 30), Decimal("600.00")),
+             ("Full Redemption", None, date(2027, 6, 30), Decimal("1000.00"))]
+    def case(name, flows, close, basis, allotment):
+        return {"isin": name, "face": Decimal("1000.00"), "close": Decimal(close),
+                "allotment": allotment, "redemption": flows[-1][2], "flows": flows, "basis": basis}
+    return [
+        case("INE000B00011", half, "1012.40", "CLEAN", date(2023, 9, 1)),
+        case("INE000B00029", half, "1012.40", "DIRTY", date(2023, 9, 1)),
+        case("INE000B00037", annual, "1004.10", "CLEAN", date(2022, 3, 1)),
+        case("INE000B00045", annual, "1004.10", "DIRTY", date(2022, 3, 1)),
+        case("INE000B00052", stale, "1890.00", "ACCRETED", date(2019, 6, 30)),
+        case("INE000B00060", stale, "1890.00", "CLEAN", date(2019, 6, 30)),
+        case("INE000B00078", large, "1540.00", "ACCRETED", date(2025, 6, 30)),
+    ]
+
+
 def real_fixtures(here):
     cal, bonds = real_bonds(here)
-    return [real_fixture(cal, b) for b in bonds]
+    return [real_fixture(cal, b) for b in bonds] + [
+        real_fixture(cal, b, BASIS_TRADE_DATE, BASIS_SETTLEMENT) for b in basis_bonds()]
 
 
 def main(path):
@@ -467,10 +553,13 @@ def main(path):
         "street": street,
         "xirr": xirr_fixtures(street),
     }
+    here = os.path.dirname(os.path.abspath(__file__))
+    cal, _ = real_bonds(here)
+    golden["basis"] = [real_fixture(cal, b, BASIS_TRADE_DATE, BASIS_SETTLEMENT)
+                       for b in basis_cases()]
     with open(path, "w") as out:
         json.dump(golden, out, indent=1)
         out.write("\n")
-    here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(os.path.dirname(os.path.abspath(path)), "real-bonds.json"), "w") as out:
         json.dump(real_fixtures(here), out, indent=1)
         out.write("\n")
