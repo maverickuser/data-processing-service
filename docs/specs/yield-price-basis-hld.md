@@ -15,7 +15,7 @@ Every stored yield (XIRR, street yield and VWAP yield; decision 0021) takes BSE'
 - G-3 (AC-3, AC-5): every yield record stores the basis and source it used and solves all three figures on that basis, with dirty = clean + accrued.
 - G-4 (AC-4): a cumulative bond accrues nothing, whatever stale past interest NSDL lists.
 - G-5 (AC-6, AC-7): a changed decision recomputes every stored record of the bond; calculation version 2; after the owner's recompute no record keeps version 1.
-- G-6 (AC-8): the version 2 yields are validated against BSE's yields before the recompute, on a population that does not depend on the decision under test.
+- G-6 (AC-8): the version 2 yields are validated against BSE's yields before the thresholds are frozen (before D-2b merges, and so before the recompute), on a population that does not depend on the decision under test.
 - G-7 (AC-9, AC-10): the read API sends the basis (1.10.0); the bond page shows one short line for a non-clean basis; the browser does no arithmetic.
 
 ## 2. Non-goals
@@ -160,7 +160,7 @@ Per bond, over the 12 months to its own latest BSE trade, using only days whose 
 
 - Contracts additive or new: submission OpenAPI 1.1.0, read OpenAPI 1.10.0, new URN and contracts. The bhavcopy and NSDL contracts are untouched, so no queued job is pinned to a changed contract.
 - Migration V17 additive; its pair check lets the previous release's version 1 upsert run against version 2 rows, so a rollback works (LLD 26.2, I-DB-09).
-- Order: provider before consumer (section 8). No feature flag: each merge is safe to deploy on its own. Between D-2a and R-RECOMPUTE new records are version 2 on `CLEAN`/`DEFAULT` (the version 1 price convention with the version 2 cumulative rule); they are made right by R-RECOMPUTE after D-2b, which must follow closely.
+- Order: provider before consumer (section 8). No feature flag: each merge is safe to deploy on its own. V17 merges under the owner-confirmed condition of V16 (section 8, step 2). Between D-2a and R-RECOMPUTE new records are version 2 on `CLEAN`/`DEFAULT` (the version 1 price convention with the version 2 cumulative rule); they are made right by R-RECOMPUTE after D-2b, which must follow closely.
 - Configuration: thresholds are constants (LLD 26.9), free to change until D-2b stores the first decision; the fetch schedule is configuration; no `pending` production value is introduced except the earliest stored BSE trade date the owner reads for the backfill.
 
 ### 6.6 Quality gates
@@ -178,7 +178,7 @@ Unit coverage above 95% in each repository; ArchUnit (no new dependency edge but
 | AC-5 `INE027E07AL1` | U-YLD-19, U-YLD-06 | | | | |
 | AC-6 recompute on change, rerun identical | U-YLD-23, U-YLD-24 | I-YLD-10, I-YLD-11, I-YLD-12 | | | |
 | AC-7 version 2, recompute | U-YLD-19 | I-YLD-13 | | | R-RECOMPUTE answer |
-| AC-8 validation | U-YLD-26 (offline inputs; population (c), basis agreement, holdout, votes, population (a)) | | | | R-VALIDATE (owner, 10 bonds) |
+| AC-8 validation | U-YLD-26 (offline inputs, outside CI; population (c), basis agreement, holdout, votes, population (a), range step) | | | | R-VALIDATE (owner, 10 bonds), before D-2b |
 | AC-9 API | U-SCR-41 | I-READ-13 | read OpenAPI 1.10.0 | | R-GATE |
 | AC-10 web | web U-WEB-47, U-WEB-48 | web I-WEB-27 | web C-WEB-01, C-WEB-02 | | web S-WEB-01 |
 | Missing, malformed or footer-ended icdm; database failure | U-CSV-15 | I-CSV-11, I-YLD-12 | | | |
@@ -201,17 +201,17 @@ The requirement lists the fetch service first. It cannot go first: until this se
 | Step | Repository | What | Triggers | Waits for |
 |---|---|---|---|---|
 | 1 | all | D-0, F-0, W-0: design documents (with the LLD 25.2 amendment) | DPS and web deploy (no behaviour change) | `bond-page-data`'s D-0 and W-0 (merged) |
-| 2 | DPS | D-1a: V17 | deploy, migration | `bond-page-data`'s D-1a (V16) |
+| 2 | DPS | D-1a: V17; merged only under the owner-confirmed condition of V16 (no job queued or processing, not between 20:00 IST and that day's bhavcopy processing, no `recompute-yields` or `reprocess-sources` run), because it takes `security_yields`' exclusive lock and adds foreign keys to `securities` | deploy, migration | `bond-page-data`'s D-1a (V16) |
 | 3 | DPS | D-1b: the dataset, contracts with the footer rule, admission, `JobCounts`, submission OpenAPI 1.1.0; the reprocess dataset filter if `bond-page-data`'s D-3a has merged without it | deploy | D-1a |
 | 4 | fetch | F-1: event `daily-icdm`, manifest, submission profile, client OpenAPI 1.1.0, schedules, copies synced to DPS 1.1.0 | `quality.yml` | D-1b deployed |
 | 5 | owner | R-FETCH: Release the fetch service; the first 20:05 IST run delivers `icdm` | `release.yml` | F-1; the reprocess dataset filter on `main` (in `bond-page-data`'s D-3a or this D-1b) |
-| 6 | owner | R-ICDM-BACKFILL: `daily-icdm` runs for each weekday from the earliest stored BSE trade date (`pending`, the owner reads it) to the day before R-FETCH, one at a time (fetch runbook) | fetch runs, DPS jobs | R-FETCH |
-| 7 | owner | R-DATA: read-only copy of the retained archives and the NSDL files of the overlapping ISINs; confirm `icdm` is in them | none | before 2027-01-18 (30-day expiry of the 2026-12-20 artifacts) |
+| 6 | owner | R-ICDM-BACKFILL: `daily-icdm` runs for each weekday from the earliest stored BSE trade date (`pending`, the owner reads it) to the day before R-FETCH, one at a time (fetch runbook). Recommended to finish before D-2b: while the reviewer is a no-op the reported trades are only stored, so D-2b's first decisions are `NEW` and recompute nothing | fetch runs, DPS jobs | R-FETCH |
+| 7 | owner | R-DATA: read-only copy of the retained archives, the stored `fgroup` files under `runs/*/raw/debt-bhavcopy/` of every stored day, and the NSDL files of the overlapping ISINs; confirm `icdm` is in the archives | none | before 2027-01-18 (30-day expiry of the 2026-12-20 artifacts) |
 | 8 | DPS | D-2a: calculation version 2 domain (decider, timeline, cumulative rule, basis in the calculator), the history read and its adapter (unused by writes), I-YLD-07 with history and decisions; records written as `CLEAN`/`DEFAULT` until D-2b | deploy, `load.yml` | D-1a |
-| 9 | DPS | D-3: validation harness and its results | deploy (test resources only) | D-2a, R-DATA, Q1 answered |
-| 10 | DPS | D-2b: review in every write path, reported-trades review, logs, metrics | deploy, `load.yml` | D-2a's I-YLD-07 result recorded, D-3's results read, D-1b |
-| 11 | owner | R-VALIDATE: read D-3's results, spot-check 10 bonds on BSE's site, record both in the plan; if the target is missed, stop here and decide | none | D-3, D-2b |
-| 12 | owner | R-RECOMPUTE: Actions, "Recompute yields" on `main` | `recompute-yields.yml` | R-VALIDATE met, R-ICDM-BACKFILL |
+| 9 | DPS | D-3: validation harness (outside CI, its own target) and its results, the range step's would-be decisions included | deploy (test resources only) | D-2a, R-DATA, Q1 answered |
+| 10 | owner | R-VALIDATE: the population (c) target met on D-3's report, the holdout's pass mark (step 4 kept only with no disagreement; with fewer than about 5 holdout decisions the owner decides), the owner's spot check of 10 bonds on BSE's site (it may use the harness's version 2 yields), the Q3 choice if (B), all recorded in the plan. On a miss: change thresholds, remove step 4 or stop, before D-2b | none | D-3 |
+| 11 | DPS | D-2b: review in every write path, reported-trades review, logs, metrics; freezes the thresholds | deploy, `load.yml` | R-VALIDATE met, D-2a's I-YLD-07 result recorded, D-1b; R-ICDM-BACKFILL recommended |
+| 12 | owner | R-RECOMPUTE: Actions, "Recompute yields" on `main` | `recompute-yields.yml` | D-2b deployed, R-ICDM-BACKFILL |
 | 13 | DPS | D-4: read OpenAPI 1.10.0 and the details fields | deploy, smoke | D-2b; `bond-page-data`'s D-4b3 (1.9.0) |
 | 14 | owner | R-GATE: D-4 deployed and smoke green, R-RECOMPUTE done, a live details response carries `priceBasis` | none | D-4, R-RECOMPUTE |
 | 15 | web | W-1: resync to 1.10.0 | deploy | R-GATE; `bond-page-data`'s W-1 (1.9.0) |
@@ -231,8 +231,9 @@ Rollback, in reverse order of dependency:
 | AC-8's target may be out of reach on the whole overlap: `fgroup` closes and `icdm` weighted averages are different trades. A first estimate on the two local days (annual bullet approximation, not the harness) put the median gap at about 44–50 bp over the whole overlap | The target is asserted on population (c), defined by the prices alone (Q1); the harness reports (a) beside it; a missed target stops R-RECOMPUTE and goes to the owner |
 | Inference is wrong in a way the stored days cannot show (no reported prices for them locally) | The D-3 holdout measures it against `SOURCE` decisions before D-2b; thresholds are free to change or step 4 to be removed until then |
 | Inference decides few bonds (2 of 808 on the stored days); dirty-quoted bonds outside `icdm` keep double-counted interest | Tech debt; Q3 offers the owner a range-based step |
+| Validation would come after the thresholds are frozen | R-VALIDATE precedes D-2b's merge; a miss changes thresholds, removes step 4 or stops, all before D-2b |
 | The cumulative rule as worded in AC-4 would misprice regular bonds in their final coupon period | The final-period test of decision 0029; Q2 asks the owner to confirm |
-| `INE027E07AL1` will probably stay `CLEAN`/`DEFAULT` and keep showing "Unusual price" | U-YLD-19 proves the figure on `DIRTY`; Q3 asks the owner to choose between the current reading and a range-based step |
+| `INE027E07AL1` may stay `CLEAN`/`DEFAULT` and keep showing "Unusual price", against AC-5 as written ("on its decided basis") | Q3: defer (C) until R-ICDM-BACKFILL gives it reported prices; otherwise amend AC-5 (A) or add the range step (B), with D-3's count, before D-2b |
 | A basis change costs up to one full recompute of the bond in a bhavcopy or `icdm` job, growing after a year | Rare; printed by I-YLD-07; visible on `YieldPriceBasis{Change=BASIS_CHANGED}`; tech debt |
 | The write-path cost of the history read and the fit is unmeasured | Measured by I-YLD-07 in D-2a before D-2b; named fallback (LLD 26.6) |
 | Reported-trades jobs in `trade-date:` groups would have hidden bhavcopies from the reprocess command | LLD 25.2 amended; R-FETCH waits for the filter; U-ADM-07, I-ADM-08 extended |
