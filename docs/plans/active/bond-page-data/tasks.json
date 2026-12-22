@@ -512,7 +512,7 @@
       "status": "planned",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "OPERATIONAL EFFECT (for owner approval at G3, HLD 4.3 gap 2): from this deploy until D-4b3's, q also matches bond names, BSE short names and former names while the deployed 1.8.0 document describes the old matching; response shapes unchanged, old tokens valid. Needs V16 deployed (D-1a merged) because statement 1 reads the new columns. Parser still refuses the new parameters; responses unchanged. load.yml runs I-SCR-15a; reviewer checks it (Maven Central 429s can fail it spuriously: rerun)."
+      "notes": "OPERATIONAL EFFECT (approved by the owner at G3, 2026-12-22, HLD 4.3 gap 2): from this deploy until D-4b3's, q also matches bond names, BSE short names and former names while the deployed 1.8.0 document describes the old matching; response shapes unchanged, old tokens valid. Needs V16 deployed (D-1a merged) because statement 1 reads the new columns. Parser still refuses the new parameters; responses unchanged. load.yml runs I-SCR-15a; reviewer checks it (Maven Central 429s can fail it spuriously: rerun)."
     },
     {
       "id": "D-4b2",
