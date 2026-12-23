@@ -472,7 +472,7 @@
       "acceptance": [
         "AC-2: decision order and thresholds: cumulative first (ACCRETED/INFERRED), then reported-price votes (SOURCE), then inference (INFERRED), else CLEAN/DEFAULT",
         "Failure mode: out-of-order jobs and a new bond (decision from stored inputs only); latest days not building (MATURED) keeps the decision from the building days; inference stability (replays the two bonds that flipped under the first design)",
-        "Write-path cost within 3 s for a 450-bond file and 1.5 s for 250 summaries at the median of three warm passes (I-YLD-07); thresholds are constants"
+        "Write-path cost within 4 s (raised from 3 s on 2026-12-23 under the owner's conditional amendment) for a 450-bond file and 1.5 s for 250 summaries at the median of three warm passes (I-YLD-07); thresholds are constants"
       ],
       "test_ids": [
         "U-YLD-20",

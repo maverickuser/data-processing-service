@@ -31,7 +31,7 @@ The feature decides, for each bond, how its BSE close price is quoted. It then c
 
 ## NFR targets
 
-- **Performance:** the bhavcopy write path stays within the current gates, 3 s for a file and 1.5 s at the median of three warm passes (I-YLD-07). Conditional amendment (owner, 2026-12-23): if D-2a3's file run with the decider's run reuse alone misses 3 s, the file gate becomes 4 s (the 1.5 s gate is unchanged), decided before D-2a3 merges; if it also misses 4 s, D-2a3 stops for the owner (LLD 26.6). The basis decision adds at most one bounded history read per file.
+- **Performance:** the bhavcopy write path stays within the current gates, 3 s for a file and 1.5 s at the median of three warm passes (I-YLD-07). Conditional amendment (owner, 2026-12-23): if D-2a3's file run with the decider's run reuse alone misses 3 s, the file gate becomes 4 s (the 1.5 s gate is unchanged), decided before D-2a3 merges (applied: GitHub's runner measured 3,438 ms, so the file gate is 4 s); if it also misses 4 s, D-2a3 stops for the owner (LLD 26.6). The basis decision adds at most one bounded history read per file.
 - **Reliability:** the basis decision and the yields are deterministic over stored inputs. The `icdm` ingest is idempotent, like the other datasets. A missing `icdm` file falls back to inference without failing the job.
 - **Logging:** the existing yield logs gain counts per basis and per source. No price is logged (LLD 24.9).
 - **Metrics:** a separate bounded metric per basis and source (`YieldPriceBasis`), rather than a new dimension on `YieldComputation`. No new alarm.

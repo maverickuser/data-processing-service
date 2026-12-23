@@ -8,6 +8,7 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -53,6 +54,38 @@ public final class AccrualTimeline {
   /** The timeline of payments already resolved from {@code inputs}. */
   static AccrualTimeline of(YieldInputs inputs, ResolvedPayments resolved) {
     return new AccrualTimeline(inputs, resolved);
+  }
+
+  /**
+   * The breakpoints of LLD section 26.4, ascending: every resolved payment's due date and record
+   * date, and the redemption date.
+   */
+  List<LocalDate> breakpoints() {
+    List<LocalDate> dates = new ArrayList<>();
+    for (StoredCashFlow flow : resolved.payments()) {
+      dates.add(Objects.requireNonNull(flow.dueDate()));
+      if (flow.recordDate() != null) {
+        dates.add(flow.recordDate());
+      }
+    }
+    if (inputs.redemptionDate() != null) {
+      dates.add(inputs.redemptionDate());
+    }
+    dates.sort(null);
+    return dates;
+  }
+
+  /** The coupon dates after a settlement date, ex-interest ones included. */
+  List<LocalDate> couponDatesAfter(LocalDate settlement) {
+    return coupons.stream()
+        .map(coupon -> Objects.requireNonNull(coupon.dueDate()))
+        .filter(date -> date.isAfter(settlement))
+        .toList();
+  }
+
+  /** The coupon period of a settlement date (section 24.4), as {@link #accruedAt} reads it. */
+  Optional<AccruedInterest> periodAt(LocalDate settlement) {
+    return period(settlement);
   }
 
   /** Whether the bond has a coupon date at all; a bond without one is zero-coupon. */
