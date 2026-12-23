@@ -55,6 +55,11 @@ public final class AccrualTimeline {
     return new AccrualTimeline(inputs, resolved);
   }
 
+  /** Whether the bond has a coupon date at all; a bond without one is zero-coupon. */
+  boolean hasCouponDate() {
+    return !coupons.isEmpty();
+  }
+
   /**
    * Tells whether a settlement date builds: {@link YieldCashFlows#build} gives cash flows (not
    * {@code NO_CASH_FLOWS}, {@code MATURED}, {@code INCONSISTENT_SCHEDULE} or {@code

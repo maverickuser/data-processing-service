@@ -5,12 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecordBondYields;
+import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
 import com.bondplatform.dataprocessing.publication.domain.SourceReference;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
@@ -24,10 +29,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -51,13 +58,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * Test case I-YLD-07 (LLD sections 24.6 and 24.7): the yield write path at the design's worst case.
  *
  * <p>Into its own PostgreSQL 16 container, limited to 2 CPUs and 1 GiB, it seeds 450 bonds of 120
- * monthly cash flows each with one BSE summary of the latest trade day, and one more bond of 120
- * cash flows with 250 BSE summaries. It then runs {@code RecordBondYields} over the 450 summaries
- * (a bhavcopy) and {@code RecomputeBondYields} over the 250 (an NSDL publish), each in one
- * transaction on one connection, through the real JDBC adapters. For each it prints the wall time,
- * the thread's CPU time ({@code ThreadMXBean}) and that CPU time scaled to the worker's share of a
- * vCPU, with the runner's size. The scaled time is the one gated: Lambda gives one vCPU at 1,769 MB
- * and the worker has 1,024 MB, so its CPU time is the measured one times 1,769 / 1,024.
+ * monthly cash flows each with 250 daily BSE summaries up to the latest trade day and a reported
+ * price on every fifth day, and one more bond of 120 cash flows with 250 BSE summaries. It then
+ * runs, as one file, the history read of LLD 26.6 for the 450 bonds, a {@code PriceBasisDecider}
+ * decision for each (task D-2a3) and {@code RecordBondYields} over the 450 summaries of the day (a
+ * bhavcopy) and {@code RecomputeBondYields} over the 250 (an NSDL publish), each in one transaction
+ * on one connection, through the real JDBC adapters. For each it prints the wall time, the thread's
+ * CPU time ({@code ThreadMXBean}) and that CPU time scaled to the worker's share of a vCPU, with
+ * the runner's size. The scaled time is the one gated: Lambda gives one vCPU at 1,769 MB and the
+ * worker has 1,024 MB, so its CPU time is the measured one times 1,769 / 1,024.
  *
  * <p>It fails when the scaled CPU time passes 3 seconds for the bhavcopy or 1.5 seconds for the
  * recompute (the requirement's 2 and 1 seconds, raised on 2026-12-21; LLD 24.6), and prints a
@@ -103,6 +112,7 @@ class BondYieldLoadIT {
                       .withMemorySwap(1024L * MIB));
 
   private final List<String> report = new ArrayList<>();
+  private final AtomicReference<Map<PriceBasis, Integer>> decided = new AtomicReference<>(Map.of());
   private SingleConnectionDataSource connection;
 
   /** Docker is there, or the run is in CI, where a missing Docker must fail rather than skip. */
@@ -160,21 +170,32 @@ class BondYieldLoadIT {
     master.execute(
         """
         INSERT INTO securities_data.security_daily_market_summaries (isin, trade_date, exchange_name,
-          close_price, face_value, traded_volume, turnover, source_request_id, source_file,
-          source_location, created_at, updated_at)
+          close_price, face_value, traded_volume, number_of_trades, turnover, source_request_id,
+          source_file, source_location, created_at, updated_at)
         SELECT s.isin, d::date, 'BSE',
                CASE WHEN s.isin = '%2$s' THEN 96 + (d::date - DATE '%3$s') %% 9
                     ELSE CASE substr(s.isin, 5)::int %% 8
                       WHEN 2 THEN 62.5 WHEN 3 THEN 121 WHEN 4 THEN 104.2 WHEN 5 THEN 95
                       WHEN 6 THEN 15 WHEN 7 THEN 88 ELSE 100.5 END END,
-               100, 1000, 100000, gen_random_uuid(), 'b.csv', '2', now(), now()
+               100, 1000, 3, 100000, gen_random_uuid(), 'b.csv', '2', now(), now()
         FROM securities_data.securities s,
              generate_series(DATE '%3$s' - %1$d, DATE '%3$s', interval '1 day') d
-        WHERE s.isin = '%2$s' OR d::date = DATE '%3$s'
         """
             .formatted(SUMMARIES - 1, HEAVY_ISIN, TRADE_DAY));
+    // A reported price on every fifth day of every bond: the history read joins them (LLD 26.6).
+    master.execute(
+        """
+        INSERT INTO securities_data.security_reported_trade_summaries (isin, trade_date,
+          exchange_name, weighted_average_price, face_value, source_request_id, source_file,
+          source_location, created_at, updated_at)
+        SELECT isin, trade_date, 'BSE', close_price, face_value, gen_random_uuid(), 'i.csv', '2',
+               now(), now()
+        FROM securities_data.security_daily_market_summaries
+        WHERE (trade_date - DATE '%s') %% 5 = 0
+        """
+            .formatted(TRADE_DAY));
     report.add(
-        "Seed: %d bonds (a mix of 8 kinds) of up to %d cash flows, %d BSE summaries (%d on %s, %d for %s)"
+        "Seed: %d bonds (a mix of 8 kinds) of up to %d cash flows, %d BSE summaries (%d on %s, %d for each bond), a reported price every fifth day"
             .formatted(
                 BONDS + 1,
                 CASH_FLOWS,
@@ -183,8 +204,7 @@ class BondYieldLoadIT {
                     Long.class),
                 BONDS + 1,
                 TRADE_DAY,
-                SUMMARIES,
-                HEAVY_ISIN));
+                SUMMARIES));
     connection =
         new SingleConnectionDataSource(
             DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword(), true);
@@ -213,7 +233,7 @@ class BondYieldLoadIT {
             new JdbcBondYieldStore(jdbc),
             calculation,
             Clock.systemUTC());
-    RecomputeBondYields recompute =
+    final RecomputeBondYields recompute =
         new RecomputeBondYields(
             new JdbcBondYieldInputs(jdbc),
             new JdbcBondYieldStore(jdbc),
@@ -232,24 +252,57 @@ class BondYieldLoadIT {
     // The first pass of each workload is cold (JIT compilation) and is reported only; the budget
     // is gated on the median of three warm passes, as a warm worker runs (LLD 24.6). One slow pass
     // on a shared runner then cannot fail the gate, and all passes are printed.
+    // From D-2a3 the gated file run also reads every bond's evidence window (450 x 250 days, the
+    // history read of LLD 26.6) and decides each bond, as the review of D-2b will; the decisions
+    // are not yet passed to the records (no write calls the decider before D-2b).
+    PriceBasisDecider decider = new PriceBasisDecider();
+    Supplier<YieldCounts> fileRun =
+        () ->
+            transaction.execute(
+                status -> {
+                  Map<Isin, List<BasisEvidenceDay>> evidence = reads.evidenceFor(traded);
+                  Map<Isin, YieldInputs> inputs = reads.inputsFor(traded);
+                  Map<PriceBasis, Integer> bases = new EnumMap<>(PriceBasis.class);
+                  for (Isin isin : traded) {
+                    PriceBasisDecision decision =
+                        decider.decide(
+                            Objects.requireNonNull(inputs.get(isin)),
+                            Objects.requireNonNull(evidence.get(isin)));
+                    bases.merge(decision.basis(), 1, Integer::sum);
+                  }
+                  decided.set(bases);
+                  return record.recordFor(file, NOW);
+                });
     measure(
-        "bhavcopy, cold first run (not gated)",
-        () -> transaction.execute(status -> record.recordFor(file, NOW)));
+        "history read of %d bonds x %d days only".formatted(BONDS, SUMMARIES),
+        () -> {
+          transaction.execute(status -> reads.evidenceFor(traded));
+          return YieldCounts.none();
+        });
+    measure("bhavcopy with decisions, cold first run (not gated)", fileRun);
     measure(
         "recompute, cold first run (not gated)",
         () -> transaction.execute(status -> recompute.recomputeFor(Isin.of(HEAVY_ISIN), NOW)));
     final Measurement bhavcopy =
         medianOfWarmPasses(
-            "bhavcopy, warm: %d bonds x up to %d cash flows".formatted(BONDS, CASH_FLOWS),
-            () -> transaction.execute(status -> record.recordFor(file, NOW)));
+            "bhavcopy with history read and decisions, warm: %d bonds x up to %d cash flows x %d days"
+                .formatted(BONDS, CASH_FLOWS, SUMMARIES),
+            fileRun);
     final Measurement nsdl =
         medianOfWarmPasses(
             "recompute, warm: %d summaries of one bond".formatted(SUMMARIES),
             () -> transaction.execute(status -> recompute.recomputeFor(Isin.of(HEAVY_ISIN), NOW)));
+    report.add("Decisions of the file's bonds by basis: " + decided.get());
     report.add(runnerSize());
 
     assertThat(bhavcopy.counts().total()).isEqualTo(BONDS);
     assertThat(nsdl.counts().total()).isEqualTo(SUMMARIES);
+    assertThat(
+            Objects.requireNonNull(decided.get()).values().stream()
+                .mapToInt(Integer::intValue)
+                .sum())
+        .as("every bond of the file is decided")
+        .isEqualTo(BONDS);
     assertThat(bhavcopy.counts().count(YieldCounts.AVAILABLE))
         .as("most of the mix computes, the rest has a reason")
         .isBetween(BONDS * 6 / 10, BONDS - 1);

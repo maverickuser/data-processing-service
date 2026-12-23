@@ -27,11 +27,13 @@ import tools.jackson.databind.json.JsonMapper;
  * Test case U-YLD-06 (AC-4, AC-5, AC-6): the NSDL schedules and prices of 60 bonds traded on 1
  * October 2026 ({@code real-bonds.json}, built from the calibration inputs of decision 0021), each
  * on {@code CLEAN}, and the two bonds of the yield-price-basis requirement traded on 17 December
- * 2026 ({@code INE039A09OG1} on {@code ACCRETED}, {@code INE027E07AL1} on {@code DIRTY}) go through
- * {@link BondYieldCalculator} on the fixture's basis. A bond with a recorded reason has it for
- * every figure; any other has its XIRR within 1e-6 of QuantLib and pyxirr and its street yield
- * within 1e-9 of the hand value and within 1e-6 of QuantLib, except the bonds recorded as differing
- * (LLD section 24.11).
+ * 2026 ({@code INE039A09OG1} on {@code ACCRETED}, {@code INE027E07AL1} on {@code DIRTY}), and four
+ * bonds of the decider histories at their latest stored day on the basis their history decides
+ * ({@code INE020B07GX4}, {@code INE549K07EQ2}, {@code INE733E07JI1}, {@code INE964R07192}, see
+ * {@link DeciderHistoriesTest}) go through {@link BondYieldCalculator} on the fixture's basis. A
+ * bond with a recorded reason has it for every figure; any other has its XIRR within 1e-6 of
+ * QuantLib and pyxirr and its street yield within 1e-9 of the hand value and within 1e-6 of
+ * QuantLib, except the bonds recorded as differing (LLD section 24.11).
  */
 class RealBondsTest {
   private static final BigDecimal XIRR_TOLERANCE = new BigDecimal("1E-6");
@@ -177,7 +179,7 @@ class RealBondsTest {
       computed++;
     }
     assertThat(refused).isEqualTo(9);
-    assertThat(computed).isEqualTo(53);
+    assertThat(computed).isEqualTo(57);
   }
 
   private static void assertStreetYield(String isin, BondYieldRecord stored, JsonNode street) {

@@ -538,10 +538,39 @@ def basis_cases():
     ]
 
 
+# Bonds of the decider histories (D-2a3, decider/histories.json), at their latest stored day, on the
+# basis PriceBasisDecider gives their whole history (DeciderHistoriesTest). INE229U07186 is already
+# a calibration bond (CLEAN, as decided), so it is not repeated.
+DECIDER_BASES = {"INE020B07GX4": "DIRTY", "INE549K07EQ2": "CLEAN", "INE733E07JI1": "CLEAN",
+                 "INE964R07192": "CLEAN"}
+
+
+def settlement_of(trade):
+    return trade + timedelta(days={4: 3, 5: 2}.get(trade.weekday(), 1))
+
+
+def decider_bonds(here):
+    with open(os.path.join(here, "decider", "histories.json"), encoding="utf-8") as f:
+        histories = json.load(f)
+    bonds = []
+    for isin, basis in sorted(DECIDER_BASES.items()):
+        h = histories[isin]
+        last = h["days"][-1]
+        trade = date.fromisoformat(last[0])
+        bonds.append(({"isin": isin, "face": Decimal(last[2]), "close": Decimal(last[1]),
+                       "allotment": date.fromisoformat(h["allotment"]),
+                       "redemption": date.fromisoformat(h["redemption"]),
+                       "flows": [(e, r and date.fromisoformat(r), date.fromisoformat(due),
+                                  None if a is None else Decimal(a)) for e, r, due, a, _ in h["cashFlows"]],
+                       "basis": basis}, trade, settlement_of(trade)))
+    return bonds
+
+
 def real_fixtures(here):
     cal, bonds = real_bonds(here)
     return [real_fixture(cal, b) for b in bonds] + [
-        real_fixture(cal, b, BASIS_TRADE_DATE, BASIS_SETTLEMENT) for b in basis_bonds()]
+        real_fixture(cal, b, BASIS_TRADE_DATE, BASIS_SETTLEMENT) for b in basis_bonds()] + [
+        real_fixture(cal, b, trade, s) for b, trade, s in decider_bonds(here)]
 
 
 def main(path):

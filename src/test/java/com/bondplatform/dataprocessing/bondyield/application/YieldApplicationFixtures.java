@@ -101,6 +101,12 @@ final class YieldApplicationFixtures {
     }
 
     @Override
+    public Map<Isin, List<com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay>>
+        evidenceFor(Collection<Isin> isins) {
+      throw new UnsupportedOperationException("No write reads the evidence before D-2b");
+    }
+
+    @Override
     public List<YieldPrices> bseSummaries(Isin isin, @Nullable LocalDate fromExclusive) {
       lastFrom = fromExclusive;
       return summaries.stream()

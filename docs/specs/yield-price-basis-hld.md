@@ -144,7 +144,7 @@ Per bond, over the 12 months to its own latest BSE trade, using only days whose 
 
 ### 6.3 Performance and capacity
 
-- Targets (I-YLD-07, median of three warm passes): 3 s for a 450-bond file and 1.5 s for one bond's 250 summaries. From task D-2a, I-YLD-07 includes the history read of 450 bonds × 250 days and the decisions; the plan records the measurement before D-2b wires them into any write. Not yet measured; the fallback if it misses is a cap of 120 fitted days per bond (LLD 26.6).
+- Targets (I-YLD-07, median of three warm passes): 3 s for a 450-bond file and 1.5 s for one bond's 250 summaries. From task D-2a, I-YLD-07 includes the history read of 450 bonds × 250 days and the decisions; the plan records the measurement before D-2b wires them into any write. D-2a3 measured 9,250 ms with per-day decisions (about 1.6 to 1.7 s without them); the decider now computes the build check once per run of days with one build key (LLD 26.4). If that alone misses 3 s, the file gate becomes 4 s, decided before D-2a3 merges; above 4 s, D-2a3 stops for the owner. The 120-day fit cap is an unapplied fallback needing its own owner acceptance (LLD 26.6).
 - A basis change recomputes every stored BSE summary of the bond: at most about 250 today (stored history began less than a year ago), the case I-YLD-07 gates; I-YLD-07 prints the cost of one change. Growth beyond a year is tech debt.
 - Reported-trades job: about 450 rows, about 100–200 tracked, review of about 89 bonds with summaries; no gate of its own, its time is in `RunDuration`.
 - Cost: one more fetch run and two S3 objects (about 80 KB) a weekday, one more worker job a weekday, about 200 rows a day in RDS. Negligible.
@@ -235,7 +235,7 @@ Rollback, in reverse order of dependency:
 | The cumulative rule as worded in AC-4 would misprice regular bonds in their final coupon period | The final-period test of decision 0029; Q2 asks the owner to confirm |
 | `INE027E07AL1` may stay `CLEAN`/`DEFAULT` and keep showing "Unusual price", against AC-5 as written ("on its decided basis") | Q3 (C): R-ICDM-BACKFILL precedes D-3, so D-3 reports the bond's backfilled votes and decision before D-2b; if it has fewer than 2 votes, amend AC-5 (A) or add the range step (B) at R-VALIDATE |
 | A basis change costs up to one full recompute of the bond in a bhavcopy or `icdm` job, growing after a year | Rare; printed by I-YLD-07; visible on `YieldPriceBasis{Change=BASIS_CHANGED}`; tech debt |
-| The write-path cost of the history read and the fit is unmeasured | Measured by I-YLD-07 in D-2a before D-2b; named fallback (LLD 26.6) |
+| The write-path cost of the history read and the decisions exceeds the gate when computed per day | Measured at 9,250 ms by D-2a3 with per-day decisions; run reuse (LLD 26.4); a 4 s gate if the reuse misses 3 s, decided before D-2a3 merges; the 120-day fit cap an unapplied fallback (LLD 26.6) |
 | Reported-trades jobs in `trade-date:` groups would have hidden bhavcopies from the reprocess command | LLD 25.2 amended; R-FETCH waits for the filter; U-ADM-07, I-ADM-08 extended |
 | The retained archives expire about 2027-01-18; the backfill runs' files expire 30 days after those runs | R-DATA part 1 is an early owner step, independent of code, and part 2 follows the backfill within 30 days; BSE also serves past archives, which R-ICDM-BACKFILL uses |
 | `bond-page-data` slips: V16, 1.9.0 and its tasks are prerequisites | Each dependent task waits for the named `bond-page-data` task (section 8) |

@@ -3,8 +3,8 @@ package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
 /**
  * The fixed statements of the yield adapters (LLD section 24.1). Every value is a bound parameter.
  * The recompute role runs all of them, so each reads only what its grants allow (LLD section 23.5):
- * {@code securities}, {@code security_daily_market_summaries}, {@code security_cash_flows} and
- * {@code security_yields}.
+ * {@code securities}, {@code security_daily_market_summaries}, {@code security_cash_flows}, {@code
+ * security_reported_trade_summaries} and {@code security_yields}.
  */
 final class BondYieldSql {
 
@@ -31,6 +31,26 @@ final class BondYieldSql {
       SELECT isin, allotment_date, redemption_date
       FROM securities_data.securities
       WHERE isin = ANY(:isins)
+      """;
+
+  /**
+   * The evidence windows of the listed bonds (LLD section 26.6): each bond's BSE summaries after
+   * its own latest BSE trade date less 12 months, with the reported price of the day. It reads the
+   * V12 index and the reported trades' primary key.
+   */
+  static final String EVIDENCE_WINDOWS =
+      """
+      SELECT s.isin, s.trade_date, s.close_price, s.face_value, s.traded_volume,
+             s.number_of_trades, r.weighted_average_price
+      FROM securities_data.security_daily_market_summaries s
+      JOIN (SELECT isin, max(trade_date) AS latest
+            FROM securities_data.security_daily_market_summaries
+            WHERE exchange_name = 'BSE' AND isin = ANY(:isins) GROUP BY isin) l ON l.isin = s.isin
+      LEFT JOIN securities_data.security_reported_trade_summaries r
+        ON r.isin = s.isin AND r.trade_date = s.trade_date AND r.exchange_name = 'BSE'
+      WHERE s.exchange_name = 'BSE' AND s.isin = ANY(:isins)
+        AND s.trade_date > (l.latest - INTERVAL '12 months')
+      ORDER BY s.isin, s.trade_date
       """;
 
   /** One bond's BSE summaries after a date (or all), oldest first. */
