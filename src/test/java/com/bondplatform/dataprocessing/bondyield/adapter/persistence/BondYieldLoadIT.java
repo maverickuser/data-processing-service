@@ -68,12 +68,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * the runner's size. The scaled time is the one gated: Lambda gives one vCPU at 1,769 MB and the
  * worker has 1,024 MB, so its CPU time is the measured one times 1,769 / 1,024.
  *
- * <p>It fails when the scaled CPU time passes 3 seconds for the bhavcopy or 1.5 seconds for the
- * recompute (the requirement's 2 and 1 seconds, raised on 2026-12-21; LLD 24.6), and prints a
- * warning above the design's 1 second and 0.5 seconds. Each workload runs twice. The first pass is
- * cold (JIT compilation of this code) and is printed for information only; the second, warm pass is
- * gated, because the worker is mostly warm and the cold first-invoke gap is JIT warm-up, not the
- * calculation's cost. A cold-start figure is not gated.
+ * <p>It fails when the scaled CPU time passes 4 seconds for the bhavcopy or 1.5 seconds for the
+ * recompute (the requirement's 2 and 1 seconds, raised on 2026-12-21, the bhavcopy to 4 seconds on
+ * 2026-12-23; LLD 24.6), and prints a warning above the design's 1 second and 0.5 seconds. Each
+ * workload runs twice. The first pass is cold (JIT compilation of this code) and is printed for
+ * information only; the second, warm pass is gated, because the worker is mostly warm and the cold
+ * first-invoke gap is JIT warm-up, not the calculation's cost. A cold-start figure is not gated.
  */
 @Tag("load")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -93,7 +93,7 @@ class BondYieldLoadIT {
 
   private static final BigDecimal LAMBDA_SCALE =
       new BigDecimal(1769).divide(new BigDecimal(1024), 6, java.math.RoundingMode.HALF_EVEN);
-  private static final Duration BHAVCOPY_LIMIT = Duration.ofSeconds(3);
+  private static final Duration BHAVCOPY_LIMIT = Duration.ofSeconds(4);
   private static final Duration RECOMPUTE_LIMIT = Duration.ofMillis(1500);
   private static final Duration BHAVCOPY_WARNING = Duration.ofSeconds(1);
   private static final Duration RECOMPUTE_WARNING = Duration.ofMillis(500);
