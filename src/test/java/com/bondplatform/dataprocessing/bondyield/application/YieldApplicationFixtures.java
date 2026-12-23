@@ -88,6 +88,8 @@ final class YieldApplicationFixtures {
     @Nullable LocalDate lastFrom;
     final List<Collection<Isin>> inputReads = new ArrayList<>();
     @Nullable RuntimeException failure;
+    final Map<Isin, List<com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay>>
+        evidence = new java.util.HashMap<>();
 
     @Override
     public Map<Isin, YieldInputs> inputsFor(Collection<Isin> isins) {
@@ -103,7 +105,13 @@ final class YieldApplicationFixtures {
     @Override
     public Map<Isin, List<com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay>>
         evidenceFor(Collection<Isin> isins) {
-      throw new UnsupportedOperationException("No write reads the evidence before D-2b");
+      if (failure != null) {
+        throw failure;
+      }
+      Map<Isin, List<com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay>> requested =
+          new java.util.HashMap<>();
+      isins.forEach(isin -> requested.put(isin, evidence.getOrDefault(isin, List.of())));
+      return requested;
     }
 
     @Override

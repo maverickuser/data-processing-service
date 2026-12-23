@@ -4,7 +4,7 @@ package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
  * The fixed statements of the yield adapters (LLD section 24.1). Every value is a bound parameter.
  * The recompute role runs all of them, so each reads only what its grants allow (LLD section 23.5):
  * {@code securities}, {@code security_daily_market_summaries}, {@code security_cash_flows}, {@code
- * security_reported_trade_summaries} and {@code security_yields}.
+ * security_reported_trade_summaries}, {@code security_price_bases} and {@code security_yields}.
  */
 final class BondYieldSql {
 
@@ -111,6 +111,48 @@ final class BondYieldSql {
         price_basis_source = EXCLUDED.price_basis_source,
         vwap_yield_reason = EXCLUDED.vwap_yield_reason,
         computed_at = EXCLUDED.computed_at
+      """;
+
+  /** The stored price basis decisions of the listed bonds, by primary key (LLD section 26.6). */
+  static final String PRICE_BASES =
+      """
+      SELECT isin, price_basis, price_basis_source, evidence_through, source_clean_days,
+             source_dirty_days, inferred_points, inferred_slope, inferred_slope_error
+      FROM securities_data.security_price_bases
+      WHERE isin = ANY(:isins)
+      """;
+
+  /** Inserts a bond's decision or replaces its stored one. */
+  static final String UPSERT_PRICE_BASIS =
+      """
+      INSERT INTO securities_data.security_price_bases
+        (isin, price_basis, price_basis_source, evidence_through, source_clean_days,
+         source_dirty_days, inferred_points, inferred_slope, inferred_slope_error,
+         calculation_version, decided_at)
+      VALUES
+        (:isin, :priceBasis, :priceBasisSource, :evidenceThrough, :sourceCleanDays,
+         :sourceDirtyDays, :inferredPoints, :inferredSlope, :inferredSlopeError,
+         :calculationVersion, :decidedAt)
+      ON CONFLICT (isin) DO UPDATE SET
+        price_basis = EXCLUDED.price_basis,
+        price_basis_source = EXCLUDED.price_basis_source,
+        evidence_through = EXCLUDED.evidence_through,
+        source_clean_days = EXCLUDED.source_clean_days,
+        source_dirty_days = EXCLUDED.source_dirty_days,
+        inferred_points = EXCLUDED.inferred_points,
+        inferred_slope = EXCLUDED.inferred_slope,
+        inferred_slope_error = EXCLUDED.inferred_slope_error,
+        calculation_version = EXCLUDED.calculation_version,
+        decided_at = EXCLUDED.decided_at
+      """;
+
+  /** Relabels a bond's BSE records of one basis that name another source (LLD section 26.5). */
+  static final String RELABEL =
+      """
+      UPDATE securities_data.security_yields
+      SET price_basis_source = :priceBasisSource, computed_at = :computedAt
+      WHERE isin = :isin AND exchange_name = 'BSE' AND price_basis = :priceBasis
+        AND price_basis_source <> :priceBasisSource
       """;
 
   private BondYieldSql() {}

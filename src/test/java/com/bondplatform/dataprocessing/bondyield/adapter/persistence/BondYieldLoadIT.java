@@ -3,8 +3,10 @@ package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
+import com.bondplatform.dataprocessing.bondyield.application.PriceBasisReview;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecordBondYields;
+import com.bondplatform.dataprocessing.bondyield.application.ReviewPriceBases;
 import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
@@ -33,6 +35,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -62,11 +65,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * price on every fifth day, and one more bond of 120 cash flows with 250 BSE summaries. It then
  * runs, as one file, the history read of LLD 26.6 for the 450 bonds, a {@code PriceBasisDecider}
  * decision for each (task D-2a3) and {@code RecordBondYields} over the 450 summaries of the day (a
- * bhavcopy) and {@code RecomputeBondYields} over the 250 (an NSDL publish), each in one transaction
- * on one connection, through the real JDBC adapters. For each it prints the wall time, the thread's
- * CPU time ({@code ThreadMXBean}) and that CPU time scaled to the worker's share of a vCPU, with
- * the runner's size. The scaled time is the one gated: Lambda gives one vCPU at 1,769 MB and the
- * worker has 1,024 MB, so its CPU time is the measured one times 1,769 / 1,024.
+ * bhavcopy) and, with the bond's price basis review first (task D-2b1), {@code RecomputeBondYields}
+ * over the 250 (an NSDL publish), each in one transaction on one connection, through the real JDBC
+ * adapters. For each it prints the wall time, the thread's CPU time ({@code ThreadMXBean}) and that
+ * CPU time scaled to the worker's share of a vCPU, with the runner's size. The scaled time is the
+ * one gated: Lambda gives one vCPU at 1,769 MB and the worker has 1,024 MB, so its CPU time is the
+ * measured one times 1,769 / 1,024.
  *
  * <p>It fails when the scaled CPU time passes 4 seconds for the bhavcopy or 1.5 seconds for the
  * recompute (the requirement's 2 and 1 seconds, raised on 2026-12-21, the bhavcopy to 4 seconds on
@@ -74,7 +78,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * workload runs once cold and three times warm. The cold pass (JIT compilation of this code) and is
  * printed for information only; the median of the three warm passes is gated, because the worker is
  * mostly warm and the cold first-invoke gap is JIT warm-up, not the calculation's cost. A
- * cold-start figure is not gated.
+ * cold-start figure is not gated. Two basis changes of the bond, each recomputing its 250 summaries
+ * inside the review, are printed and not gated.
  */
 @Tag("load")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -289,10 +294,51 @@ class BondYieldLoadIT {
             "bhavcopy with history read and decisions, warm: %d bonds x up to %d cash flows x %d days"
                 .formatted(BONDS, CASH_FLOWS, SUMMARIES),
             fileRun);
+    // From D-2b1 the gated 250-summary run includes the review of the bond (LLD 26.6): its
+    // first pass stores the decision (NEW), the later ones find it UNCHANGED.
+    ReviewPriceBases review =
+        new ReviewPriceBases(
+            reads,
+            new JdbcBondPriceBases(jdbc),
+            new JdbcBondYieldStore(jdbc),
+            calculation,
+            decider);
+    Isin heavy = Isin.of(HEAVY_ISIN);
+    Supplier<YieldCounts> reviewedRecompute =
+        () ->
+            transaction.execute(
+                status -> {
+                  review.review(List.of(heavy), reads.inputsFor(List.of(heavy)), Set.of(), NOW);
+                  return recompute.recomputeFor(heavy, NOW);
+                });
     final Measurement nsdl =
         medianOfWarmPasses(
-            "recompute, warm: %d summaries of one bond".formatted(SUMMARIES),
-            () -> transaction.execute(status -> recompute.recomputeFor(Isin.of(HEAVY_ISIN), NOW)));
+            "recompute with the review, warm: %d summaries of one bond".formatted(SUMMARIES),
+            reviewedRecompute);
+    // Two basis changes, ungated (LLD 26.6, 26.10): the stored decision is set to another basis,
+    // so each review recomputes every stored summary of the bond.
+    for (int change = 1; change <= 2; change++) {
+      forceAnotherStoredBasis(jdbc);
+      AtomicReference<PriceBasisReview> changed = new AtomicReference<>();
+      Measurement basisChange =
+          measure(
+              "one basis change, %d of 2 (not gated): review recomputing %d summaries"
+                  .formatted(change, SUMMARIES),
+              () ->
+                  transaction.execute(
+                      status -> {
+                        changed.set(
+                            review.review(
+                                List.of(heavy), reads.inputsFor(List.of(heavy)), Set.of(), NOW));
+                        return YieldCounts.none();
+                      }));
+      assertThat(Objects.requireNonNull(changed.get()).counts().byChange())
+          .as("change %d is a basis change", change)
+          .containsExactly(Map.entry("BASIS_CHANGED", 1));
+      assertThat(changed.get().counts().recomputedSummaries()).isEqualTo(SUMMARIES);
+      report.add(
+          "Cost of one basis change: %d ms scaled".formatted(basisChange.scaledCpu().toMillis()));
+    }
     report.add("Decisions of the file's bonds by basis: " + decided.get());
     report.add(runnerSize());
 
@@ -322,6 +368,18 @@ class BondYieldLoadIT {
         .isLessThan(RECOMPUTE_LIMIT);
     warnAbove(bhavcopy, BHAVCOPY_WARNING);
     warnAbove(nsdl, RECOMPUTE_WARNING);
+  }
+
+  /** Stores a decision of another basis than the heavy bond's, as if its evidence had changed. */
+  private static void forceAnotherStoredBasis(NamedParameterJdbcTemplate jdbc) {
+    jdbc.update(
+        """
+        UPDATE securities_data.security_price_bases
+        SET price_basis = CASE price_basis WHEN 'ACCRETED' THEN 'CLEAN' ELSE 'ACCRETED' END,
+            price_basis_source = CASE price_basis WHEN 'ACCRETED' THEN 'DEFAULT' ELSE 'INFERRED' END
+        WHERE isin = :isin
+        """,
+        Map.of("isin", HEAVY_ISIN));
   }
 
   /** Runs the work {@link #WARM_PASSES} times and returns the pass with the median scaled CPU. */
