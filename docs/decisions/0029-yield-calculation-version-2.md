@@ -15,6 +15,6 @@ Two defects of calculation version 1 change stored figures. The price basis is d
 
 ## Consequences
 
-- LLD sections 24.3, 24.4, 24.5, 24.7, 24.8 and 26.10; golden and real-bond fixtures gain cumulative cases with a stale past entry, final-period regular bonds, and `INE039A09OG1`, `INE027E07AL1` and `INE532F07GZ4`.
+- LLD sections 24.3, 24.4, 24.5, 24.7, 24.8 and 26.10; golden and real-bond fixtures gain cumulative cases with a stale past entry, final-period regular bonds, and `INE039A09OG1`, `INE027E07AL1` and `INE020B07GX4` (in place of `INE532F07GZ4`, which has no NSDL file; amended by the owner 2026-12-23).
 - Records computed between the deploy of version 2 and the recompute mix versions 1 and 2; the read API sends each record's `calculationVersion`.
 - Tests U-YLD-17, U-YLD-19, U-YLD-26, I-YLD-13; U-YLD-04 to U-YLD-06 extended.

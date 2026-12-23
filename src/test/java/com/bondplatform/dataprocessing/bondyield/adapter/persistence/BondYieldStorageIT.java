@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.StreetCompounding;
@@ -332,6 +333,44 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
                 .query(Long.class)
                 .single())
         .isEqualTo(1);
+  }
+
+  // U-YLD-20 (the SQL window of LLD 26.6) and I-YLD-08: the history read as the recompute role
+  @ParameterizedTest
+  @CsvSource({"2028-02-29, 2027-02-28", "2027-03-31, 2026-03-31"})
+  void historyReadReturnsTheBondsOwnTwelveMonthsWithReportedPrices(
+      String latest, String startExclusive) {
+    LocalDate start = LocalDate.parse(startExclusive);
+    jdbc.sql("DELETE FROM securities_data.security_daily_market_summaries").update();
+    insertSummary(ISIN, "BSE", start, "97.00");
+    insertSummary(ISIN, "BSE", start.plusDays(1), "98.00");
+    insertSummary(ISIN, "BSE", LocalDate.parse(latest), "99.00");
+    insertSummary(ISIN, "NSE", LocalDate.parse(latest).plusDays(1), "99.50");
+    jdbc.sql(
+            "INSERT INTO securities_data.security_reported_trade_summaries (isin, trade_date,"
+                + " exchange_name, weighted_average_price, source_request_id, source_file,"
+                + " source_location, created_at, updated_at) VALUES (:isin, :date, 'BSE', 98.7500,"
+                + " :request, 'icdm.csv', '2', now(), now())")
+        .param("isin", ISIN)
+        .param("date", start.plusDays(1))
+        .param("request", UUID.randomUUID())
+        .update();
+    Session session = asRecompute();
+    JdbcBondYieldInputs inputs = new JdbcBondYieldInputs(session.template);
+
+    Map<Isin, List<BasisEvidenceDay>> read =
+        new TransactionTemplate(session.transactions)
+            .execute(status -> inputs.evidenceFor(List.of(Isin.of(ISIN), Isin.of("INE000000009"))));
+
+    List<BasisEvidenceDay> days = Objects.requireNonNull(read).get(Isin.of(ISIN));
+    assertThat(days)
+        .extracting(BasisEvidenceDay::tradeDate)
+        .as("after %s, BSE only, oldest first", startExclusive)
+        .containsExactly(start.plusDays(1), LocalDate.parse(latest));
+    assertThat(Objects.requireNonNull(days).getFirst().weightedAveragePrice())
+        .isEqualByComparingTo("98.75");
+    assertThat(days.getLast().weightedAveragePrice()).isNull();
+    assertThat(read.get(Isin.of("INE000000009"))).isEmpty();
   }
 
   // I-YLD-08, failure injection: a lock held elsewhere

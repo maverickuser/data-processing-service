@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
+import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -26,6 +27,16 @@ public interface BondYieldInputs {
    *     flows and no dates
    */
   Map<Isin, YieldInputs> inputsFor(Collection<Isin> isins);
+
+  /**
+   * Reads every listed bond's evidence window in one statement (LLD section 26.6): its BSE
+   * summaries with a trade date in {@code (L − 12 months, L]}, {@code L} the bond's own latest BSE
+   * trade date, each with that day's reported weighted average price if one is stored.
+   *
+   * @param isins the bonds; duplicates are read once
+   * @return one entry per listed bond, oldest day first; empty for a bond without a BSE summary
+   */
+  Map<Isin, List<BasisEvidenceDay>> evidenceFor(Collection<Isin> isins);
 
   /**
    * Reads one bond's BSE summaries, oldest first.

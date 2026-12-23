@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -76,6 +77,57 @@ class JdbcBondYieldInputsTest {
     assertThat(second.cashFlows()).isEmpty();
     assertThat(second.allotmentDate()).isNull();
     assertThat(second.redemptionDate()).isNull();
+  }
+
+  @Test
+  void readsNoEvidenceForNoBonds() {
+    assertThat(inputs.evidenceFor(List.of())).isEmpty();
+
+    verifyNoInteractions(jdbc);
+  }
+
+  @Test
+  void groupsEvidenceDaysByBondInOneStatementAndGivesBondsWithoutSummaryNoDays()
+      throws SQLException {
+    ResultSet reported = evidenceRow("2026-12-17");
+    when(reported.getBigDecimal("weighted_average_price")).thenReturn(new BigDecimal("99.8000"));
+    ResultSet bare = mock(ResultSet.class);
+    when(bare.getString("isin")).thenReturn("INE000000001");
+    when(bare.getObject("trade_date", LocalDate.class)).thenReturn(LocalDate.of(2026, 12, 18));
+    ResultSet unlisted = evidenceRow("2026-12-18");
+    when(unlisted.getString("isin")).thenReturn("INE000000003");
+    feed(BondYieldSql.EVIDENCE_WINDOWS, reported, bare, unlisted);
+
+    Map<Isin, List<BasisEvidenceDay>> read = inputs.evidenceFor(List.of(FIRST, SECOND, FIRST));
+
+    assertThat(read.keySet()).containsExactly(FIRST, SECOND);
+    assertThat(read.get(FIRST))
+        .containsExactly(
+            new BasisEvidenceDay(
+                LocalDate.of(2026, 12, 17),
+                new BigDecimal("1012.50"),
+                new BigDecimal("1000.00"),
+                BigInteger.valueOf(40),
+                BigInteger.valueOf(3),
+                new BigDecimal("99.8000")),
+            new BasisEvidenceDay(LocalDate.of(2026, 12, 18), null, null, null, null, null));
+    assertThat(read.get(SECOND)).isEmpty();
+    ArgumentCaptor<SqlParameterSource> bound = ArgumentCaptor.forClass(SqlParameterSource.class);
+    verify(jdbc)
+        .query(eq(BondYieldSql.EVIDENCE_WINDOWS), bound.capture(), any(RowCallbackHandler.class));
+    assertThat((String[]) bound.getValue().getValue("isins"))
+        .containsExactly("INE000000001", "INE000000002");
+  }
+
+  private static ResultSet evidenceRow(String tradeDate) throws SQLException {
+    ResultSet row = mock(ResultSet.class);
+    when(row.getString("isin")).thenReturn("INE000000001");
+    when(row.getObject("trade_date", LocalDate.class)).thenReturn(LocalDate.parse(tradeDate));
+    when(row.getBigDecimal("close_price")).thenReturn(new BigDecimal("1012.50"));
+    when(row.getBigDecimal("face_value")).thenReturn(new BigDecimal("1000.00"));
+    when(row.getBigDecimal("traded_volume")).thenReturn(new BigDecimal("40"));
+    when(row.getBigDecimal("number_of_trades")).thenReturn(new BigDecimal("3"));
+    return row;
   }
 
   @Test

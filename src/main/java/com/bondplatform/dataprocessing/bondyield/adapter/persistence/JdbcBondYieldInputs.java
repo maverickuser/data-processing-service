@@ -1,11 +1,13 @@
 package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
 
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
+import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -76,6 +78,40 @@ public class JdbcBondYieldInputs implements BondYieldInputs {
           isin, new YieldInputs(flows.getOrDefault(isin.value(), List.of()), known[0], known[1]));
     }
     return inputs;
+  }
+
+  @Override
+  public Map<Isin, List<BasisEvidenceDay>> evidenceFor(Collection<Isin> isins) {
+    Map<Isin, List<BasisEvidenceDay>> evidence = new LinkedHashMap<>();
+    isins.forEach(isin -> evidence.put(isin, new ArrayList<>()));
+    if (isins.isEmpty()) {
+      return evidence;
+    }
+    MapSqlParameterSource parameters =
+        new MapSqlParameterSource()
+            .addValue("isins", isins.stream().map(Isin::value).distinct().toArray(String[]::new));
+    jdbc.query(
+        BondYieldSql.EVIDENCE_WINDOWS,
+        parameters,
+        row -> {
+          List<BasisEvidenceDay> days =
+              evidence.get(Isin.of(Objects.requireNonNull(row.getString("isin"))));
+          if (days != null) {
+            days.add(
+                new BasisEvidenceDay(
+                    Objects.requireNonNull(row.getObject("trade_date", LocalDate.class)),
+                    row.getBigDecimal("close_price"),
+                    row.getBigDecimal("face_value"),
+                    wholeOf(row.getBigDecimal("traded_volume")),
+                    wholeOf(row.getBigDecimal("number_of_trades")),
+                    row.getBigDecimal("weighted_average_price")));
+          }
+        });
+    return evidence;
+  }
+
+  private static @Nullable BigInteger wholeOf(@Nullable BigDecimal value) {
+    return value == null ? null : value.toBigIntegerExact();
   }
 
   @Override
