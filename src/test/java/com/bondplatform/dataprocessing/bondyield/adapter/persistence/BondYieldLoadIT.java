@@ -71,9 +71,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * <p>It fails when the scaled CPU time passes 4 seconds for the bhavcopy or 1.5 seconds for the
  * recompute (the requirement's 2 and 1 seconds, raised on 2026-12-21, the bhavcopy to 4 seconds on
  * 2026-12-23; LLD 24.6), and prints a warning above the design's 1 second and 0.5 seconds. Each
- * workload runs twice. The first pass is cold (JIT compilation of this code) and is printed for
- * information only; the second, warm pass is gated, because the worker is mostly warm and the cold
- * first-invoke gap is JIT warm-up, not the calculation's cost. A cold-start figure is not gated.
+ * workload runs once cold and three times warm. The cold pass (JIT compilation of this code) and is
+ * printed for information only; the median of the three warm passes is gated, because the worker is
+ * mostly warm and the cold first-invoke gap is JIT warm-up, not the calculation's cost. A
+ * cold-start figure is not gated.
  */
 @Tag("load")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
