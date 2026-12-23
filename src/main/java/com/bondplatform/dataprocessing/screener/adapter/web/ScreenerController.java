@@ -2,9 +2,11 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondDetailQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondListQuery;
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondPositionQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.FacetsQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.VolumesQuery;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondPosition;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.InvalidPageTokenException;
@@ -26,8 +28,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves the screener list and facets (LLD sections 20.7 and 20.8), only when the read routes are
- * on. {@link ScreenerOriginFilter} has already accepted the request and marked the response {@code
+ * Serves the screener list and facets (LLD sections 20.7 and 20.8), one bond's details, volumes and
+ * position (sections 20.12 to 20.14), only when the read routes are on. {@link
+ * ScreenerOriginFilter} has already accepted the request and marked the response {@code
  * Cache-Control: no-store}, which every problem keeps; a {@code 200} replaces it with {@code
  * public, max-age=60} (LLD section 20.10). No CORS header is ever written.
  *
@@ -54,6 +57,7 @@ public class ScreenerController {
   private final GetScreenerFacets getFacets;
   private final GetScreenerBondDetail getBondDetail;
   private final GetScreenerVolumes getVolumes;
+  private final GetScreenerBondPosition getPosition;
 
   /** Creates the controller. */
   public ScreenerController(
@@ -61,12 +65,14 @@ public class ScreenerController {
       ListScreenerBonds listBonds,
       GetScreenerFacets getFacets,
       GetScreenerBondDetail getBondDetail,
-      GetScreenerVolumes getVolumes) {
+      GetScreenerVolumes getVolumes,
+      GetScreenerBondPosition getPosition) {
     this.parser = parser;
     this.listBonds = listBonds;
     this.getFacets = getFacets;
     this.getBondDetail = getBondDetail;
     this.getVolumes = getVolumes;
+    this.getPosition = getPosition;
   }
 
   /**
@@ -172,6 +178,41 @@ public class ScreenerController {
       throw new ApiProblemException(
           ProblemType.NOT_FOUND, "The bond has no issuer name on record.");
     }
+  }
+
+  /**
+   * Answers where a bond stands in the flat list for the list's filters and sort, with its
+   * neighbours (LLD section 20.14, decision 0025).
+   *
+   * @param isin the path segment
+   * @param query the list's filters, {@code sort}, {@code order} and {@code volumePeriod}
+   * @param request the request, which keeps the details the request log needs
+   * @throws ApiProblemException {@code 400} for a refused ISIN or query, {@code 404} when the bond
+   *     is not a row of the serving copy
+   */
+  @GetMapping(
+      path = "/v1/screener/bonds/{isin}/position",
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<ScreenerBondPositionResponse> position(
+      @PathVariable("isin") String isin,
+      @RequestParam MultiValueMap<String, String> query,
+      HttpServletRequest request) {
+    BondPositionQuery parsed = parser.parseBondPosition(isin, query);
+    ScreenerRequestDetails.ofPosition(parsed.filters(), parsed.sort()).storeIn(request);
+    return cacheable(
+        ScreenerBondPositionResponse.of(
+            parsed.isin(),
+            getPosition
+                .find(
+                    parsed.isin(),
+                    parsed.filters(),
+                    parsed.sort(),
+                    parsed.order(),
+                    parsed.volumePeriod())
+                .orElseThrow(
+                    () ->
+                        new ApiProblemException(
+                            ProblemType.NOT_FOUND, "No screener bond has this ISIN."))));
   }
 
   private static <T> ResponseEntity<T> cacheable(T body) {

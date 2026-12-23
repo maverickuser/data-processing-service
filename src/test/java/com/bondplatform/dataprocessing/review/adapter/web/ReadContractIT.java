@@ -93,6 +93,8 @@ class ReadContractIT extends PostgresIntegrationTest {
     check(http, JOB, 404, get(JOB, unknownJob));
     check(http, ERRORS, 200, get(ERRORS, csvJob.toString()));
     check(http, ERRORS, 200, get(ERRORS, jsonJob.toString()));
+    // A JobError of a withheld field has no rawValue and still holds to the schema
+    assertThat(bodies.getLast()).contains("guaranteed_by").doesNotContain("987654321");
     check(http, ERRORS, 200, get(ERRORS, jsonJob.toString()).param("isin", ISIN));
     check(http, ERRORS, 200, get(ERRORS, failedJob.toString()));
     check(http, ERRORS, 400, get(ERRORS, jsonJob.toString()).param("pageToken", "changed"));
@@ -238,6 +240,13 @@ class ReadContractIT extends PostgresIntegrationTest {
             run,
             List.of(
                 JsonEvidence.read(JsonEvidence.WITH_ERRORS, List.of(JsonEvidence.IGNORED)),
+                // 1.9.0 (decision 0022): a guarantor name of the wrong type, its raw value withheld
+                JsonEvidence.read(
+                    """
+                    {"instrumentsVo": {"creditEnhancement": {"guaranteeDetails": [
+                      {"guaranteedBy": 987654321, "guaranteePercent": "100"}]}}}
+                    """,
+                    List.of()),
                 JsonEvidence.skipped()));
     jobRuns.completeRun(
         job,

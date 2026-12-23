@@ -40,6 +40,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
   private static final String FACETS = "/v1/screener/facets";
   private static final String BOND = "/v1/screener/bonds/{isin}";
   private static final String VOLUMES = "/v1/screener/bonds/{isin}/volumes";
+  private static final String POSITION = "/v1/screener/bonds/{isin}/position";
 
   @Autowired private DataSource dataSource;
 
@@ -116,6 +117,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
     check(VOLUMES, 403, sendAsIs(get(URI.create(bond(isin('C', 1)) + "/volumes"))));
     check(VOLUMES, 404, send(get(URI.create(bond(isin('Z', 9)) + "/volumes"))));
     check(VOLUMES, 404, send(get(URI.create(bond(isin('C', 3)) + "/volumes?scope=ISSUER"))));
+    bondPageFields();
     unavailable();
     tokensThatCannotFit();
 
@@ -126,6 +128,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
                 .filter(response -> !response.equals(FACETS + " 500"))
                 .filter(response -> !response.equals(BOND + " 500"))
                 .filter(response -> !response.equals(VOLUMES + " 500"))
+                .filter(response -> !response.equals(POSITION + " 500"))
                 .toList());
   }
 
@@ -170,6 +173,86 @@ class ScreenerContractIT extends ScreenerHttpTest {
         .update();
   }
 
+  /**
+   * Decisions 0024 and 0025 (1.9.0): the bond page fields set and null on rows, facets and details
+   * (a corporate guarantor named, a personal one with nothing named, options with and without a
+   * first date), and the position route with a position, with a null position, and its problems.
+   */
+  private void bondPageFields() throws Exception {
+    jdbc.sql(
+            """
+            UPDATE securities_data.securities
+            SET security_name = 'TWO 8.75 NCD', former_issuer_name_1 = 'ONE BOND ISSUER',
+                industry_basic = 'Bank', tax_free = 'Yes', issuer_cin = 'L65922MH2009PLC000001',
+                issuer_nature = 'Bank', industry_macro = 'Financial Services',
+                issue_mode = 'Public Issue', subscription_opening_date = DATE '2024-03-01',
+                income_tax_section = '10(15)', guarantee_status = 'Guaranteed',
+                redemption_type = 'Full Redemption', call_option_deadline = '16.03.2027',
+                put_option_deadline = 'At the end of 36 Months'
+            WHERE isin = :isin
+            """)
+        .param("isin", isin('C', 1))
+        .update();
+    jdbc.sql(
+            """
+            UPDATE securities_data.security_daily_market_summaries
+            SET security_short_name = 'TWO8.75' WHERE isin = :isin
+            """)
+        .param("isin", isin('C', 1))
+        .update();
+    for (String[] guarantee :
+        List.of(
+            new String[] {"PARENT LIMITED", "Corporate"}, new String[] {"A PERSON", "Personal"})) {
+      jdbc.sql(
+              """
+              INSERT INTO securities_data.security_guarantees
+                (id, isin, guaranteed_by, guarantee_nature, other_details, guarantee_percent,
+                 source_request_id, source_file, source_location, first_recorded_at)
+              VALUES (:id, :isin, :by, :nature, 'deed', 50, :request, 'a.json', '$.g',
+                      clock_timestamp())
+              """)
+          .param("id", UUID.randomUUID())
+          .param("isin", isin('C', 1))
+          .param("by", guarantee[0])
+          .param("nature", guarantee[1])
+          .param("request", UUID.randomUUID())
+          .update();
+    }
+    advance(Duration.ofHours(2));
+    JsonNode rows =
+        JSON.readTree(
+            check(
+                BONDS,
+                200,
+                send(
+                    get(
+                        URI.create(
+                            BONDS
+                                + "?industry=Bank&industryNotKnown=true&taxTreatment=TAX_FREE"
+                                + "&taxTreatment=NOT_KNOWN&sharesListed=LISTED"
+                                + "&sharesListed=NOT_KNOWN")))));
+    assertThat(rows.at("/items/0/bseShortName").asString()).isEqualTo("TWO8.75");
+    check(FACETS, 200, send(get(URI.create(FACETS + "?industry=Bank&industryNotKnown=true"))));
+    JsonNode detail = JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 1)))))));
+    assertThat(detail.at("/guarantee/guarantors/1/name").isNull()).isTrue();
+    assertThat(detail.at("/redemption/callOption/firstDate").asString()).isEqualTo("2027-03-16");
+    assertThat(detail.at("/redemption/putOption/firstDate").isNull()).isTrue();
+    JsonNode placed =
+        JSON.readTree(
+            check(
+                POSITION,
+                200,
+                send(get(URI.create(bond(isin('C', 1)) + "/position?sort=coupon&q=two")))));
+    assertThat(placed.get("position").asInt()).isPositive();
+    JsonNode outside =
+        JSON.readTree(
+            check(POSITION, 200, send(get(URI.create(bond(isin('C', 4)) + "/position")))));
+    assertThat(outside.get("position").isNull()).isTrue();
+    check(POSITION, 400, send(get(URI.create(bond(isin('C', 1)) + "/position?groupBy=issuer"))));
+    check(POSITION, 403, sendAsIs(get(URI.create(bond(isin('C', 1)) + "/position"))));
+    check(POSITION, 404, send(get(URI.create(bond(isin('Z', 9)) + "/position"))));
+  }
+
   /** A copy that cannot load is a {@code 503} on both routes. */
   private void unavailable() throws Exception {
     advance(Duration.ofHours(2));
@@ -183,6 +266,7 @@ class ScreenerContractIT extends ScreenerHttpTest {
         }
         check(BOND, 503, send(get(URI.create(bond(isin('C', 1))))));
         check(VOLUMES, 503, send(get(URI.create(bond(isin('C', 1)) + "/volumes"))));
+        check(POSITION, 503, send(get(URI.create(bond(isin('C', 1)) + "/position"))));
       } finally {
         locker.rollback();
       }

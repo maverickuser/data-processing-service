@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondDetailQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondListQuery;
+import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.BondPositionQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.FacetsQuery;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser.VolumesQuery;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
@@ -20,8 +21,10 @@ import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerFilters;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerListOptions;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSort;
+import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.SortOrder;
 import com.bondplatform.dataprocessing.screener.domain.Structure;
+import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
@@ -568,6 +571,150 @@ class ScreenerQueryParserTest {
         Arguments.of(isin, Map.of("quantity", List.of("-1")), notValid("quantity")),
         Arguments.of(isin, Map.of("quantity", List.of(MARKER)), notValid("quantity")),
         Arguments.of(isin, Map.of("quantity", List.of("1", "2")), oneValue("quantity")));
+  }
+
+  /**
+   * U-SCR-37 and U-SCR-40, the parser part (decision 0024): the industry group and the two chip
+   * groups are read on the list, the facets and the position route, de-duplicated, and each counted
+   * as one filter row.
+   */
+  @Test
+  void readsIndustryTaxTreatmentAndSharesListedOnEveryFilterRoute() {
+    Map<String, List<String>> query = new LinkedHashMap<>();
+    query.put("industry", List.of("Housing Finance Company", "Bank", "Bank"));
+    query.put("industryNotKnown", List.of("true"));
+    query.put("taxTreatment", names(TaxTreatment.values()));
+    query.put("sharesListed", List.of("NOT_LISTED", "LISTED"));
+
+    for (ScreenerFilters filters :
+        List.of(
+            parser.parseBondList(query).filters(),
+            parser.parseFacets(query).filters(),
+            parser.parseBondPosition("INE831R08076", query).filters())) {
+      assertThat(filters.industries()).containsExactlyInAnyOrder("Housing Finance Company", "Bank");
+      assertThat(filters.industryNotKnown()).isTrue();
+      assertThat(filters.taxTreatments()).containsExactly(TaxTreatment.values());
+      assertThat(filters.sharesListed())
+          .containsExactly(SharesListed.LISTED, SharesListed.NOT_LISTED);
+      assertThat(filters.activeGroupCount()).isEqualTo(3);
+    }
+    assertThat(parse("industryNotKnown", "false").industryNotKnown()).isFalse();
+    assertThat(parse("industryNotKnown", "true").activeGroupCount()).isEqualTo(1);
+    assertThat(parse("industry", "Bank").activeGroupCount()).isEqualTo(1);
+    assertThat(parse("taxTreatment", "TAXABLE").taxTreatments())
+        .containsExactly(TaxTreatment.TAXABLE);
+    assertThat(parse("sharesListed", "NOT_KNOWN").sharesListed())
+        .containsExactly(SharesListed.NOT_KNOWN);
+  }
+
+  /** U-SCR-37: twenty industries of 256 characters are the caps, each kept as sent. */
+  @Test
+  void acceptsTwentyIndustriesOfTwoHundredFiftySixCharacters() {
+    List<String> industries =
+        IntStream.range(0, 20).mapToObj(i -> String.format("%03d", i) + "x".repeat(253)).toList();
+
+    assertThat(industries).allMatch(name -> name.length() == 256);
+    assertThat(parser.parseBondList(Map.of("industry", industries)).filters().industries())
+        .containsExactlyInAnyOrderElementsOf(industries);
+  }
+
+  @ParameterizedTest
+  @MethodSource("refusedBondPageFilters")
+  void refusesBondPageFiltersNamingAtMostTheParameter(
+      Map<String, List<String>> query, String detail) {
+    for (Runnable route :
+        List.<Runnable>of(
+            () -> parser.parseBondList(query),
+            () -> parser.parseFacets(query),
+            () -> parser.parseBondPosition("INE831R08076", query))) {
+      ApiProblemException problem = catchThrowableOfType(ApiProblemException.class, route::run);
+      assertThat(problem.type()).isEqualTo(ProblemType.INVALID_REQUEST);
+      assertThat(problem.detail()).isEqualTo(detail).doesNotContain(MARKER);
+    }
+  }
+
+  static Stream<Arguments> refusedBondPageFilters() {
+    return Stream.of(
+        refused(
+            Map.of("industry", IntStream.range(0, 21).mapToObj(i -> MARKER + i).toList()),
+            "The industry parameter has too many values."),
+        refused(Map.of("industry", List.of("")), notValid("industry")),
+        refused(Map.of("industry", List.of(MARKER + "x".repeat(254))), tooLong("industry")),
+        refused(Map.of("industryNotKnown", List.of(MARKER)), notValid("industryNotKnown")),
+        refused(Map.of("industryNotKnown", List.of("TRUE")), notValid("industryNotKnown")),
+        refused(Map.of("industryNotKnown", List.of("true", "false")), oneValue("industryNotKnown")),
+        refused(Map.of("taxTreatment", List.of("TAX_FREE", MARKER)), notValid("taxTreatment")),
+        refused(Map.of("taxTreatment", List.of("tax_free")), notValid("taxTreatment")),
+        refused(Map.of("sharesListed", List.of(MARKER)), notValid("sharesListed")),
+        refused(Map.of("sharesListed", List.of("listed")), notValid("sharesListed")));
+  }
+
+  /**
+   * U-SCR-39 (decision 0025): the position route reads the ISIN in upper case, every list filter
+   * and the list's sort, order and volume period with the list's defaults.
+   */
+  @Test
+  void readsThePositionQueryAsTheListReadsIt() {
+    Map<String, List<String>> query = new LinkedHashMap<>();
+    query.put("q", List.of(" abhfl "));
+    query.put("ratingGrade", List.of("AA"));
+    query.put("couponMin", List.of("7.5"));
+    query.put("priceMax", List.of("100000"));
+    query.put("creditEnhanced", List.of("true"));
+    query.put("sort", List.of("volume"));
+    query.put("volumePeriod", List.of("3M"));
+
+    BondPositionQuery position = parser.parseBondPosition("ine831r08076", query);
+    BondListQuery list = parser.parseBondList(query);
+
+    assertThat(position.isin()).isEqualTo(Isin.of("INE831R08076"));
+    assertThat(position.filters()).isEqualTo(list.filters());
+    assertThat(position.sort()).isEqualTo(ScreenerSort.VOLUME);
+    assertThat(position.order()).isEqualTo(list.options().order());
+    assertThat(position.volumePeriod()).isEqualTo(VolumePeriod.THREE_MONTHS);
+
+    BondPositionQuery defaults = parser.parseBondPosition("INE831R08076", Map.of());
+    assertThat(defaults.filters()).isEqualTo(ScreenerFilters.NONE);
+    assertThat(defaults.sort()).isEqualTo(ScreenerSort.RATING);
+    assertThat(defaults.order()).isEqualTo(SortOrder.ASC);
+    assertThat(defaults.volumePeriod()).isEqualTo(VolumePeriod.ONE_MONTH);
+    assertThat(parser.parseBondPosition("INE831R08076", Map.of("sort", List.of("ytm"))).order())
+        .isEqualTo(SortOrder.DESC);
+  }
+
+  @ParameterizedTest
+  @MethodSource("refusedPositionQueries")
+  void refusesPositionQueryNamingAtMostTheParameter(
+      String isin, Map<String, List<String>> query, String detail) {
+    ApiProblemException problem =
+        catchThrowableOfType(
+            ApiProblemException.class, () -> parser.parseBondPosition(isin, query));
+
+    assertThat(problem.type()).isEqualTo(ProblemType.INVALID_REQUEST);
+    assertThat(problem.detail()).isEqualTo(detail).doesNotContain(MARKER);
+  }
+
+  static Stream<Arguments> refusedPositionQueries() {
+    String isin = "INE831R08076";
+    return Stream.of(
+        Arguments.of(isin, Map.of("groupBy", List.of("issuer")), notAccepted("groupBy")),
+        Arguments.of(isin, Map.of("group", List.of("n")), notAccepted("group")),
+        Arguments.of(isin, Map.of("pageToken", List.of("")), notAccepted("pageToken")),
+        Arguments.of(isin, Map.of("quantity", List.of("1")), notAccepted("quantity")),
+        Arguments.of(isin, Map.of("issuerSearch", List.of("a")), notAccepted("issuerSearch")),
+        Arguments.of(isin, Map.of(MARKER, List.of("1")), "The query has an unknown parameter."),
+        Arguments.of(isin, Map.of("sort", List.of(MARKER)), notValid("sort")),
+        Arguments.of(isin, Map.of("order", List.of("up")), notValid("order")),
+        Arguments.of(isin, Map.of("volumePeriod", List.of("13M")), notValid("volumePeriod")),
+        Arguments.of(isin, Map.of("sort", List.of("rating", "coupon")), oneValue("sort")),
+        Arguments.of(
+            isin, Map.of("couponMin", List.of("2"), "couponMax", List.of("1")), exceed("coupon")),
+        Arguments.of(
+            isin,
+            Map.of("issuer", twentyOneIssuers()),
+            "The issuer parameter has too many values."),
+        Arguments.of("INE831R0807", Map.of(), "The isin path segment is not valid."),
+        Arguments.of("INE831R0807-", Map.of(), "The isin path segment is not valid."));
   }
 
   private void assertRefusedFacets(Map<String, List<String>> query, String detail) {

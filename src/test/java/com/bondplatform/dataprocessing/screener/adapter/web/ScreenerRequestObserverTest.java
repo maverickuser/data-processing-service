@@ -15,8 +15,10 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerRequestObserver.Outcome;
+import com.bondplatform.dataprocessing.screener.application.DatedBondPosition;
 import com.bondplatform.dataprocessing.screener.application.DatedScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
+import com.bondplatform.dataprocessing.screener.application.GetScreenerBondPosition;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerVolumes;
 import com.bondplatform.dataprocessing.screener.application.ListScreenerBonds;
@@ -25,6 +27,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerCopyHolder;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyUnavailableException;
 import com.bondplatform.dataprocessing.screener.domain.Backing;
+import com.bondplatform.dataprocessing.screener.domain.BondPosition;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroup;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
@@ -132,6 +135,7 @@ class ScreenerRequestObserverTest {
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
   private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);
   private final GetScreenerVolumes getVolumes = mock(GetScreenerVolumes.class);
+  private final GetScreenerBondPosition getPosition = mock(GetScreenerBondPosition.class);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final List<Logger> loggers =
       List.of(
@@ -484,7 +488,12 @@ class ScreenerRequestObserverTest {
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
                 new ScreenerController(
-                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail, getVolumes))
+                    new ScreenerQueryParser(),
+                    listBonds,
+                    getFacets,
+                    getBondDetail,
+                    getVolumes,
+                    getPosition))
             .addFilters(observer(), failing)
             .build();
 
@@ -567,6 +576,71 @@ class ScreenerRequestObserverTest {
     assertNothingQuoted();
   }
 
+  /**
+   * U-SCR-08 and I-OPS-05 (decision 0025): a position is logged as route and mode position with its
+   * sort and filter count and page size 0, and recorded with {@code Route=position}; the line holds
+   * neither the ISIN nor a neighbour's.
+   */
+  @Test
+  void positionLogsRoutePositionWithSortAndFilterCountButNoIsin() throws Exception {
+    String neighbour = "INE020B08BU9";
+    when(getPosition.find(any(), any(), any(), any(), any()))
+        .thenReturn(
+            Optional.of(
+                new DatedBondPosition(
+                    null,
+                    LocalDate.parse("2026-11-28"),
+                    new BondPosition(1, 2, null, bond(neighbour)))));
+
+    MockHttpServletResponse response =
+        send(
+            get(
+                "/v1/screener/bonds/"
+                    + ISIN
+                    + "/position?sort=volume&industry="
+                    + MARKER
+                    + "&taxTreatment=TAX_FREE"));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(fields(requestLine()))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "route", "position",
+                "status", "200",
+                "outcome", "SUCCESS",
+                "refreshed", "false",
+                "durationMs", "0",
+                "pageSize", "0",
+                "activeFilterGroups", "2",
+                "mode", "position",
+                "sort", "volume"));
+    assertThat(metrics.of(Metric.SCREENER_REQUEST))
+        .containsExactly(
+            new Recorded(
+                Metric.SCREENER_REQUEST, 1, Map.of("Route", "position", "Outcome", "SUCCESS")));
+    assertThat(metrics.of(Metric.SCREENER_LATENCY))
+        .containsExactly(
+            new Recorded(
+                Metric.SCREENER_LATENCY, 0, Map.of("Route", "position", "Refreshed", "false")));
+    assertNothingQuoted();
+    assertThat(log.list).noneMatch(event -> fields(event).toString().contains(neighbour));
+  }
+
+  /** U-SCR-08 (decision 0025): a refused position query has the route and no mode. */
+  @Test
+  void refusedPositionLogsRoutePositionWithoutMode() throws Exception {
+    MockHttpServletResponse response =
+        send(get("/v1/screener/bonds/" + ISIN + "/position?groupBy=issuer"));
+
+    assertThat(response.getStatus()).isEqualTo(400);
+    assertThat(fields(requestLine()))
+        .containsEntry("route", "position")
+        .containsEntry("outcome", "CLIENT_ERROR")
+        .containsEntry("mode", "null")
+        .containsEntry("activeFilterGroups", "0");
+    verifyNoInteractions(getPosition);
+  }
+
   @Test
   void onlyTheTwoScreenerRoutesAreObserved() throws Exception {
     send(get("/v1/screener/other"));
@@ -599,6 +673,14 @@ class ScreenerRequestObserverTest {
     assertThat(routeOf("/v1/screener/bonds/x/volumes/")).isNull();
     assertThat(routeOf("/v1/screener/bonds/x/other")).isNull();
     assertThat(routeOf("/v1/screener/bonds/x/y/volumes")).isNull();
+    // Decision 0025: a bond's position is the route "position"
+    assertThat(routeOf("/v1/screener/bonds/INE831R08076/position")).isEqualTo("position");
+    assertThat(routeOf("/v1/screener//bonds/INE831R08076;x=1/Position")).isEqualTo("position");
+    assertThat(routeOf("/v1/screener/bonds/AB%2FCDEFGHIJK/position")).isEqualTo("position");
+    assertThat(routeOf("/v1/screener/bonds/position")).isEqualTo("bond");
+    assertThat(routeOf("/v1/screener/bonds/x/position/")).isNull();
+    assertThat(routeOf("/v1/screener/bonds/x/y/position")).isNull();
+    assertThat(routeOf("/v1/screener/bonds/x/positions")).isNull();
   }
 
   private static @Nullable String routeOf(String path) {
@@ -623,7 +705,12 @@ class ScreenerRequestObserverTest {
     MockMvc http =
         MockMvcBuilders.standaloneSetup(
                 new ScreenerController(
-                    new ScreenerQueryParser(), listBonds, getFacets, getBondDetail, getVolumes))
+                    new ScreenerQueryParser(),
+                    listBonds,
+                    getFacets,
+                    getBondDetail,
+                    getVolumes,
+                    getPosition))
             .setControllerAdvice(
                 new GlobalExceptionHandler(new ProblemDetailFactory(UUID::randomUUID)))
             .addFilters(new SecurityHeadersFilter(), observer(), originFilter())
