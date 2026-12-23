@@ -1,4 +1,4 @@
-# Seven functions from one package (LLD section 23.1). Each has its own IAM role holding only the
+# Eight functions from one package (LLD section 23.1). Each has its own IAM role holding only the
 # AWS actions its code calls, and logs in to PostgreSQL only as its own database role.
 
 locals {
@@ -57,6 +57,15 @@ locals {
       timeout     = 900
       reserved    = 1
       db_role     = "processing_yield_recompute"
+      environment = {}
+    }
+    # No trigger, route, schedule or Lambda permission: only the owner's "Reprocess sources"
+    # workflow invokes it, by its live alias (LLD sections 23.1 and 25.5). It reads no file.
+    source-reprocess = {
+      handler     = "SourceReprocessHandler"
+      timeout     = 300
+      reserved    = 1
+      db_role     = "processing_reprocess"
       environment = {}
     }
     # Logs in as the master user from the RDS-managed secret, never with an IAM token.
@@ -150,6 +159,12 @@ locals {
     }]
     retention       = []
     yield-recompute = []
+    source-reprocess = [{
+      Sid      = "SendReprocessJobsToTheProcessingQueue"
+      Effect   = "Allow"
+      Action   = ["sqs:SendMessage"]
+      Resource = [aws_sqs_queue.processing.arn]
+    }]
     migration = [{
       Sid      = "ReadTheMasterSecret"
       Effect   = "Allow"

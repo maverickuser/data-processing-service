@@ -2,13 +2,15 @@ package com.bondplatform.dataprocessing.lambda;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -21,6 +23,9 @@ import com.bondplatform.dataprocessing.admission.domain.ReprocessLabel;
 import com.bondplatform.dataprocessing.admission.domain.ReprocessStopReason;
 import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 
 /** U-ADM-07, the handler's input cases and answer (decision 0026, LLD 25.5 and 25.6). */
 class SourceReprocessHandlerTest {
@@ -294,7 +300,10 @@ class SourceReprocessHandlerTest {
     when(readmit.readmit(any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("A reprocess identity is held by another job"));
 
-    assertThatIllegalStateException().isThrownBy(() -> handle(reprocess("NSDL", SECRET, null)));
+    assertThatThrownBy(() -> handle(reprocess("NSDL", SECRET, null)))
+        .isExactlyInstanceOf(SourceReprocessHandler.ReprocessBatchFailed.class)
+        .hasMessage("Reprocess batch failed, exceptionClass=java.lang.IllegalStateException")
+        .hasNoCause();
 
     assertThat(log.list).hasSize(1);
     assertThat(log.list.get(0).getFormattedMessage())
@@ -304,10 +313,77 @@ class SourceReprocessHandlerTest {
         .doesNotContain(SECRET, "reprocess:");
   }
 
+  // R1 (review of #162): an IllegalArgumentException from inside the work, after the input was
+  // accepted, is a failed batch, not invalid input: it logs the WARN and its message never leaves.
+  @Test
+  void illegalArgumentAfterTheInputWasAcceptedFailsTheBatch() {
+    when(readmit.readmit(any(), any(), any(), any()))
+        .thenThrow(new IllegalArgumentException("bad row for reprocess:" + SECRET + ":job"));
+
+    assertThatThrownBy(() -> handle(reprocess("BSE", SECRET, null)))
+        .isExactlyInstanceOf(SourceReprocessHandler.ReprocessBatchFailed.class)
+        .hasMessage("Reprocess batch failed, exceptionClass=java.lang.IllegalArgumentException")
+        .hasNoCause();
+
+    assertThat(log.list)
+        .singleElement()
+        .satisfies(
+            line -> {
+              assertThat(line.getLevel()).isEqualTo(Level.WARN);
+              assertThat(line.getFormattedMessage())
+                  .isEqualTo(
+                      "Reprocess batch failed, mode=reprocessSources,"
+                          + " exceptionClass=java.lang.IllegalArgumentException");
+            });
+  }
+
+  // R2 (review of #162): a database failure's message, SQL and key never reach the log or the
+  // runtime's error report, which prints the thrown exception's message, stack trace and causes.
+  @Test
+  void databaseFailureRethrowsOnlyItsType() {
+    String detail =
+        "ERROR: duplicate key value violates unique constraint; Key (idempotency_key)=(reprocess:"
+            + SECRET
+            + ":trade-date:2026-10-01) already exists; SQL [insert into ingestion_requests ...]";
+    when(readmit.readmit(any(), any(), any(), any()))
+        .thenThrow(new DataIntegrityViolationException(detail, new SQLException(detail)));
+
+    Throwable thrown = catchThrowable(() -> handle(reprocess("BSE", SECRET, null)));
+
+    assertThat(thrown)
+        .isExactlyInstanceOf(SourceReprocessHandler.ReprocessBatchFailed.class)
+        .hasNoCause()
+        .hasMessage(
+            "Reprocess batch failed,"
+                + " exceptionClass=org.springframework.dao.DataIntegrityViolationException");
+    StringWriter report = new StringWriter();
+    thrown.printStackTrace(new PrintWriter(report));
+    assertThat(report.toString()).doesNotContain(SECRET, "reprocess:", "SQL", "Key (");
+    assertThat(log.list).hasSize(1);
+    assertThat(log.list.get(0).getFormattedMessage()).doesNotContain(SECRET, "reprocess:", "SQL");
+    assertThat(log.list.get(0).getThrowableProxy()).isNull();
+  }
+
+  @Test
+  void refetchFailureFailsTheBatchOfItsMode() {
+    when(refetch.page(any())).thenThrow(new IllegalArgumentException("INE000000A01"));
+
+    assertThatThrownBy(() -> handle(refetchFrom(null)))
+        .isExactlyInstanceOf(SourceReprocessHandler.ReprocessBatchFailed.class)
+        .hasMessageNotContaining("INE000000A01");
+
+    assertThat(log.list.get(0).getFormattedMessage())
+        .isEqualTo(
+            "Reprocess batch failed, mode=listRefetch,"
+                + " exceptionClass=java.lang.IllegalArgumentException");
+  }
+
   @Test
   void invalidInputLogsNothing() {
     assertThatIllegalArgumentException().isThrownBy(() -> handle(reprocess("X", SECRET, null)));
+    assertThatIllegalArgumentException().isThrownBy(() -> handle(refetchFrom("x")));
 
     assertThat(log.list).isEmpty();
+    verifyNoInteractions(readmit, refetch);
   }
 }

@@ -15,8 +15,10 @@ locals {
   metric_namespace = "BondPlatform/DataProcessing"
 }
 
+# Every function but source-reprocess: its run is manual and watched through the workflow, which
+# fails on a failed invocation, so no alarm is added for it (LLD section 25.6).
 resource "aws_cloudwatch_metric_alarm" "function_errors" {
-  for_each            = local.functions
+  for_each            = { for name, function in local.functions : name => function if name != "source-reprocess" }
   alarm_name          = "${local.name}-${each.key}-errors"
   alarm_description   = "The ${each.key} function failed an invocation."
   namespace           = "AWS/Lambda"
