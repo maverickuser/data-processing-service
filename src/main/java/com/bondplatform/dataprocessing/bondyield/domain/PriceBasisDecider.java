@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -79,24 +80,32 @@ public final class PriceBasisDecider {
    * @throws IllegalArgumentException when {@code days} is empty or repeats a trade date
    */
   public PriceBasisDecision decide(YieldInputs inputs, Collection<BasisEvidenceDay> days) {
+    return decide(inputs, days, PriceBasisDecider::assess);
+  }
+
+  /** {@link #decide} with the days assessed by {@code assessor}; tests pass the per-day methods. */
+  PriceBasisDecision decide(
+      YieldInputs inputs,
+      Collection<BasisEvidenceDay> days,
+      BiFunction<AccrualTimeline, List<BasisEvidenceDay>, List<Assessed>> assessor) {
     List<BasisEvidenceDay> window = window(days);
     LocalDate through = window.getLast().tradeDate();
     AccrualTimeline timeline = AccrualTimeline.of(inputs);
     List<Point> building = new ArrayList<>();
+    boolean latestCumulative = false;
     if (timeline.hasCouponDate()) {
-      for (BasisEvidenceDay day : window) {
-        LocalDate settlement = SettlementDate.of(day.tradeDate());
-        if (timeline.buildsAt(settlement, day.faceValue())) {
-          timeline
-              .accruedAt(settlement)
-              .ifPresent(accrued -> building.add(Point.of(day, settlement, accrued)));
+      for (Assessed day : assessor.apply(timeline, window)) {
+        BigDecimal accrued = day.accrued();
+        if (day.builds() && accrued != null) {
+          building.add(Point.of(day.day(), day.settlement(), day.period(), accrued));
+          latestCumulative = day.cumulative();
         }
       }
     }
     if (building.isEmpty()) {
       return decision(PriceBasis.CLEAN, PriceBasisSource.DEFAULT, through, 0, 0, null);
     }
-    if (timeline.cumulativeAt(building.getLast().settlement())) {
+    if (latestCumulative) {
       return decision(PriceBasis.ACCRETED, PriceBasisSource.INFERRED, through, 0, 0, null);
     }
     List<PriceBasis> votes = building.stream().flatMap(point -> point.vote().stream()).toList();
@@ -106,7 +115,7 @@ public final class PriceBasisDecider {
     if (reported.isPresent()) {
       return decision(reported.get(), PriceBasisSource.SOURCE, through, clean, dirty, null);
     }
-    Fit fit = fit(timeline, building);
+    Fit fit = fit(building);
     Optional<PriceBasis> inferred =
         fit == null
             ? Optional.empty()
@@ -160,14 +169,14 @@ public final class PriceBasisDecider {
    * digits for the variation. Empty without enough points, without a coupon boundary, or when the
    * fit is singular.
    */
-  static @Nullable Fit fit(AccrualTimeline timeline, List<Point> building) {
+  static @Nullable Fit fit(List<Point> building) {
     List<Point> points = new ArrayList<>();
     Map<LocalDate, Integer> perPeriod = new HashMap<>();
     for (Point point : building) {
-      Optional<LocalDate> period = timeline.periodOf(point.settlement());
-      if (point.fits() && period.isPresent()) {
+      LocalDate period = point.period();
+      if (point.fits() && period != null) {
         points.add(point);
-        perPeriod.merge(period.get(), 1, Integer::sum);
+        perPeriod.merge(period, 1, Integer::sum);
       }
     }
     long periods = perPeriod.values().stream().filter(n -> n >= MINIMUM_POINTS_PER_PERIOD).count();
@@ -253,6 +262,77 @@ public final class PriceBasisDecider {
     return sum;
   }
 
+  /**
+   * Assesses each day of a window, oldest first, as {@link AccrualTimeline}'s per-day methods would
+   * (LLD section 26.4, "Days and runs"): the days are split into runs of one build key (the
+   * breakpoints on or before {@code S}, the face value and the coupon dates after {@code S}); the
+   * build check, the cumulative test and the coupon period are computed at each run's first day and
+   * reused for the run; {@code A} is evaluated at each day's own {@code S}.
+   */
+  static List<Assessed> assess(AccrualTimeline timeline, List<BasisEvidenceDay> window) {
+    List<LocalDate> breakpoints = timeline.breakpoints();
+    List<Assessed> assessed = new ArrayList<>();
+    int passed = 0;
+    @Nullable RunKey key = null;
+    boolean builds = false;
+    boolean cumulative = false;
+    Optional<AccruedInterest> period = Optional.empty();
+    for (BasisEvidenceDay day : window) {
+      LocalDate settlement = SettlementDate.of(day.tradeDate());
+      while (passed < breakpoints.size() && !breakpoints.get(passed).isAfter(settlement)) {
+        passed++;
+      }
+      RunKey next = new RunKey(passed, day.faceValue(), timeline.couponDatesAfter(settlement));
+      if (!next.equals(key)) {
+        key = next;
+        builds = timeline.buildsAt(settlement, day.faceValue());
+        cumulative = timeline.cumulativeAt(settlement);
+        period = timeline.periodAt(settlement);
+      }
+      BigDecimal accrued =
+          cumulative
+              ? BigDecimal.ZERO
+              : period
+                  .filter(found -> found.amount() != null)
+                  .map(found -> found.at(settlement))
+                  .orElse(null);
+      assessed.add(
+          new Assessed(
+              day,
+              settlement,
+              builds,
+              cumulative,
+              period.map(AccruedInterest::next).orElse(null),
+              accrued));
+    }
+    return assessed;
+  }
+
+  /**
+   * The build key of a run: the breakpoints on or before {@code S}, the face value (by {@code
+   * equals}, scale included) and the coupon dates after {@code S}.
+   */
+  private record RunKey(
+      int breakpointsPassed, @Nullable BigDecimal faceValue, List<LocalDate> couponsAfter) {}
+
+  /**
+   * One day as the per-day methods of {@link AccrualTimeline} see it.
+   *
+   * @param day the summary
+   * @param settlement its settlement date {@code S}
+   * @param builds {@link AccrualTimeline#buildsAt}
+   * @param cumulative {@link AccrualTimeline#cumulativeAt}
+   * @param period {@link AccrualTimeline#periodOf}, or {@code null}
+   * @param accrued {@link AccrualTimeline#accruedAt}, or {@code null}
+   */
+  record Assessed(
+      BasisEvidenceDay day,
+      LocalDate settlement,
+      boolean builds,
+      boolean cumulative,
+      @Nullable LocalDate period,
+      @Nullable BigDecimal accrued) {}
+
   /** The days of the window, oldest first. */
   private static List<BasisEvidenceDay> window(Collection<BasisEvidenceDay> days) {
     List<BasisEvidenceDay> sorted =
@@ -291,24 +371,31 @@ public final class PriceBasisDecider {
   record Fit(int points, BigDecimal slope, BigDecimal slopeError) {}
 
   /**
-   * A building day: its close {@code c} and accrued interest {@code a} per ₹100 of face value
-   * ({@code null} without a close or a face value above 0), and its reported price {@code w}.
+   * A building day: its coupon period {@code N}, its close {@code c} and accrued interest {@code a}
+   * per ₹100 of face value ({@code null} without a close or a face value above 0), and its reported
+   * price {@code w}.
    */
   record Point(
       BasisEvidenceDay day,
       LocalDate settlement,
+      @Nullable LocalDate period,
       @Nullable BigDecimal close,
       @Nullable BigDecimal accrued) {
 
-    static Point of(BasisEvidenceDay day, LocalDate settlement, BigDecimal accruedInterest) {
+    static Point of(
+        BasisEvidenceDay day,
+        LocalDate settlement,
+        @Nullable LocalDate period,
+        BigDecimal accruedInterest) {
       BigDecimal face = day.faceValue();
       if (face == null || face.signum() <= 0) {
-        return new Point(day, settlement, null, null);
+        return new Point(day, settlement, period, null, null);
       }
       BigDecimal close = day.closePrice();
       return new Point(
           day,
           settlement,
+          period,
           close == null ? null : close.multiply(HUNDRED).divide(face, CONTEXT),
           accruedInterest.multiply(HUNDRED).divide(face, CONTEXT));
     }

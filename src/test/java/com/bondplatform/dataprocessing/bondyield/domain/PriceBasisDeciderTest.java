@@ -355,7 +355,7 @@ class PriceBasisDeciderTest {
               .add(new BigDecimal("1.5").multiply(t))
               .add(new BigDecimal("0.8").multiply(a))
               .add(e);
-      points.add(new Point(day(day, null, null, 5, 2, null), day, c, a));
+      points.add(new Point(day(day, null, null, 5, 2, null), day, null, c, a));
     }
 
     PriceBasisDecider.Fit fit = java.util.Objects.requireNonNull(PriceBasisDecider.fitted(points));
@@ -373,12 +373,17 @@ class PriceBasisDeciderTest {
     for (int i = 0; i < 10; i++, day = next(day)) {
       constantAccrual.add(
           new Point(
-              day(day, null, null, 5, 2, null), day, BigDecimal.valueOf(100 + i), BigDecimal.ONE));
+              day(day, null, null, 5, 2, null),
+              day,
+              null,
+              BigDecimal.valueOf(100 + i),
+              BigDecimal.ONE));
       if (i < 3) {
         threePoints.add(
             new Point(
                 day(day, null, null, 5, 2, null),
                 day,
+                null,
                 BigDecimal.valueOf(100 + i * i),
                 BigDecimal.valueOf((long) i * i * i)));
       }
@@ -661,7 +666,7 @@ class PriceBasisDeciderTest {
             10,
             3,
             reported);
-    return Point.of(day, SettlementDate.of(trade), new BigDecimal(accrued));
+    return Point.of(day, SettlementDate.of(trade), null, new BigDecimal(accrued));
   }
 
   private static BasisEvidenceDay withTrades(
