@@ -419,9 +419,9 @@ def cumulative_at(cal, resolved, coupons, kept, s):
         return True
     interest = [x[3] for x in resolved if x[0] == "Interest" and x[2] == last_full]
     redeemed = [x[3] for x in kept if x[0] in cal.PRINCIPAL and p < x[2] <= last_full]
-    if not interest or interest[0] is None or any(a is None for a in redeemed) or sum(redeemed) <= 0:
+    if not interest or any(a is None for a in interest) or any(a is None for a in redeemed) or sum(redeemed) <= 0:
         return False
-    return interest[0] * 365 / (sum(redeemed) * days) > Decimal("0.50")
+    return sum(interest) * 365 / (sum(redeemed) * days) > Decimal("0.50")
 
 
 def real_fixture(cal, b, trade=REAL_TRADE_DATE, s=REAL_SETTLEMENT):

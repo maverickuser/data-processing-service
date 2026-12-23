@@ -135,7 +135,22 @@ public final class AccrualTimeline {
     }
     long days = ChronoUnit.DAYS.between(previous.get(), lastFull);
     return days > LONGEST_REGULAR_PERIOD_DAYS
-        || finalInterestIsLarge(after.getFirst().amount(), settlement, previous.get(), lastFull);
+        || finalInterestIsLarge(finalInterest(after), settlement, previous.get(), lastFull);
+  }
+
+  /**
+   * The final interest {@code I}: the sum of the interest amounts due on the final date, or {@code
+   * null} if any of them is not stored. Resolution keeps one {@code INTEREST} entry per due date
+   * today, but the rule does not depend on it.
+   *
+   * @param onFinalDate the coupons due on the final date
+   * @return {@code I}, or {@code null} when unknown
+   */
+  static @Nullable BigDecimal finalInterest(List<StoredCashFlow> onFinalDate) {
+    if (onFinalDate.stream().anyMatch(coupon -> coupon.amount() == null)) {
+      return null;
+    }
+    return ResolvedPayments.total(onFinalDate);
   }
 
   /** Whether {@code I × 365 ÷ (R × days)} is above 0.50, with {@code R} the kept redemptions. */

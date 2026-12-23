@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.bondyield.domain;
 
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.RECORDED;
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.date;
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.flow;
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.full;
@@ -139,6 +140,39 @@ class AccrualTimelineTest {
     assertThat(yearlyBond("500").cumulativeAt(SETTLEMENT)).isFalse();
     assertThat(yearlyBond("501").cumulativeAt(SETTLEMENT)).isTrue();
     assertThat(yearlyBond("600").cumulativeAt(SETTLEMENT)).isTrue();
+  }
+
+  // U-YLD-17, review R3: I is the sum of every interest amount due on the final date
+  @Test
+  void finalInterestSumsEveryInterestEntryOnTheFinalDate() {
+    assertThat(
+            AccrualTimeline.finalInterest(
+                List.of(interest("2027-03-01", "300"), interest("2027-03-01", "300.50"))))
+        .isEqualByComparingTo("600.50");
+    assertThat(
+            AccrualTimeline.finalInterest(
+                List.of(interest("2027-03-01", "300"), interest("2027-03-01", null))))
+        .isNull();
+  }
+
+  // U-YLD-17, review R3: two stored entries on the final date resolve to the later recorded one
+  @Test
+  void twoInterestEntriesOnTheFinalDateResolveToTheLatestBeforeTheTest() {
+    // the later recorded entry replaces the earlier (CashFlowScheduler.latestPerEvent): 600 is
+    // 0.60 a year (cumulative), 300 is 0.30 (regular); a sum of both (0.90) would call both
+    // cumulative
+    assertThat(twoFinalEntries("300", "600").cumulativeAt(SETTLEMENT)).isTrue();
+    assertThat(twoFinalEntries("600", "300").cumulativeAt(SETTLEMENT)).isFalse();
+  }
+
+  private static AccrualTimeline twoFinalEntries(String earlier, String later) {
+    return timeline(
+        "2020-01-01",
+        "2027-03-01",
+        interest("2026-03-01", "100"),
+        flow("Interest", "2027-03-01", null, earlier, RECORDED),
+        flow("Interest", "2027-03-01", null, later, RECORDED.plusSeconds(60)),
+        full("2027-03-01", "1000"));
   }
 
   private static AccrualTimeline yearlyBond(String finalInterest) {
