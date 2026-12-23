@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -32,8 +33,9 @@ import org.springframework.context.ConfigurableApplicationContext;
  * "label", "afterGroup"}}} and {@code {"listRefetch": {"afterIsin"}}}; any other shape fails the
  * invocation with a message naming the member and never a value. A reprocess run starts no group
  * once 4 minutes of the function's 5 have passed. Each invocation that answers ends with the line
- * {@code Reprocess batch}; one that fails logs {@code Reprocess batch failed} with the exception's
- * type alone, never the label or a key.
+ * {@code Reprocess batch}; one that fails after its input was accepted logs {@code Reprocess batch
+ * failed} and is failed with the exception's type alone, never the label, a key or a database
+ * detail.
  */
 public class SourceReprocessHandler
     implements RequestHandler<Map<String, Object>, Map<String, Object>> {
@@ -73,6 +75,13 @@ public class SourceReprocessHandler
     this.clock = clock;
   }
 
+  /**
+   * Validates the event, then runs it. Invalid input fails with an {@link IllegalArgumentException}
+   * naming the member and logs nothing; any failure after the input was accepted logs {@code
+   * Reprocess batch failed} and fails with a {@link ReprocessBatchFailed} carrying only the
+   * original exception's type, so neither the log nor the runtime's error report holds a label, a
+   * reprocess key, SQL or a database detail.
+   */
   @Override
   public Map<String, Object> handleRequest(@Nullable Map<String, Object> event, Context context) {
     if (event == null || event.size() != 1) {
@@ -81,29 +90,39 @@ public class SourceReprocessHandler
     }
     Instant started = clock.instant();
     String mode = event.keySet().iterator().next();
+    Supplier<Map<String, Object>> work = accepted(event, mode, started);
     try {
-      if (REPROCESS.equals(mode)) {
-        return reprocess(
-            members(event, REPROCESS, Set.of("dataset", "label", "afterGroup")), started);
-      }
-      if (REFETCH.equals(mode)) {
-        return listRefetch(members(event, REFETCH, Set.of("afterIsin")), started);
-      }
+      return work.get();
     } catch (RuntimeException e) {
-      if (!(e instanceof IllegalArgumentException)) {
-        LOG.warn(
-            "Reprocess batch failed, mode={}, exceptionClass={}", mode, e.getClass().getName());
-      }
-      throw e;
+      String exceptionClass = e.getClass().getName();
+      LOG.warn("Reprocess batch failed, mode={}, exceptionClass={}", mode, exceptionClass);
+      throw new ReprocessBatchFailed(exceptionClass);
+    }
+  }
+
+  /** Validates every member of the event and returns its work, not yet started. */
+  private Supplier<Map<String, Object>> accepted(
+      Map<String, Object> event, String mode, Instant started) {
+    if (REPROCESS.equals(mode)) {
+      Map<?, ?> members = members(event, REPROCESS, Set.of("dataset", "label", "afterGroup"));
+      ReprocessDataset dataset = datasetOf(members.get("dataset"));
+      ReprocessLabel label = labelOf(members.get("label"));
+      OrderingGroup afterGroup = groupOf(dataset, members.get("afterGroup"));
+      return () -> reprocess(dataset, label, afterGroup, started);
+    }
+    if (REFETCH.equals(mode)) {
+      Isin afterIsin = isinOf(members(event, REFETCH, Set.of("afterIsin")).get("afterIsin"));
+      return () -> listRefetch(afterIsin, started);
     }
     throw new IllegalArgumentException(
         "A reprocess event has exactly one member, " + REPROCESS + " or " + REFETCH);
   }
 
-  private Map<String, Object> reprocess(Map<?, ?> members, Instant started) {
-    ReprocessDataset dataset = datasetOf(members.get("dataset"));
-    ReprocessLabel label = labelOf(members.get("label"));
-    OrderingGroup afterGroup = groupOf(dataset, members.get("afterGroup"));
+  private Map<String, Object> reprocess(
+      ReprocessDataset dataset,
+      ReprocessLabel label,
+      @Nullable OrderingGroup afterGroup,
+      Instant started) {
     ReadmissionBatch batch = readmit.readmit(dataset, label, afterGroup, started.plus(BUDGET));
     ReadmissionCounts counts = batch.counts();
     LOG.info(
@@ -134,8 +153,8 @@ public class SourceReprocessHandler
     return answer;
   }
 
-  private Map<String, Object> listRefetch(Map<?, ?> members, Instant started) {
-    RefetchList.Page page = refetch.page(isinOf(members.get("afterIsin")));
+  private Map<String, Object> listRefetch(@Nullable Isin afterIsin, Instant started) {
+    RefetchList.Page page = refetch.page(afterIsin);
     LOG.info(
         "Reprocess batch, mode={}, isins={}, done={}, durationMs={}",
         REFETCH,
@@ -232,5 +251,18 @@ public class SourceReprocessHandler
 
   private long millisSince(Instant started) {
     return Duration.between(started, clock.instant()).toMillis();
+  }
+
+  /**
+   * The failure of an invocation whose input was accepted. Its message names only the type of the
+   * exception it replaces, and it keeps no cause, so the runtime's error report holds no value.
+   */
+  public static final class ReprocessBatchFailed extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    /** Creates the failure naming the type of the exception it replaces. */
+    ReprocessBatchFailed(String exceptionClass) {
+      super("Reprocess batch failed, exceptionClass=" + exceptionClass);
+    }
   }
 }

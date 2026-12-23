@@ -47,14 +47,14 @@ locals {
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       },
       {
-        Sid       = "OnlyAdmissionAndSweeperSend"
+        Sid       = "OnlyAdmissionSweeperAndReprocessSend"
         Effect    = "Deny"
         Principal = "*"
         Action    = "sqs:SendMessage"
         Resource  = aws_sqs_queue.processing.arn
         Condition = {
           ArnNotEquals = {
-            "aws:PrincipalArn" = [aws_iam_role.function["submission-api"].arn, aws_iam_role.function["outbox-sweeper"].arn]
+            "aws:PrincipalArn" = [aws_iam_role.function["submission-api"].arn, aws_iam_role.function["outbox-sweeper"].arn, aws_iam_role.function["source-reprocess"].arn]
           }
         }
       },

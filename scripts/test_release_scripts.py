@@ -485,5 +485,202 @@ class RecomputeYieldsScriptTest(unittest.TestCase):
         self.assertIn("without finishing", result.stdout)
 
 
+FAKE_SLEEP = """#!/usr/bin/env bash
+echo "$*" >> "$SLEEP_CALLS"
+"""
+
+
+def reprocess_answer(done, next_group, stop_reason=None, admitted=1):
+    return {"done": done, "nextGroup": next_group, "stopReason": stop_reason, "admitted": admitted,
+            "alreadyAdmitted": 0, "previouslyFailed": 0, "skipped": 0, "unsent": 0, "delivered": 0}
+
+
+def refetch_answer(done, next_isin, isins):
+    return {"done": done, "nextIsin": next_isin, "isins": isins}
+
+
+class ReprocessSourcesScriptTest(unittest.TestCase):
+    """U-ADM-09: the owner's reprocess loop (LLD section 25.5) against a scripted fake AWS CLI."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = Path(self.directory.name)
+        fake = root / "aws"
+        fake.write_text(FAKE_RECOMPUTE_AWS, encoding="utf-8")
+        fake.chmod(0o755)
+        sleep = root / "fake-sleep"
+        sleep.write_text(FAKE_SLEEP, encoding="utf-8")
+        sleep.chmod(0o755)
+        self.calls = root / "calls"
+        self.sleeps = root / "sleeps"
+        self.answers = root / "answers.json"
+        self.refetch = root / "refetch-isins.txt"
+        self.environment = os.environ.copy()
+        self.environment.update(
+            PATH=f"{root}:{os.environ['PATH']}", AWS_CALLS=str(self.calls), ANSWERS=str(self.answers),
+            SLEEP=str(sleep), SLEEP_CALLS=str(self.sleeps), REFETCH_FILE=str(self.refetch),
+        )
+
+    def run_script(self, answers, *args):
+        self.answers.write_text(json.dumps(answers), encoding="utf-8")
+        self.environment["ANSWERS_ALL"] = json.dumps(answers)
+        return subprocess.run(
+            ["bash", str(ROOT / "reprocess_sources.sh"), "processor-source-reprocess", *args],
+            env=self.environment, capture_output=True, text=True, check=False,
+        )
+
+    def reprocess(self, answers, after=""):
+        return self.run_script(answers, "reprocess", "BSE", "run-1", after)
+
+    def invocations(self):
+        return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
+
+    def waits(self):
+        return self.sleeps.read_text(encoding="utf-8").splitlines() if self.sleeps.exists() else []
+
+    def test_loops_with_next_group_until_done_and_never_retries(self):
+        result = self.reprocess([
+            reprocess_answer(False, "trade-date:2026-10-01", "TIME_BUDGET"),
+            reprocess_answer(False, "trade-date:2026-10-02", "CATCH_UP_LIMIT"),
+            reprocess_answer(True, None),
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.invocations()
+        self.assertEqual(len(calls), 3)
+        self.assertIn('"afterGroup":null', calls[0])
+        self.assertIn('"afterGroup":"trade-date:2026-10-01"', calls[1])
+        self.assertIn('"afterGroup":"trade-date:2026-10-02"', calls[2])
+        for call in calls:
+            self.assertIn("--function-name processor-source-reprocess", call)
+            self.assertIn("--qualifier live", call)
+            self.assertIn("--invocation-type RequestResponse", call)
+            self.assertIn("--cli-read-timeout 360", call)
+            self.assertIn("AWS_MAX_ATTEMPTS=1", call)
+            self.assertIn('"dataset":"BSE","label":"run-1"', call)
+        self.assertEqual(self.waits(), [])
+        self.assertIn("stopReason=TIME_BUDGET admitted=1", result.stdout)
+        self.assertIn("Reprocess finished.", result.stdout)
+
+    def test_resumes_after_the_given_group(self):
+        result = self.reprocess([reprocess_answer(True, None)], "trade-date:2026-10-05")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('"afterGroup":"trade-date:2026-10-05"', self.invocations()[0])
+
+    def test_refuses_malformed_input_before_any_call(self):
+        for args in (["reprocess", "NSE", "run-1", ""], ["reprocess", "BSE", "Run_1", ""],
+                     ["reprocess", "BSE", "run-1", "isin:INE000000A01"], ["reprocess", "NSDL", "run-1", "trade-date:2026-10-01"],
+                     ["other"]):
+            with self.subTest(args=args):
+                result = self.run_script([reprocess_answer(True, None)], *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.invocations(), [])
+
+    def test_temporary_failure_waits_thirty_seconds_and_continues(self):
+        result = self.reprocess([
+            reprocess_answer(False, None, "LOCK_TIMEOUT", 0),
+            reprocess_answer(False, "trade-date:2026-10-01", "DATABASE_ERROR"),
+            reprocess_answer(True, None),
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.waits(), ["30", "30"])
+        self.assertEqual(len(self.invocations()), 3)
+
+    def test_three_temporary_failures_in_a_row_without_a_committed_group_fail(self):
+        stuck = reprocess_answer(False, "trade-date:2026-10-01", "LOCK_TIMEOUT", 0)
+        result = self.reprocess([
+            reprocess_answer(False, "trade-date:2026-10-01", "DATABASE_ERROR"),
+            stuck, stuck, reprocess_answer(True, None),
+        ])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 3)
+        self.assertEqual(self.waits(), ["30", "30"])
+        self.assertIn("Three temporary failures", result.stdout)
+        self.assertIn("after_group='trade-date:2026-10-01'", result.stdout)
+
+    def test_a_committed_group_resets_the_temporary_count(self):
+        result = self.reprocess([
+            reprocess_answer(False, None, "LOCK_TIMEOUT", 0),
+            reprocess_answer(False, None, "LOCK_TIMEOUT", 0),
+            reprocess_answer(False, "trade-date:2026-10-01", "LOCK_TIMEOUT"),
+            reprocess_answer(False, "trade-date:2026-10-01", "LOCK_TIMEOUT", 0),
+            reprocess_answer(True, None),
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len(self.invocations()), 5)
+
+    def test_send_failed_stops_with_the_last_next_group_and_the_runbook(self):
+        result = self.reprocess([
+            reprocess_answer(False, "trade-date:2026-10-01", "TIME_BUDGET"),
+            reprocess_answer(False, "trade-date:2026-10-03", "SEND_FAILED"),
+            reprocess_answer(True, None),
+        ])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 2)
+        self.assertIn("SEND_FAILED", result.stdout)
+        self.assertIn("after_group='trade-date:2026-10-03'", result.stdout)
+        self.assertIn("22:00 IST sweep", result.stdout)
+        self.assertIn("runbook step 6", result.stdout)
+
+    def test_a_failed_invocation_stops_with_the_last_next_group(self):
+        self.environment["INVOKE_EXIT"] = "1"
+        result = self.reprocess([reprocess_answer(True, None)], "trade-date:2026-10-02")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 1)
+        self.assertIn("after_group='trade-date:2026-10-02'", result.stdout)
+
+    def test_a_function_error_stops_the_script(self):
+        self.environment["FUNCTION_ERROR_AT"] = "2"
+        result = self.reprocess([
+            reprocess_answer(False, "trade-date:2026-10-01", "TIME_BUDGET"),
+            reprocess_answer(True, None), reprocess_answer(True, None),
+        ])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 2)
+        self.assertIn("Reprocess batch failed", result.stdout)
+        self.assertIn("after_group='trade-date:2026-10-01'", result.stdout)
+
+    def test_an_answer_of_the_wrong_shape_stops_the_script(self):
+        for answer in ({"done": "yes"}, reprocess_answer(True, None, "TIME_BUDGET"),
+                       reprocess_answer(False, "trade-date:2026-10-01", None),
+                       reprocess_answer(False, "x", "OTHER")):
+            with self.subTest(answer=answer):
+                self.calls.write_text("", encoding="utf-8")
+                result = self.reprocess([answer, reprocess_answer(True, None)])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(self.invocations()), 1)
+                self.assertIn("unexpected shape", result.stdout)
+
+    def test_the_loop_is_bounded(self):
+        self.environment["MAX_INVOCATIONS"] = "2"
+        result = self.reprocess([reprocess_answer(False, "trade-date:2026-10-01", "TIME_BUDGET")] * 3)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 2)
+
+    def test_list_refetch_writes_every_isin_to_the_artifact_file(self):
+        result = self.run_script([
+            refetch_answer(False, "INE000000A02", ["INE000000A01", "INE000000A02"]),
+            refetch_answer(True, None, ["INE000000A03"]),
+        ], "list-refetch")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.invocations()
+        self.assertIn('"afterIsin":null', calls[0])
+        self.assertIn('"afterIsin":"INE000000A02"', calls[1])
+        for call in calls:
+            self.assertIn("--cli-read-timeout 360", call)
+            self.assertIn("AWS_MAX_ATTEMPTS=1", call)
+        self.assertEqual(self.refetch.read_text(encoding="utf-8").splitlines(), ["INE000000A01", "INE000000A02", "INE000000A03"])
+
+    def test_list_refetch_stops_on_a_failure_or_a_wrong_shape(self):
+        result = self.run_script([refetch_answer(False, None, [])], "list-refetch")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected shape", result.stdout)
+        self.calls.write_text("", encoding="utf-8")
+        self.environment["INVOKE_EXIT"] = "1"
+        result = self.run_script([refetch_answer(True, None, [])], "list-refetch")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.invocations()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

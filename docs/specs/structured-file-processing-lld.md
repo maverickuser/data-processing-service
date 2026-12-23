@@ -2800,7 +2800,7 @@ Agreed 2026-10-02. The service runs on AWS Lambda and API Gateway instead of ECS
 
 ### 23.1 Functions
 
-One build artifact (a single Java application) is deployed as seven Lambda functions (six before decision 0020) that differ only in their handler and settings (the seventh, source reprocess, since decision 0026). All run in the private subnets of the shared VPC, on arm64 with SnapStart.
+One build artifact (a single Java application) is deployed as eight Lambda functions (six before decision 0020, seven before decision 0026) that differ only in their handler and settings (the eighth, source reprocess, since decision 0026). All run in the private subnets of the shared VPC, on arm64 with SnapStart.
 
 | Function | Trigger | Responsibility | Timeout | Concurrency |
 |---|---|---|---|---|
@@ -3193,13 +3193,13 @@ Runbook (owner):
 
 ### 25.6 Observability
 
-- Per group, after its transaction commits: INFO `Stored job readmitted` with `jobId` (the new or existing reprocess job), `originalJobId`, `dataset` and `outcome` (`ADMITTED`, `ALREADY_ADMITTED` or `PREVIOUSLY_FAILED`); a `SKIPPED` group logs nothing. A failed send logs WARN `Reprocess event not sent` with `jobId`. A failed catch-up send logs the same line with the `jobId` of the event's payload. Each invocation ends with INFO `Reprocess batch` with `mode`, `dataset`, the six counts, `done`, `stopReason` and `durationMs`; a `listRefetch` invocation's line has `mode`, `isins` (how many), `done` and `durationMs`. An invocation that fails after its input was accepted logs WARN `Reprocess batch failed` with `mode` and `exceptionClass` only, never the label or a reprocess key; invalid input logs nothing of its own (the runtime reports the exception's message, which names the member only). No line holds a label, a reprocess key, `nextGroup`, an ISIN outside `jobId`'s job, or a source value.
+- Per group, after its transaction commits: INFO `Stored job readmitted` with `jobId` (the new or existing reprocess job), `originalJobId`, `dataset` and `outcome` (`ADMITTED`, `ALREADY_ADMITTED` or `PREVIOUSLY_FAILED`); a `SKIPPED` group logs nothing. A failed send logs WARN `Reprocess event not sent` with `jobId`. A failed catch-up send logs the same line with the `jobId` of the event's payload. Each invocation ends with INFO `Reprocess batch` with `mode`, `dataset`, the six counts, `done`, `stopReason` and `durationMs`; a `listRefetch` invocation's line has `mode`, `isins` (how many), `done` and `durationMs`. An invocation that fails after its input was accepted logs WARN `Reprocess batch failed` with `mode` and `exceptionClass` only, never the label or a reprocess key; invalid input logs nothing of its own (the runtime reports the exception's message, which names the member only). The input is validated before any work starts, so only invalid input fails with `IllegalArgumentException`; any later failure, an `IllegalArgumentException` from the work included, is rethrown to the runtime as `SourceReprocessHandler.ReprocessBatchFailed`, whose message names only the original exception's type and which keeps no cause, so the runtime's error report holds no SQL, database detail, label or key (D-3b2 review R1, R2). No line holds a label, a reprocess key, `nextGroup`, an ISIN outside `jobId`'s job, or a source value.
 - Metric `ReadmittedJobs` (Count, `Dataset` and `Outcome`; section 23.8). The readmitted jobs then record `JobOutcome` and `RunDuration` like every job.
-- No alarm is added: the run is manual and watched by the owner through the workflow's output; failures of the jobs it admits raise the existing `JobOutcome` `FAILED` alarm.
+- No alarm is added, and the per-function `errors` alarm of section 23.8 leaves this function out: the run is manual and watched by the owner through the workflow's output; failures of the jobs it admits raise the existing `JobOutcome` `FAILED` alarm.
 
 ### 25.7 Security
 
-- The function's IAM role has `sqs:SendMessage` on the processing queue, `rds-db:connect` as `processing_reprocess`, and its logs and network interfaces, nothing else: no S3 permission, because it reads no file.
+- The function's IAM role has `sqs:SendMessage` on the processing queue, `rds-db:connect` as `processing_reprocess`, and its logs and network interfaces, nothing else: no S3 permission, because it reads no file. The processing queue's policy, which refuses a send from any other principal, names this role beside the submission function's and the sweeper's (`infra/application/queues.tf`; added by D-3c, without it the grant could not send).
 - `processing_reprocess` is created by V16 in the pattern of V5 (a login role with `rds_iam`) with the privileges of section 23.5.
 - No permission of data-fetch-service changes: its bucket policy only refuses requests without TLS, and the worker's existing grant `ReadFetchedFiles` reads the manifests and files, as it does for every job.
 - The invocation payload is validated as above; the label is limited to `[a-z0-9-]` so it cannot alter the event identity's form.

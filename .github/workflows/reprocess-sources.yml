@@ -1,0 +1,108 @@
+name: Reprocess sources
+# The owner's reprocess of stored source files under the current contracts, and the list of ISINs
+# to fetch again (LLD section 25.5, decision 0026). Agents never run it. Nothing else can invoke the
+# function: it has no trigger. Never start a reprocess run between 20:00 and 22:00 IST: the day's
+# bhavcopy arrives then and the 22:00 IST sweep fails any job waiting an hour (runbook step 3).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: reprocess (admit stored jobs again) or list-refetch (the ISINs to fetch again)
+        required: true
+        default: reprocess
+        type: choice
+        options: [reprocess, list-refetch]
+      dataset:
+        description: BSE first, then NSDL (reprocess mode only). Not between 20:00 and 22:00 IST.
+        required: true
+        default: BSE
+        type: choice
+        options: [BSE, NSDL]
+      label:
+        description: The run's label, 1 to 40 of a-z, 0-9 and - (reprocess mode only). Reuse it to resume.
+        required: false
+        default: ''
+        type: string
+      after_group:
+        description: >-
+          Resume after this group (the printed nextGroup of a stopped run). Leave empty to start
+          from the first group; nothing is admitted twice.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+# Shares the deployment's group, so a deployment never moves the alias under a running reprocess.
+concurrency:
+  group: data-processing-service-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  STATE_BUCKET: data-processing-service-terraform-state
+
+jobs:
+  reprocess:
+    name: Reprocess stored sources or list the refetch
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    environment: prod
+    steps:
+      - name: Require the deployment role
+        env:
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AWS_ROLE_TO_ASSUME" ]; then
+            echo '::error::AWS_ROLE_TO_ASSUME must be configured'
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Terraform
+        env:
+          TERRAFORM_SHA256: dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/terraform.zip"
+          curl -fsSLo "$zip" https://releases.hashicorp.com/terraform/1.16.4/terraform_1.16.4_linux_amd64.zip
+          echo "$TERRAFORM_SHA256  $zip" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          unzip -oq "$zip" terraform -d "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Find the function in the application state
+        run: |
+          set -euo pipefail
+          terraform -chdir=infra/application init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET" -backend-config="key=application/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="use_lockfile=true" >/dev/null
+          name="$(terraform -chdir=infra/application output -json function_names | jq -er '."source-reprocess"')"
+          echo "FUNCTION_NAME=$name" >> "$GITHUB_ENV"
+          echo "Invoking $name, live alias."
+      - name: Reprocess, invocation by invocation, until done
+        if: inputs.mode == 'reprocess'
+        env:
+          DATASET: ${{ inputs.dataset }}
+          LABEL: ${{ inputs.label }}
+          AFTER_GROUP: ${{ inputs.after_group }}
+        run: bash scripts/reprocess_sources.sh "$FUNCTION_NAME" reprocess "$DATASET" "$LABEL" "$AFTER_GROUP"
+      - name: List the ISINs to fetch again
+        if: inputs.mode == 'list-refetch'
+        env:
+          REFETCH_FILE: ${{ runner.temp }}/refetch-isins.txt
+        run: bash scripts/reprocess_sources.sh "$FUNCTION_NAME" list-refetch
+      - name: Keep the refetch list
+        if: inputs.mode == 'list-refetch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: refetch-isins
+          path: ${{ runner.temp }}/refetch-isins.txt
+          retention-days: 7
+          if-no-files-found: error
