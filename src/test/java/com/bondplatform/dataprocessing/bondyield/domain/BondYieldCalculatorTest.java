@@ -6,6 +6,8 @@ import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.inp
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.interest;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -20,7 +22,9 @@ import org.junit.jupiter.api.Test;
 /**
  * Test cases U-YLD-02 (the reasons through the calculator, AC-6), U-YLD-07 (out of range and not
  * converged are never 0, an {@code ArithmeticException} spoils one figure only) and the VWAP rules
- * of LLD section 24.5. The cash-flow rules themselves are in {@code YieldCashFlowsTest}.
+ * of LLD section 24.5, and U-YLD-19 (the price basis of section 24.4: clean and dirty prices per
+ * basis, the figures solved on the dirty price, the basis and source stored, version 2). The
+ * cash-flow rules themselves are in {@code YieldCashFlowsTest}.
  */
 class BondYieldCalculatorTest {
   private static final BigDecimal MICRO = new BigDecimal("1E-12");
@@ -52,7 +56,8 @@ class BondYieldCalculatorTest {
   }
 
   private BondYieldRecord calculate(@Nullable String close, YieldInputs inputs) {
-    return calculator.calculate(prices(close, "1000", "100000.00"), inputs);
+    return calculator.calculate(
+        prices(close, "1000", "100000.00"), inputs, PriceBasisDecision.cleanDefault());
   }
 
   private static void assertEveryFigure(BondYieldRecord stored, YieldReason reason) {
@@ -89,8 +94,12 @@ class BondYieldCalculatorTest {
 
   @Test
   void theVwapYieldUsesTurnoverOverVolumeRoundedHalfEvenToPaise() {
-    BondYieldRecord cheap = calculator.calculate(prices("100.00", "1000", "98035.00"), bond());
-    BondYieldRecord rounded = calculator.calculate(prices("100.00", "1000", "100025.00"), bond());
+    BondYieldRecord cheap =
+        calculator.calculate(
+            prices("100.00", "1000", "98035.00"), bond(), PriceBasisDecision.cleanDefault());
+    BondYieldRecord rounded =
+        calculator.calculate(
+            prices("100.00", "1000", "100025.00"), bond(), PriceBasisDecision.cleanDefault());
 
     assertThat(cheap.vwapPrice()).isEqualByComparingTo("98.04");
     assertThat(rounded.vwapPrice()).isEqualByComparingTo("100.02");
@@ -108,7 +117,8 @@ class BondYieldCalculatorTest {
           prices("100.00", "1000", "-1.00"),
           prices("100.00", "1000", "0.00")
         }) {
-      BondYieldRecord stored = calculator.calculate(summary, bond());
+      BondYieldRecord stored =
+          calculator.calculate(summary, bond(), PriceBasisDecision.cleanDefault());
 
       assertThat(stored.vwapYield())
           .as("%s", summary)
@@ -119,7 +129,9 @@ class BondYieldCalculatorTest {
 
   @Test
   void zeroTurnoverStoresVwapPriceOfZeroWithoutYield() {
-    BondYieldRecord stored = calculator.calculate(prices("100.00", "1000", "0.00"), bond());
+    BondYieldRecord stored =
+        calculator.calculate(
+            prices("100.00", "1000", "0.00"), bond(), PriceBasisDecision.cleanDefault());
 
     assertThat(stored.vwapPrice()).isNotNull().isEqualByComparingTo("0.00");
     assertThat(stored.vwapYield()).isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
@@ -142,7 +154,9 @@ class BondYieldCalculatorTest {
 
   @Test
   void bondWithoutAnyPriceHasNoPriceNotNoCashFlows() {
-    BondYieldRecord stored = calculator.calculate(prices(null, null, null), inputs(null, null));
+    BondYieldRecord stored =
+        calculator.calculate(
+            prices(null, null, null), inputs(null, null), PriceBasisDecision.cleanDefault());
 
     assertEveryFigure(stored, YieldReason.NO_PRICE);
     assertThat(stored.accruedInterest()).isNull();
@@ -204,12 +218,18 @@ class BondYieldCalculatorTest {
             interest("2028-01-15", "1.00"),
             full("2028-01-15", "20.00"));
 
-    BondYieldRecord stored = calculator.calculate(pricesWithFace("40.00", "40.00"), amortised);
+    BondYieldRecord stored =
+        calculator.calculate(
+            pricesWithFace("40.00", "40.00"), amortised, PriceBasisDecision.cleanDefault());
 
     assertThat(stored.xirr().reason()).isNull();
     assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.08"), new BigDecimal("0.15"));
     // against the issue amount the same redemptions are 0.4 of the face value: refused
-    assertThat(calculator.calculate(pricesWithFace("40.00", "100.00"), amortised).xirr())
+    assertThat(
+            calculator
+                .calculate(
+                    pricesWithFace("40.00", "100.00"), amortised, PriceBasisDecision.cleanDefault())
+                .xirr())
         .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
   }
 
@@ -267,8 +287,11 @@ class BondYieldCalculatorTest {
 
   @Test
   void rootBeyondTheBracketIsOutOfRangeWithoutValueNeverNotConverged() {
-    BondYieldRecord above = calculator.calculate(prices("0.50", null, null), bond());
-    BondYieldRecord below = calculator.calculate(prices("1000000000.00", null, null), bond());
+    BondYieldRecord above =
+        calculator.calculate(prices("0.50", null, null), bond(), PriceBasisDecision.cleanDefault());
+    BondYieldRecord below =
+        calculator.calculate(
+            prices("1000000000.00", null, null), bond(), PriceBasisDecision.cleanDefault());
 
     for (BondYieldRecord stored : new BondYieldRecord[] {above, below}) {
       assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.OUT_OF_RANGE));
@@ -288,7 +311,9 @@ class BondYieldCalculatorTest {
             interest("2027-04-05", "50.00"),
             full("2027-04-05", "100.00"));
 
-    BondYieldRecord stored = calculator.calculate(prices("0.50", null, null), exInterest);
+    BondYieldRecord stored =
+        calculator.calculate(
+            prices("0.50", null, null), exInterest, PriceBasisDecision.cleanDefault());
 
     assertThat(stored.accruedInterest()).isNegative();
     assertThat(stored.dirtyPrice()).isNegative();
@@ -329,7 +354,9 @@ class BondYieldCalculatorTest {
       BondYieldCalculator injected =
           new BondYieldCalculator(new FailingFigureMath(failing), new YieldSolver());
 
-      BondYieldRecord stored = injected.calculate(prices("100.00", "1000", "100000.00"), bond());
+      BondYieldRecord stored =
+          injected.calculate(
+              prices("100.00", "1000", "100000.00"), bond(), PriceBasisDecision.cleanDefault());
 
       YieldFigure[] figures = {stored.xirr(), stored.streetYield(), stored.vwapYield()};
       for (int figure = 0; figure < 3; figure++) {
@@ -364,6 +391,107 @@ class BondYieldCalculatorTest {
             null,
             null);
 
-    assertThat(calculator.calculate(friday, bond()).settlementDate()).isEqualTo(date("2026-10-05"));
+    assertThat(
+            calculator
+                .calculate(friday, bond(), PriceBasisDecision.cleanDefault())
+                .settlementDate())
+        .isEqualTo(date("2026-10-05"));
+  }
+
+  private static final PriceBasisDecision DIRTY =
+      new PriceBasisDecision(PriceBasis.DIRTY, PriceBasisSource.SOURCE, null, 0, 3, 0, null, null);
+  private static final PriceBasisDecision ACCRETED =
+      new PriceBasisDecision(
+          PriceBasis.ACCRETED, PriceBasisSource.INFERRED, date("2026-10-01"), 0, 0, 0, null, null);
+
+  @Test
+  void cleanBasisStoresTheCloseAsCleanAndAddsTheAccruedInterest() {
+    BondYieldRecord stored = calculate("100.00", bond());
+
+    assertThat(stored.calculationVersion()).isEqualTo(2);
+    assertThat(stored.priceBasis()).isEqualTo(PriceBasis.CLEAN);
+    assertThat(stored.priceBasisSource()).isEqualTo(PriceBasisSource.DEFAULT);
+    assertThat(stored.cleanPrice()).isEqualByComparingTo("100.00");
+    assertThat(stored.dirtyPrice()).isEqualByComparingTo("102.15");
+  }
+
+  @Test
+  void dirtyBasisSolvesEveryFigureOnTheCloseAndTheVwapPriceAsTheyAre() {
+    BondYieldRecord dirty =
+        calculator.calculate(prices("102.15", "1000", "100000.00"), bond(), DIRTY);
+    BondYieldRecord clean =
+        calculator.calculate(
+            prices("100.00", "1000", "97850.00"), bond(), PriceBasisDecision.cleanDefault());
+
+    assertThat(dirty.priceBasis()).isEqualTo(PriceBasis.DIRTY);
+    assertThat(dirty.priceBasisSource()).isEqualTo(PriceBasisSource.SOURCE);
+    assertThat(dirty.accruedInterest()).isEqualByComparingTo("2.15");
+    assertThat(dirty.dirtyPrice()).isEqualByComparingTo("102.15");
+    assertThat(dirty.cleanPrice()).isEqualByComparingTo("100.00");
+    assertThat(dirty.vwapPrice()).isEqualByComparingTo("100.00");
+    // a dirty close of 102.15 is the clean close of 100.00 plus 2.15: the same yields
+    assertThat(dirty.xirr()).isEqualTo(clean.xirr());
+    assertThat(dirty.streetYield()).isEqualTo(clean.streetYield());
+    // the VWAP price 100.00 is dirty too, as is the clean VWAP 97.85 plus 2.15
+    assertThat(dirty.vwapYield()).isEqualTo(clean.vwapYield());
+  }
+
+  @Test
+  void dirtyCloseBelowTheAccruedInterestStoresNoCleanPriceAndStillSolves() {
+    BondYieldRecord stored = calculator.calculate(prices("2.00", null, null), bond(), DIRTY);
+
+    assertThat(stored.cleanPrice()).isNull();
+    assertThat(stored.accruedInterest()).isEqualByComparingTo("2.15");
+    assertThat(stored.dirtyPrice()).isEqualByComparingTo("2.00");
+    assertThat(stored.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+    assertThat(stored.streetYield().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+  }
+
+  @Test
+  void accretedBasisOfCumulativeBondStoresTheCloseAsBothPrices() {
+    YieldInputs cumulative =
+        inputs(
+            "2020-01-15",
+            "2028-01-15",
+            interest("2021-01-15", "8.00"),
+            interest("2028-01-15", "70.00"),
+            full("2028-01-15", "100.00"));
+
+    BondYieldRecord stored =
+        calculator.calculate(prices("150.00", "10", "1500.00"), cumulative, ACCRETED);
+
+    assertThat(stored.priceBasis()).isEqualTo(PriceBasis.ACCRETED);
+    assertThat(stored.priceBasisSource()).isEqualTo(PriceBasisSource.INFERRED);
+    assertThat(stored.accruedInterest()).isEqualByComparingTo("0");
+    assertThat(stored.cleanPrice()).isEqualByComparingTo("150.00");
+    assertThat(stored.dirtyPrice()).isEqualByComparingTo("150.00");
+    assertThat(stored.streetYieldCompounding()).isEqualTo(StreetCompounding.YEARLY);
+    assertThat(stored.xirr().reason()).isNull();
+    assertThat(stored.vwapYield()).isEqualTo(stored.xirr());
+  }
+
+  @Test
+  void dirtyBasisWithoutCashFlowsKeepsTheCloseAsDirtyAndNoCleanPrice() {
+    BondYieldRecord stored =
+        calculator.calculate(prices("100.00", null, null), inputs(null, null), DIRTY);
+
+    assertThat(stored.accruedInterest()).isNull();
+    assertThat(stored.cleanPrice()).isNull();
+    assertThat(stored.dirtyPrice()).isEqualByComparingTo("100.00");
+    assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NO_CASH_FLOWS));
+    assertThat(stored.streetYield()).isEqualTo(YieldFigure.absent(YieldReason.NO_CASH_FLOWS));
+  }
+
+  @Test
+  void dirtyBasisWithoutCloseUsesTheVwapPriceAsDirty() {
+    BondYieldRecord stored = calculator.calculate(prices(null, "1000", "102150.00"), bond(), DIRTY);
+    BondYieldRecord clean =
+        calculator.calculate(
+            prices(null, "1000", "100000.00"), bond(), PriceBasisDecision.cleanDefault());
+
+    assertThat(stored.cleanPrice()).isNull();
+    assertThat(stored.dirtyPrice()).isNull();
+    assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
+    assertThat(stored.vwapYield()).isEqualTo(clean.vwapYield());
   }
 }

@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.publication.application.SummaryYieldRecorder;
@@ -31,6 +32,12 @@ public class RecordBondYields implements SummaryYieldRecorder {
   private static final Logger LOG = LoggerFactory.getLogger(RecordBondYields.class);
   private static final String BSE = "BSE";
 
+  /**
+   * No bond has a decision until the price basis review is wired (task D-2b2), so every record is
+   * {@code CLEAN}, {@code DEFAULT} (LLD section 26.5).
+   */
+  private static final Map<Isin, PriceBasisDecision> NO_DECISIONS = Map.of();
+
   private final BondYieldInputs inputs;
   private final BondYieldStore store;
   private final ContainedCalculation calculation;
@@ -57,7 +64,7 @@ public class RecordBondYields implements SummaryYieldRecorder {
     Set<Isin> isins = new LinkedHashSet<>();
     bse.forEach(prices -> isins.add(prices.isin()));
     Map<Isin, YieldInputs> stored = inputs.inputsFor(isins);
-    List<BondYieldRecord> records = calculation.calculate(bse, stored);
+    List<BondYieldRecord> records = calculation.calculate(bse, stored, NO_DECISIONS);
     store.upsert(records, now);
     YieldCounts counts = ContainedCalculation.countsOf(records);
     LOG.info(

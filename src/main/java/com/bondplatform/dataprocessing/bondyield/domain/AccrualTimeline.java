@@ -16,10 +16,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * A bond's resolved payments and coupon dates (LLD section 24.3, steps 1 to 3), built once, from
  * which the accrual of any settlement date follows (section 24.4) without resolving again (LLD
- * section 26.5); {@link #buildsAt} is the exception: it delegates to {@link YieldCashFlows#build}
- * and so resolves the payments again on each call. It answers the questions of the price basis
- * decision (section 26.4) and reaches the same accrued interest as {@link BondYieldCalculator}.
- * Immutable and pure.
+ * section 26.5); {@link #buildsAt} builds the cash flows from the same resolved payments. It
+ * answers the questions of the price basis decision (section 26.4) and reaches the same accrued
+ * interest as {@link BondYieldCalculator}. Immutable and pure.
  */
 public final class AccrualTimeline {
 
@@ -42,36 +41,38 @@ public final class AccrualTimeline {
   }
 
   /**
-   * Resolves a bond's payments and coupon dates once. {@link #accruedAt}, {@link #periodOf} and
-   * {@link #cumulativeAt} reuse them; {@link #buildsAt} does not, and D-2a2 may add an overload
-   * taking the resolved payments.
+   * Resolves a bond's payments and coupon dates once; every method reuses them.
    *
    * @param inputs the bond's stored inputs
    * @return the timeline
    */
   public static AccrualTimeline of(YieldInputs inputs) {
-    return new AccrualTimeline(inputs, ResolvedPayments.of(inputs.cashFlows()));
+    return of(inputs, ResolvedPayments.of(inputs.cashFlows()));
+  }
+
+  /** The timeline of payments already resolved from {@code inputs}. */
+  static AccrualTimeline of(YieldInputs inputs, ResolvedPayments resolved) {
+    return new AccrualTimeline(inputs, resolved);
   }
 
   /**
    * Tells whether a settlement date builds: {@link YieldCashFlows#build} gives cash flows (not
    * {@code NO_CASH_FLOWS}, {@code MATURED}, {@code INCONSISTENT_SCHEDULE} or {@code
    * MISSING_FUTURE_AMOUNTS}), and then its accrued interest is defined. The price enters only
-   * through the face value, which the amount checks of section 24.3 read. It re-resolves the
-   * payments on each call (it delegates to {@code YieldCashFlows.build}). See {@link #accruedAt}:
-   * call this first.
+   * through the face value, which the amount checks of section 24.3 read. The payments are not
+   * resolved again. See {@link #accruedAt}: call this first.
    *
    * @param settlement the settlement date
    * @param faceValue the summary's face value, or {@code null}
    * @return whether cash flows exist at that settlement date
    */
   public boolean buildsAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    // A placeholder summary: build checks the close only for NO_PRICE, which comes first, so any
-    // positive close passes; the settlement date stands in for the trade date, unread by build.
+    // A placeholder summary: this build reads only the face value; the settlement date stands in
+    // for the trade date, unread by build.
     YieldPrices prices =
         new YieldPrices(
             Isin.of("INE000000001"), settlement, "BSE", BigDecimal.ONE, faceValue, null, null);
-    return YieldCashFlows.build(inputs, prices, settlement).reason() == null;
+    return YieldCashFlows.build(inputs, resolved, prices, settlement).reason() == null;
   }
 
   /**
@@ -134,7 +135,22 @@ public final class AccrualTimeline {
     }
     long days = ChronoUnit.DAYS.between(previous.get(), lastFull);
     return days > LONGEST_REGULAR_PERIOD_DAYS
-        || finalInterestIsLarge(after.getFirst().amount(), settlement, previous.get(), lastFull);
+        || finalInterestIsLarge(finalInterest(after), settlement, previous.get(), lastFull);
+  }
+
+  /**
+   * The final interest {@code I}: the sum of the interest amounts due on the final date, or {@code
+   * null} if any of them is not stored. Resolution keeps one {@code INTEREST} entry per due date
+   * today, but the rule does not depend on it.
+   *
+   * @param onFinalDate the coupons due on the final date
+   * @return {@code I}, or {@code null} when unknown
+   */
+  static @Nullable BigDecimal finalInterest(List<StoredCashFlow> onFinalDate) {
+    if (onFinalDate.stream().anyMatch(coupon -> coupon.amount() == null)) {
+      return null;
+    }
+    return ResolvedPayments.total(onFinalDate);
   }
 
   /** Whether {@code I × 365 ÷ (R × days)} is above 0.50, with {@code R} the kept redemptions. */

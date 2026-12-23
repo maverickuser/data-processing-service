@@ -26,7 +26,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * Test case U-YLD-02, the cash-flow part (LLD section 24.3): the reasons in order, one fixture per
  * rule, the face-value band, several full redemptions, and moved payments resolved over all
- * payments. Settlement is 2 October 2026 throughout.
+ * payments. Settlement is 2 October 2026 throughout. Also U-YLD-17, the cash-flow part (decision
+ * 0029): the cumulative rule of calculation version 2 decides which bonds accrue.
  */
 class YieldCashFlowsTest {
 
@@ -563,6 +564,61 @@ class YieldCashFlowsTest {
 
     assertThat(result.reason()).isNull();
     assertThat(result.cumulative()).isFalse();
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void stalePastInterestEntryNoLongerHidesCumulativeBond() {
+    // INE039A09OG1's shape: one old interest entry, years of interest in the final payment
+    YieldCashFlows result =
+        build(
+            inputs(
+                "2012-02-15",
+                "2027-02-15",
+                interest("2013-02-15", "458"),
+                interest("2027-02-15", "13618"),
+                full("2027-02-15", "5000")),
+            "5000");
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cumulative()).isTrue();
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+    assertThat(result.cashFlows()).containsExactly(cash("2027-02-15", "18618"));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    // last coupon, final coupon date, final coupon, expected accrued at 2 Oct 2026
+    "2026-03-01, 2027-03-01, 85.00, 50.07",
+    "2026-09-01, 2027-03-01, 40.00, 6.85",
+    "2026-09-01, 2026-12-01, 20.00, 6.81",
+    "2026-09-20, 2026-10-20, 8.00, 3.20"
+  })
+  void regularBondInItsFinalCouponPeriodIsNotCumulativeAndAccrues(
+      String last, String finalDate, String coupon, String accrued) {
+    YieldCashFlows result =
+        build(
+            finalDate,
+            interest("2025-03-01", coupon),
+            interest(last, coupon),
+            interest(finalDate, coupon),
+            full(finalDate, "1000"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.cumulative()).isFalse();
+    assertThat(result.accrued()).isEqualByComparingTo(accrued);
+  }
+
+  @Test
+  void largeFinalInterestAfterRegularGapIsCumulative() {
+    YieldCashFlows result =
+        build(
+            "2027-06-30",
+            interest("2026-06-30", "50"),
+            interest("2027-06-30", "600"),
+            full("2027-06-30", "1000"));
+
+    assertThat(result.cumulative()).isTrue();
     assertThat(result.accrued()).isEqualByComparingTo("0");
   }
 

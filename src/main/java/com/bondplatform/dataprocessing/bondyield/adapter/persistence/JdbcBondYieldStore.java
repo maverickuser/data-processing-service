@@ -89,6 +89,8 @@ public class JdbcBondYieldStore implements BondYieldStore {
         .addValue("streetYieldReason", nameOf(record.streetYield()))
         .addValue("vwapYield", record.vwapYield().value())
         .addValue("vwapYieldReason", nameOf(record.vwapYield()))
+        .addValue("priceBasis", nameOf(record.priceBasis()))
+        .addValue("priceBasisSource", nameOf(record.priceBasisSource()))
         .addValue("computedAt", computedAt);
   }
 

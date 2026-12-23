@@ -20,7 +20,8 @@ import org.jspecify.annotations.Nullable;
  * @param cashFlows the kept payments' amounts on their due dates, ascending, payments due on one
  *     date added up; empty with a reason
  * @param couponDates the resolved coupon dates, kept or ex-interest, ascending
- * @param cumulative whether the bond is a zero-coupon bond or pays its only interest at maturity
+ * @param cumulative whether the bond is a zero-coupon bond or cumulative at settlement (LLD section
+ *     24.3, step 3, decision 0029)
  * @param accrued the accrued interest at settlement in paise, 0 for a cumulative bond
  */
 public record YieldCashFlows(
@@ -69,7 +70,22 @@ public record YieldCashFlows(
     if (close == null || close.signum() == 0) {
       return refused(YieldReason.NO_PRICE);
     }
-    ResolvedPayments resolved = ResolvedPayments.of(inputs.cashFlows());
+    return build(inputs, ResolvedPayments.of(inputs.cashFlows()), prices, settlement);
+  }
+
+  /**
+   * Builds the cash flows from payments already resolved from {@code inputs}, so a caller that
+   * builds many settlement dates of one bond ({@link AccrualTimeline#buildsAt}) resolves once. The
+   * close price is not checked here.
+   *
+   * @param inputs the bond's stored inputs
+   * @param resolved {@code ResolvedPayments.of(inputs.cashFlows())}
+   * @param prices the summary whose face value is checked
+   * @param settlement the settlement date
+   * @return as {@link #build(YieldInputs, YieldPrices, LocalDate)}, without {@code NO_PRICE}
+   */
+  static YieldCashFlows build(
+      YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
     if (resolved.payments().isEmpty()) {
       return refused(YieldReason.NO_CASH_FLOWS);
     }
@@ -80,7 +96,8 @@ public record YieldCashFlows(
       return refused(YieldReason.MATURED);
     }
     List<StoredCashFlow> coupons = resolved.coupons();
-    boolean cumulative = isCumulative(resolved, coupons);
+    boolean cumulative =
+        coupons.isEmpty() || AccrualTimeline.of(inputs, resolved).cumulativeAt(settlement);
     Optional<AccruedInterest> period =
         AccruedInterest.periodAround(coupons, kept, inputs.allotmentDate());
     if (resolved.tied()
@@ -105,12 +122,6 @@ public record YieldCashFlows(
 
   private static YieldCashFlows refused(YieldReason reason) {
     return new YieldCashFlows(reason, List.of(), List.of(), false, BigDecimal.ZERO);
-  }
-
-  /** Zero-coupon (no coupon date) or paid at maturity (only the latest full redemption's date). */
-  private static boolean isCumulative(ResolvedPayments resolved, List<StoredCashFlow> coupons) {
-    LocalDate lastFull = ResolvedPayments.lastFullRedemption(resolved.payments());
-    return coupons.stream().allMatch(coupon -> lastFull.equals(coupon.dueDate()));
   }
 
   private static boolean keptHasCoupon(List<StoredCashFlow> coupons, List<StoredCashFlow> kept) {

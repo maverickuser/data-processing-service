@@ -3,6 +3,8 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -40,7 +42,9 @@ class BondYieldRecordTest {
         StreetCompounding.QUARTERLY,
         xirr,
         street,
-        vwapYield);
+        vwapYield,
+        version >= 2 ? PriceBasis.CLEAN : null,
+        version >= 2 ? PriceBasisSource.DEFAULT : null);
   }
 
   private static BondYieldRecord withFigures(
@@ -136,18 +140,76 @@ class BondYieldRecordTest {
   void failedRecordHasEveryFigureAsCalculationError() {
     YieldPrices prices = YieldFixtures.prices("100.00", "100.00");
 
-    BondYieldRecord failed = BondYieldRecord.failed(prices, LocalDate.parse("2026-10-02"));
+    BondYieldRecord failed =
+        BondYieldRecord.failed(
+            prices, LocalDate.parse("2026-10-02"), PriceBasisDecision.cleanDefault());
 
     assertThat(failed.isin()).isEqualTo(prices.isin());
     assertThat(failed.tradeDate()).isEqualTo(prices.tradeDate());
     assertThat(failed.exchangeName()).isEqualTo("BSE");
     assertThat(failed.settlementDate()).isEqualTo(LocalDate.parse("2026-10-02"));
-    assertThat(failed.calculationVersion()).isEqualTo(1).isEqualTo(BondYieldCalculator.VERSION);
+    assertThat(failed.calculationVersion()).isEqualTo(2).isEqualTo(BondYieldCalculator.VERSION);
+    assertThat(failed.priceBasis()).isEqualTo(PriceBasis.CLEAN);
+    assertThat(failed.priceBasisSource()).isEqualTo(PriceBasisSource.DEFAULT);
     assertThat(failed.cleanPrice()).isNull();
     assertThat(failed.streetYieldCompounding()).isNull();
     for (YieldFigure figure :
         new YieldFigure[] {failed.xirr(), failed.streetYield(), failed.vwapYield()}) {
       assertThat(figure).isEqualTo(YieldFigure.absent(YieldReason.CALCULATION_ERROR));
     }
+  }
+
+  private static BondYieldRecord withBasis(
+      int version, @Nullable PriceBasis basis, @Nullable PriceBasisSource source) {
+    return new BondYieldRecord(
+        Isin.of("INE000000001"),
+        LocalDate.parse("2026-10-01"),
+        "BSE",
+        version,
+        LocalDate.parse("2026-10-02"),
+        null,
+        null,
+        null,
+        null,
+        null,
+        SHOWN,
+        SHOWN,
+        SHOWN,
+        basis,
+        source);
+  }
+
+  @Test
+  void priceBasisIsSetWithItsSourceFromVersionTwoOnAndNeverBefore() {
+    assertThat(withBasis(2, PriceBasis.DIRTY, PriceBasisSource.SOURCE).priceBasis())
+        .isEqualTo(PriceBasis.DIRTY);
+    assertThat(withBasis(1, null, null).priceBasis()).isNull();
+    assertRejected(() -> withBasis(2, null, null));
+    assertRejected(() -> withBasis(2, PriceBasis.CLEAN, null));
+    assertRejected(() -> withBasis(2, null, PriceBasisSource.DEFAULT));
+    assertRejected(() -> withBasis(1, PriceBasis.CLEAN, PriceBasisSource.DEFAULT));
+  }
+
+  @Test
+  void dirtyRecordWithoutCleanPriceIsAccepted() {
+    BondYieldRecord stored =
+        new BondYieldRecord(
+            Isin.of("INE000000001"),
+            LocalDate.parse("2026-10-01"),
+            "BSE",
+            2,
+            LocalDate.parse("2026-10-02"),
+            null,
+            new BigDecimal("2.15"),
+            new BigDecimal("2.00"),
+            null,
+            null,
+            YieldFigure.absent(YieldReason.OUT_OF_RANGE),
+            YieldFigure.absent(YieldReason.OUT_OF_RANGE),
+            YieldFigure.absent(YieldReason.NO_PRICE),
+            PriceBasis.DIRTY,
+            PriceBasisSource.SOURCE);
+
+    assertThat(stored.cleanPrice()).isNull();
   }
 }
