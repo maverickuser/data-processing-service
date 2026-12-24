@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.9.0
+  version: 1.10.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -870,21 +870,31 @@ components:
         value: { type: [number, 'null'], description: "Decimal yield (0.05 is 5%), 12 decimal places, as stored." }
         percent: { type: [number, 'null'], description: "value times 100 rounded half up to 2 decimal places (a tie rounds away from zero), for display." }
         reason: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' }] }
+    ScreenerPriceBasis:
+      type: string
+      enum: [CLEAN, DIRTY, ACCRETED]
+      description: How BSE's close price is quoted for this bond. CLEAN excludes accrued interest, DIRTY includes it, ACCRETED is a cumulative bond whose price holds the interest built up since issue (since 1.10.0, decision 0028).
+    ScreenerPriceBasisSource:
+      type: string
+      enum: [SOURCE, INFERRED, DEFAULT]
+      description: How the basis was decided. SOURCE from BSE's reported clean prices, INFERRED from the bond's schedule or price path, DEFAULT without evidence (since 1.10.0). DIRTY comes only with SOURCE or INFERRED, ACCRETED only with INFERRED.
     ScreenerBondYield:
       type: object
       description: The stored yield record of the bond's last trade date, or NOT_YET_COMPUTED everywhere without one (since 1.8.0, decision 0020).
-      required: [status, reason, priceDate, priceAgeDays, settlementDate, cleanPrice, accruedInterest, dirtyPrice, vwapPrice, streetYieldCompounding, xirr, streetYield, vwapYield, calculationVersion, computedAt]
+      required: [status, reason, priceDate, priceAgeDays, settlementDate, cleanPrice, accruedInterest, dirtyPrice, vwapPrice, streetYieldCompounding, priceBasis, priceBasisSource, xirr, streetYield, vwapYield, calculationVersion, computedAt]
       properties:
         status: { type: string, enum: [AVAILABLE, UNAVAILABLE], description: AVAILABLE exactly when the headline yield (xirr) has no reason. }
         reason: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldReason' }, { type: 'null' }], description: The reason of xirr. }
         priceDate: { type: [string, 'null'], format: date, description: The last trade date the record belongs to. }
         priceAgeDays: { type: [integer, 'null'], minimum: 0, description: "The details' lastTradeAgeDays, repeated." }
         settlementDate: { type: [string, 'null'], format: date }
-        cleanPrice: { type: [number, 'null'], minimum: 0, description: "The close price used, rupees for one bond." }
+        cleanPrice: { type: [number, 'null'], minimum: 0, description: "The clean price, rupees for one bond: the close price, or the close price less accruedInterest when priceBasis is DIRTY or ACCRETED (since 1.10.0)." }
         accruedInterest: { type: [number, 'null'], description: "Rupees, paise precision; negative when ex-interest." }
         dirtyPrice: { type: [number, 'null'], description: cleanPrice plus accruedInterest. }
         vwapPrice: { type: [number, 'null'], minimum: 0, description: "The volume-weighted price, paise precision." }
         streetYieldCompounding: { oneOf: [{ $ref: '#/components/schemas/ScreenerYieldCompounding' }, { type: 'null' }], description: Null when no street yield was attempted. }
+        priceBasis: { oneOf: [{ $ref: '#/components/schemas/ScreenerPriceBasis' }, { type: 'null' }], description: Null without a record or on a calculation version 1 record (since 1.10.0). }
+        priceBasisSource: { oneOf: [{ $ref: '#/components/schemas/ScreenerPriceBasisSource' }, { type: 'null' }], description: Null exactly when priceBasis is null (since 1.10.0). }
         xirr: { $ref: '#/components/schemas/ScreenerYieldFigure' }
         streetYield: { $ref: '#/components/schemas/ScreenerYieldFigure' }
         vwapYield: { $ref: '#/components/schemas/ScreenerYieldFigure' }

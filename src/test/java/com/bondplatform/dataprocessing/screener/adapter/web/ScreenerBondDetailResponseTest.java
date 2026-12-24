@@ -15,6 +15,8 @@ import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.OptionTerms;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
@@ -166,6 +168,8 @@ class ScreenerBondDetailResponseTest {
             "dirtyPrice",
             "vwapPrice",
             "streetYieldCompounding",
+            "priceBasis",
+            "priceBasisSource",
             "xirr",
             "streetYield",
             "vwapYield",
@@ -186,6 +190,8 @@ class ScreenerBondDetailResponseTest {
     assertThat(yield.at("/xirr/percent").toString()).isEqualTo("7.69");
     assertThat(yield.at("/streetYield/percent").toString()).isEqualTo("7.80");
     assertThat(yield.at("/vwapYield/percent").toString()).isEqualTo("8.10");
+    assertThat(yield.get("priceBasis").asString()).isEqualTo("DIRTY");
+    assertThat(yield.get("priceBasisSource").asString()).isEqualTo("INFERRED");
     assertThat(yield.get("calculationVersion").asInt()).isEqualTo(3);
     assertThat(yield.get("computedAt").asString()).isEqualTo("2026-11-28T10:00:00Z");
   }
@@ -442,6 +448,8 @@ class ScreenerBondDetailResponseTest {
         new BigDecimal("987.50"),
         new BigDecimal("998.00"),
         compounding,
+        PriceBasis.DIRTY,
+        PriceBasisSource.INFERRED,
         xirr,
         street,
         YieldFigure.shown(new BigDecimal("0.081000000000")),

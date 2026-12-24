@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -2226,6 +2226,24 @@
           }
         }
       },
+      "ScreenerPriceBasis": {
+        "type": "string",
+        "description": "How BSE's close price is quoted for this bond. CLEAN excludes accrued interest, DIRTY includes it, ACCRETED is a cumulative bond whose price holds the interest built up since issue (since 1.10.0, decision 0028).",
+        "enum": [
+          "CLEAN",
+          "DIRTY",
+          "ACCRETED"
+        ]
+      },
+      "ScreenerPriceBasisSource": {
+        "type": "string",
+        "description": "How the basis was decided. SOURCE from BSE's reported clean prices, INFERRED from the bond's schedule or price path, DEFAULT without evidence (since 1.10.0). DIRTY comes only with SOURCE or INFERRED, ACCRETED only with INFERRED.",
+        "enum": [
+          "SOURCE",
+          "INFERRED",
+          "DEFAULT"
+        ]
+      },
       "ScreenerBondYield": {
         "type": "object",
         "description": "The stored yield record of the bond's last trade date, or NOT_YET_COMPUTED everywhere without one (since 1.8.0, decision 0020).",
@@ -2240,6 +2258,8 @@
           "dirtyPrice",
           "vwapPrice",
           "streetYieldCompounding",
+          "priceBasis",
+          "priceBasisSource",
           "xirr",
           "streetYield",
           "vwapYield",
@@ -2295,7 +2315,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "The close price used, rupees for one bond."
+            "description": "The clean price, rupees for one bond: the close price, or the close price less accruedInterest when priceBasis is DIRTY or ACCRETED (since 1.10.0)."
           },
           "accruedInterest": {
             "type": [
@@ -2329,6 +2349,28 @@
               }
             ],
             "description": "Null when no street yield was attempted."
+          },
+          "priceBasis": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerPriceBasis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null without a record or on a calculation version 1 record (since 1.10.0)."
+          },
+          "priceBasisSource": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerPriceBasisSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null exactly when priceBasis is null (since 1.10.0)."
           },
           "xirr": {
             "$ref": "#/components/schemas/ScreenerYieldFigure"

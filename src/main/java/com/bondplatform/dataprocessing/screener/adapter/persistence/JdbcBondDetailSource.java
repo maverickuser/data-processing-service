@@ -6,6 +6,8 @@ import com.bondplatform.dataprocessing.screener.domain.BondDetailFacts;
 import com.bondplatform.dataprocessing.screener.domain.BondPageFacts;
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.Guarantor;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -74,7 +76,8 @@ public class JdbcBondDetailSource implements BondDetailSource {
       """
       SELECT calculation_version, settlement_date, clean_price, accrued_interest, dirty_price,
              vwap_price, street_yield_compounding, xirr, xirr_reason, street_yield,
-             street_yield_reason, vwap_yield, vwap_yield_reason, computed_at
+             street_yield_reason, vwap_yield, vwap_yield_reason, computed_at,
+             price_basis, price_basis_source
       FROM securities_data.security_yields
       WHERE isin = :isin AND trade_date = :trade_date AND exchange_name = 'BSE'
       """;
@@ -228,6 +231,8 @@ public class JdbcBondDetailSource implements BondDetailSource {
 
   private static BondYield yieldRecord(ResultSet row) throws SQLException {
     String compounding = row.getString("street_yield_compounding");
+    String basis = row.getString("price_basis");
+    String basisSource = row.getString("price_basis_source");
     OffsetDateTime computedAt = row.getObject("computed_at", OffsetDateTime.class);
     if (computedAt == null) {
       throw new DataRetrievalFailureException("Column computed_at has no value");
@@ -241,6 +246,8 @@ public class JdbcBondDetailSource implements BondDetailSource {
           row.getBigDecimal("dirty_price"),
           row.getBigDecimal("vwap_price"),
           compounding == null ? null : YieldCompounding.valueOf(compounding),
+          basis == null ? null : PriceBasis.valueOf(basis),
+          basisSource == null ? null : PriceBasisSource.valueOf(basisSource),
           figure(row, "xirr"),
           figure(row, "street_yield"),
           figure(row, "vwap_yield"),
