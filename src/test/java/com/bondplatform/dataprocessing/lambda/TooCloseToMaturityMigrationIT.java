@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import com.bondplatform.dataprocessing.shared.adapter.database.MasterSecret;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -24,6 +26,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -118,6 +121,15 @@ class TooCloseToMaturityMigrationIT extends PostgresIntegrationTest {
         .hasMessageContaining("security_yields_" + figure + "_reason_known");
     assertThatThrownBy(() -> set(figure, "0.3326", "NOT_CONVERGED"))
         .hasMessageContaining("security_yields_" + figure + "_value_reason");
+  }
+
+  // I-DB-10: the script waits for its lock for ten seconds at most
+  @Test
+  void theScriptSetsTenSecondLockTimeout() throws IOException {
+    assertThat(
+            new ClassPathResource("db/migration/V19__allow_too_close_to_maturity.sql")
+                .getContentAsString(StandardCharsets.UTF_8))
+        .contains("SET LOCAL lock_timeout = '10s';");
   }
 
   // I-DB-10: nothing is applied when the lock is not granted within lock_timeout
