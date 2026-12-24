@@ -23,11 +23,12 @@ import org.jspecify.annotations.Nullable;
  * VWAP's when the close built nothing (LLD section 24.1). Every data condition is a reason, never a
  * yield of 0. An {@link ArithmeticException} in one figure's solve gives that figure {@code
  * NOT_CONVERGED} and leaves the others; any other exception is a defect, which the application
- * layer contains per bond. Stateless.
+ * layer contains per bond. Stateless. It is the calculation before the proximity rule of {@link
+ * MaturityProximityRule} (decision 0032), which the write paths apply to its record.
  */
 public final class BondYieldCalculator {
   /** The version of the calculation, stored with every record (LLD section 22.1). */
-  public static final int VERSION = 3;
+  public static final int VERSION = 4;
 
   private static final int PAISE_SCALE = 2;
 
@@ -92,7 +93,8 @@ public final class BondYieldCalculator {
         decision.source(),
         built.partialAsFinal(),
         built.scaled(),
-        built.lowRedemptionTotal());
+        built.lowRedemptionTotal(),
+        built.finalRedemptionDate());
   }
 
   /** The close plus the accrued interest, or {@code null} without either. */

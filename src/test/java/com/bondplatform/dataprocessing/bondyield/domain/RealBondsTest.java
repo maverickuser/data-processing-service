@@ -37,7 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
  * QuantLib and pyxirr and its street yield within 1e-9 of the hand value and within 1e-6 of
  * QuantLib, except the bonds recorded as differing (LLD section 24.11). Since calculation version 3
  * (decision 0031) the fixtures carry their stored coupon rate and 19 more bonds of the read API
- * (promotion, scaling and low total, {@code version3/bonds.json}).
+ * (promotion, scaling and low total, {@code version3/bonds.json}), and since decision 0032 two
+ * bonds close to their final redemption. The figures here are the calculation before the proximity
+ * rule.
  */
 class RealBondsTest {
   private static final BigDecimal XIRR_TOLERANCE = new BigDecimal("1E-6");
@@ -137,7 +139,7 @@ class RealBondsTest {
   static void assertComputed(JsonNode bond, BondYieldRecord stored) {
     String isin = bond.get("isin").asString();
     PriceBasisDecision decision = decisionOf(bond);
-    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(3);
+    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(4);
     assertThat(stored.priceBasis()).as("%s basis", isin).isEqualTo(decision.basis());
     assertThat(stored.priceBasisSource()).as("%s source", isin).isEqualTo(decision.source());
     assertThat(stored.accruedInterest())
@@ -194,7 +196,7 @@ class RealBondsTest {
       computed++;
     }
     assertThat(refused).isEqualTo(16);
-    assertThat(computed).isEqualTo(69);
+    assertThat(computed).isEqualTo(71);
   }
 
   private static void assertStreetYield(String isin, BondYieldRecord stored, JsonNode street) {

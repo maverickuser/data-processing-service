@@ -65,7 +65,7 @@ class PriceBasisRunReuseTest {
     assertThat(ranged.sourceCleanDays() + ranged.sourceDirtyDays()).isZero();
     bonds++;
 
-    assertThat(bonds).isEqualTo(85 + 5 + 1);
+    assertThat(bonds).isEqualTo(87 + 5 + 1);
     assertThat(reused).as("days that reused their run's computation").isPositive();
   }
 

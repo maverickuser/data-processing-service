@@ -4,6 +4,7 @@ import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.dat
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.full;
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.inputs;
 import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.interest;
+import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.partial;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
@@ -410,7 +411,7 @@ class BondYieldCalculatorTest {
   void cleanBasisStoresTheCloseAsCleanAndAddsTheAccruedInterest() {
     BondYieldRecord stored = calculate("100.00", bond());
 
-    assertThat(stored.calculationVersion()).isEqualTo(3);
+    assertThat(stored.calculationVersion()).isEqualTo(4);
     assertThat(stored.priceBasis()).isEqualTo(PriceBasis.CLEAN);
     assertThat(stored.priceBasisSource()).isEqualTo(PriceBasisSource.DEFAULT);
     assertThat(stored.cleanPrice()).isEqualByComparingTo("100.00");
@@ -515,8 +516,8 @@ class BondYieldCalculatorTest {
     BondYieldRecord available = calculate("99.00", partialOnly());
     BondYieldRecord outOfRange = calculate("20.00", partialOnly());
 
-    assertThat(BondYieldCalculator.VERSION).isEqualTo(3);
-    assertThat(available.calculationVersion()).isEqualTo(3);
+    assertThat(BondYieldCalculator.VERSION).isEqualTo(4);
+    assertThat(available.calculationVersion()).isEqualTo(4);
     assertThat(available.xirr().reason()).isNull();
     assertThat(available.partialAsFinal()).isTrue();
     assertThat(outOfRange.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
@@ -577,5 +578,29 @@ class BondYieldCalculatorTest {
     assertThat(scaled.xirr().reason()).isNull();
     assertThat(scaled.cleanPrice()).isEqualByComparingTo("99.00");
     assertThat(scaled.accruedInterest()).isEqualByComparingTo("2.15");
+  }
+
+  // U-YLD-37 (decision 0032): the record carries the kept final redemption's date
+  @Test
+  void theRecordCarriesTheFinalRedemptionDateTheFiguresWereBuiltOn() {
+    assertThat(calculate("100.00", bond()).finalRedemptionDate()).isEqualTo(date("2028-01-15"));
+    YieldInputs partialOnly =
+        inputs(
+            "2026-07-15",
+            "2028-01-15",
+            interest("2027-01-15", "5.00"),
+            partial("2027-01-15", "50.00"),
+            interest("2028-01-15", "2.50"),
+            partial("2028-01-15", "50.00"));
+    BondYieldRecord confirmed = calculate("100.00", partialOnly);
+    assertThat(confirmed.partialAsFinal()).isTrue();
+    assertThat(confirmed.finalRedemptionDate()).isEqualTo(date("2028-01-15"));
+    BondYieldRecord refused = calculate("100.00", inputs("2026-07-15", "2028-01-15"));
+    assertThat(refused.finalRedemptionDate()).isNull();
+    BondYieldRecord vwapOnly =
+        calculator.calculate(
+            prices(null, "1000", "100000.00"), bond(), PriceBasisDecision.cleanDefault());
+    assertThat(vwapOnly.finalRedemptionDate()).isEqualTo(date("2028-01-15"));
+    assertThat(BondYieldCalculator.VERSION).isEqualTo(4);
   }
 }
