@@ -160,6 +160,12 @@ final class ScreenerBondFixture {
     return this;
   }
 
+  /** Gives the row a stored value of a price too close to maturity, which the sort never reads. */
+  ScreenerBondFixture tooCloseYield(String value) {
+    yieldToMaturity = YieldFigure.tooCloseToMaturity(new BigDecimal(value));
+    return this;
+  }
+
   ScreenerBond build() {
     ScreenerRating lead =
         ratings.stream().filter(rating -> rating.notch() != null).findFirst().orElse(null);

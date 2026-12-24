@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -220,6 +221,26 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
                 YieldFigure.outOfRange(new BigDecimal("0.600000000000")),
                 YieldFigure.absent(YieldReason.NO_PRICE),
                 Instant.parse("2026-06-15T12:00:00Z")));
+  }
+
+  // U-SCR-42: stored values beside TOO_CLOSE_TO_MATURITY, and the reason without one, are read
+  @Test
+  void readsFiguresTooCloseToMaturity() {
+    security(BOND);
+    summary(BOND, "2026-06-15", "BSE");
+    minimalYield(BOND, "2026-06-15", "BSE");
+    jdbc.sql(
+            "UPDATE securities_data.security_yields SET xirr = 0.332600000000,"
+                + " xirr_reason = 'TOO_CLOSE_TO_MATURITY',"
+                + " street_yield_reason = 'TOO_CLOSE_TO_MATURITY'")
+        .update();
+
+    BondYield record = source.read(Isin.of(BOND), TRADE_DATE).yieldRecord();
+
+    Objects.requireNonNull(record);
+    assertThat(record.xirr())
+        .isEqualTo(YieldFigure.tooCloseToMaturity(new BigDecimal("0.332600000000")));
+    assertThat(record.streetYield()).isEqualTo(YieldFigure.tooCloseToMaturity(null));
   }
 
   @Test

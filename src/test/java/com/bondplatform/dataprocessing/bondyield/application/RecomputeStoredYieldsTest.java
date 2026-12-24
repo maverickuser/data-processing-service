@@ -315,7 +315,9 @@ class RecomputeStoredYieldsTest {
             .findFirst()
             .orElseThrow();
     assertThat(line)
-        .contains("calculationError=0, partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1")
+        .contains(
+            "calculationError=0, tooCloseToMaturity=0,"
+                + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1")
         .doesNotContain("50.00", "5.00");
   }
 

@@ -2639,9 +2639,9 @@ GRANT SELECT, INSERT, UPDATE ON securities_data.security_yields TO processing_yi
 
 Migration V17 (decisions 0027 and 0028) adds `security_reported_trade_summaries`, `security_price_bases` and the columns `price_basis` and `price_basis_source` of `security_yields`, with their grants; its script is in section 26.2.
 
-Migration V18 (decision 0032) replaces the three reason checks and the three value-with-reason checks of `security_yields` above with wider ones that also allow `TOO_CLOSE_TO_MATURITY`, and a value with it; its script is in section 27.2.
+Migration V19 (decision 0032) replaces the three reason checks and the three value-with-reason checks of `security_yields` above with wider ones that also allow `TOO_CLOSE_TO_MATURITY`, and a value with it; its script is in section 27.2.
 
-`NOT_YET_COMPUTED` is never stored: it is the absence of a row. A figure is stored with its value and no reason, with its value and `OUT_OF_RANGE`, with `OUT_OF_RANGE` and no value (a root beyond the search bracket, section 24.6), with or without its value and `TOO_CLOSE_TO_MATURITY` (since migration V18, decision 0032, section 27.2), or without a value and with any other reason. The primary key serves every read (the copy's probe, the details read, the upsert); no other index. At about 450 rows a trade day the table stays small.
+`NOT_YET_COMPUTED` is never stored: it is the absence of a row. A figure is stored with its value and no reason, with its value and `OUT_OF_RANGE`, with `OUT_OF_RANGE` and no value (a root beyond the search bracket, section 24.6), with or without its value and `TOO_CLOSE_TO_MATURITY` (since migration V19, decision 0032, section 27.2), or without a value and with any other reason. The primary key serves every read (the copy's probe, the details read, the upsert); no other index. At about 450 rows a trade day the table stays small.
 
 The covering summaries index holds one entry per BSE summary. At the assumed worst case of section 20.9 (2.5 million summaries) it is of the same order of size as the table, which the 20 GB of storage in section 21.2 allows; at today's volume it is small.
 
@@ -2689,7 +2689,7 @@ Implemented as `V16__store_bond_page_data.sql` (task D-1a, 2026-12-22); I-DB-08 
 - The table is new and empty, so its unique index is built in the same transaction, without `CONCURRENTLY`.
 - No index is added for the screener: the new columns of `securities` are read by statement 1's existing per-security read, and the short name by its latest-summary read (section 20.9).
 
-The data-generation migration (decision 0033) is `V18__create_screener_data_generation.sql`. Section 27.2 planned V18 too; its script takes the next free number instead, and the PR that adds it corrects that section. It is one transactional script, additive only; the previous release never reads the table:
+The data-generation migration (decision 0033) takes V18, the next free number; section 27.2's migration is V19 and merges after it. It is one transactional script, additive only; the previous release never reads the table:
 
 ```sql
 SET LOCAL lock_timeout = '10s';
@@ -3618,21 +3618,19 @@ Changes only; section 24.1 holds the contracts.
 
 No new package, port, adapter, dependency edge (`MaturityProximityRule` uses only `bondyield.domain` and `screener.domain` types), contract, Terraform or IAM change. The screener's reads (sections 20.9, 20.12) and `YieldFigureResponse` send a value only without a reason, `ScreenerSort` sorts any reason last and `ScreenerBond`'s page-token value is `null` with a reason, so none changes beyond the enum.
 
-### 27.2 Data (migration V18)
+### 27.2 Data (migration V19)
 
-**Number.** V18 is taken by the data-generation migration (section 22.1, decision 0033), so this script takes the next free number; the file name and "V18" in this section, in section 22.1 and in decision 0032 are corrected by the task that adds it.
-
-`V18__allow_too_close_to_maturity.sql`, one ordinary transactional script (no `.conf`), additive (decision 0001): it widens checks and narrows nothing, so the previous release, which never writes the new value, keeps running against it. Replacing a check takes `security_yields`' `ACCESS EXCLUSIVE` lock and the new checks scan the table once (one `ALTER TABLE` statement), so the script waits at most 10 seconds for the lock, as V17 does:
+`V19__allow_too_close_to_maturity.sql`, one ordinary transactional script (no `.conf`), additive (decision 0001): it widens checks and narrows nothing, so the previous release, which never writes the new value, keeps running against it. Replacing a check takes `security_yields`' `ACCESS EXCLUSIVE` lock and the new checks scan the table once (one `ALTER TABLE` statement), so the script waits at most 10 seconds for the lock, as V17 does:
 
 ```sql
 SET LOCAL lock_timeout = '10s';
 ALTER TABLE securities_data.security_yields
-  DROP CONSTRAINT <V15 check on xirr_reason>,
-  DROP CONSTRAINT <V15 check on street_yield_reason>,
-  DROP CONSTRAINT <V15 check on vwap_yield_reason>,
-  DROP CONSTRAINT <V15 check xirr IS NULL OR xirr_reason IS NULL OR …>,
-  DROP CONSTRAINT <V15 check street_yield IS NULL OR …>,
-  DROP CONSTRAINT <V15 check vwap_yield IS NULL OR …>,
+  DROP CONSTRAINT security_yields_xirr_reason_check,
+  DROP CONSTRAINT security_yields_street_yield_reason_check,
+  DROP CONSTRAINT security_yields_vwap_yield_reason_check,
+  DROP CONSTRAINT security_yields_check2, -- xirr value with a reason
+  DROP CONSTRAINT security_yields_check4, -- street_yield value with a reason
+  DROP CONSTRAINT security_yields_check6, -- vwap_yield value with a reason
   ADD CONSTRAINT security_yields_xirr_reason_known CHECK (xirr_reason IN ('NO_PRICE', 'MATURED',
     'NO_CASH_FLOWS', 'MISSING_FUTURE_AMOUNTS', 'INCONSISTENT_SCHEDULE', 'NOT_CONVERGED',
     'OUT_OF_RANGE', 'TOO_CLOSE_TO_MATURITY', 'CALCULATION_ERROR')),
@@ -3651,9 +3649,9 @@ ALTER TABLE securities_data.security_yields
     OR vwap_yield_reason IS NULL OR vwap_yield_reason IN ('OUT_OF_RANGE', 'TOO_CLOSE_TO_MATURITY'));
 ```
 
-- **Names.** V15's checks are unnamed, so PostgreSQL named them. Task N-1 reads the six names from `pg_constraint` on a database migrated to V17 in Testcontainers and writes them into the script without `IF EXISTS`, so a wrong name fails the migration, rolls the whole transaction back and stops the deploy; I-DB-10 pins the result. The three `IS NOT NULL OR` checks and V17's checks are untouched; the XIRR and VWAP lists keep omitting `IRREGULAR_SCHEDULE`, as V15 does.
+- **Names.** V15's checks are unnamed, so PostgreSQL named them. The six names above were read from `pg_constraint` on a database migrated to V17 and are written into the script without `IF EXISTS`, so a wrong name fails the migration, rolls the whole transaction back and stops the deploy; I-DB-10 pins the result. The three `IS NOT NULL OR` checks and V17's checks are untouched; the XIRR and VWAP lists keep omitting `IRREGULAR_SCHEDULE`, as V15 does.
 - **Lock timeout.** A busy table fails the script within 10 seconds; nothing is applied and that Deploy fails. The owner reruns Deploy (`deploy.yml`, run by hand on `main`) in a quiet window; agents never rerun it.
-- **Read impact.** While V18 waits for or holds the `ACCESS EXCLUSIVE` lock, statements that read `security_yields` wait. In a read environment whose copy is due for reload (section 20.9: none, or older than 60 minutes), only the screener request that triggers the load waits, for up to the 10-second lock wait plus the scan; other environments, and requests served from a copy within its hour, are unaffected. A details read (section 20.12) waits the same way. If that load fails or times out, the request answers `503` with `Retry-After` and the copy, already older than an hour, is dropped; the next request loads again (section 20.9). The table's production row count is `pending` (one row per stored BSE summary since the 2026-12-22 recompute, LLD 22.1); the owner reads it before the merge, which sizes the scan.
+- **Read impact.** While V19 waits for or holds the `ACCESS EXCLUSIVE` lock, statements that read `security_yields` wait. In a read environment whose copy is due for reload (section 20.9: none, or older than 60 minutes), only the screener request that triggers the load waits, for up to the 10-second lock wait plus the scan; other environments, and requests served from a copy within its hour, are unaffected. A details read (section 20.12) waits the same way. If that load fails or times out, the request answers `503` with `Retry-After` and the copy, already older than an hour, is dropped; the next request loads again (section 20.9). The table's production row count is `pending` (one row per stored BSE summary since the 2026-12-22 recompute, LLD 22.1); the owner reads it before the merge, which sizes the scan.
 - **Quiet window (merge condition of N-1).** The owner confirms before the merge: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, and no `recompute-yields` or `reprocess-sources` run.
 - Grants unchanged. No row is rewritten.
 
@@ -3683,4 +3681,4 @@ A new enum value is a minor version: the only consumer, bond-screener-web, shape
 
 ### 27.6 Rollout
 
-Task order and merge conditions are in the plan; the cross-repository order is the HLD's section 8. N-1 (reason value, V18, 1.11.0) deploys a release that can read and store the value but never writes it; the web's W-1 then ships its text; N-2 (the rule, `VERSION` 4) branches from `main` after schedule-partial-as-final's D-1b (`VERSION` 3) has merged, and merges once W-1 is deployed; the owner then runs the version 4 recompute (section 24.8). Decision 0031's release and recompute do not wait for this feature. Rollback: revert N-2 only (back to version 3) and rerun the recompute; N-1 stays, because rows holding the value need the enum and the checks to be read and rewritten.
+Task order and merge conditions are in the plan; the cross-repository order is the HLD's section 8. N-1 (reason value, V19, 1.11.0) deploys a release that can read and store the value but never writes it; the web's W-1 then ships its text; N-2 (the rule, `VERSION` 4) branches from `main` after schedule-partial-as-final's D-1b (`VERSION` 3) has merged, and merges once W-1 is deployed; the owner then runs the version 4 recompute (section 24.8). Decision 0031's release and recompute do not wait for this feature. Rollback: revert N-2 only (back to version 3) and rerun the recompute; N-1 stays, because rows holding the value need the enum and the checks to be read and rewritten.

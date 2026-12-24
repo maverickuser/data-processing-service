@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.bondplatform.dataprocessing.review.adapter.web.ReadOpenApi;
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ class ScreenerYieldIT extends ScreenerHttpTest {
   // Last traded two days before the anchor date, so its price date is not the anchor's
   private static final String EARLIER = isin('Y', 6);
   private static final String DIRTY = isin('Y', 7);
+  private static final String TOO_CLOSE = isin('W', 0);
 
   @Test
   void yieldsAreServedOnTheListAndTheDetailsAndSortedWithUnavailableLast() throws Exception {
@@ -134,6 +136,69 @@ class ScreenerYieldIT extends ScreenerHttpTest {
           .as(isin)
           .isEmpty();
     }
+  }
+
+  /** Test case I-SCR-22: the reason sorts last in both orders, also across a page boundary. */
+  @Test
+  void sortsBondsTooCloseToMaturityLastInBothOrdersAcrossPages() throws Exception {
+    List<String> shown = new ArrayList<>();
+    for (int index = 10; index < 59; index++) {
+      shown.add(isin('Y', index));
+      yieldBond(shown.getLast(), "0.%03d000000000".formatted(index), null);
+    }
+    // Lower ISINs than every shown bond, so only the sort puts them last, in ISIN order
+    yieldBond(TOO_CLOSE, "0.900000000000", "TOO_CLOSE_TO_MATURITY");
+    security(NONE, "YIELD ISSUER " + NONE, "8", asOf().plusYears(3), null, null, null);
+    traded(NONE);
+
+    for (String order : List.of("desc", "asc")) {
+      String list = "sort=ytm&order=" + order;
+      JsonNode first = bonds(list);
+      String next = list + "&pageToken=" + first.get("nextToken").asString();
+      JsonNode second = bonds(next);
+
+      assertThat(isins(first)).hasSize(50).endsWith(TOO_CLOSE).containsAll(shown);
+      assertThat(isins(second)).containsExactly(NONE);
+      assertThat(isins(bonds(next))).isEqualTo(isins(second));
+      assertThat(first.at("/items/49/ytm/reason").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
+      assertThat(first.at("/items/49/ytm/value").isNull()).isTrue();
+      assertThat(first.at("/items/49/ytm/percent").isNull()).isTrue();
+    }
+  }
+
+  /** Test case I-READ-14: the details of a record too close to maturity send no value. */
+  @Test
+  void detailsOfARecordTooCloseToMaturitySendTheReasonAndNoValue() throws Exception {
+    yieldBond(TOO_CLOSE, "0.332600000000", "TOO_CLOSE_TO_MATURITY");
+    jdbc.sql(
+            "UPDATE securities_data.security_yields SET"
+                + " street_yield_reason = 'TOO_CLOSE_TO_MATURITY',"
+                + " vwap_yield_reason = 'TOO_CLOSE_TO_MATURITY'")
+        .update();
+
+    MockHttpServletResponse response = send(get(URI.create("/v1/screener/bonds/" + TOO_CLOSE)));
+    JsonNode yield = JSON.readTree(response.getContentAsString()).get("yieldToMaturity");
+
+    assertThat(yield.get("status").asString()).isEqualTo("UNAVAILABLE");
+    assertThat(yield.get("reason").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
+    for (String figure : List.of("xirr", "streetYield", "vwapYield")) {
+      assertThat(yield.at("/" + figure + "/reason").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
+      assertThat(yield.at("/" + figure + "/value").isNull()).as(figure).isTrue();
+      assertThat(yield.at("/" + figure + "/percent").isNull()).as(figure).isTrue();
+    }
+    assertThat(
+            ReadOpenApi.violations(
+                "/v1/screener/bonds/{isin}",
+                200,
+                String.valueOf(response.getContentType()),
+                response.getContentAsString()))
+        .isEmpty();
+  }
+
+  private void yieldBond(String isin, String xirr, @Nullable String reason) {
+    security(isin, "YIELD ISSUER " + isin, "8", asOf().plusYears(3), null, null, null);
+    traded(isin);
+    record(isin, asOf().minusDays(1), xirr, reason);
   }
 
   private void basisRecord(String isin, int version, String basis, String source) {

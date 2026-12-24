@@ -31,7 +31,7 @@ Close to redemption, annualising the small gap between price and redemption valu
 |---|---|---|---|
 | data-processing-service | `screener.domain` | `YieldReason`, `YieldFigure` | `TOO_CLOSE_TO_MATURITY`; a value allowed with it (N-1) |
 | data-processing-service | `publication.domain` | `YieldCounts` | `tooCloseToMaturity` log field (N-1) |
-| data-processing-service | `db/migration` | V18 | Widens six `security_yields` checks (N-1) |
+| data-processing-service | `db/migration` | V19 | Widens six `security_yields` checks (N-1) |
 | data-processing-service | `docs/specs` | Read OpenAPI 1.11.0 | Enum value, YAML and JSON (N-1) |
 | data-processing-service | `bondyield.domain` | `MaturityProximityRule` | New: the 91-day rule over a record (N-2) |
 | data-processing-service | `bondyield.domain` | `YieldCashFlows`, `BondYieldRecord` | Expose the kept final redemption date, not stored (N-2) |
@@ -56,7 +56,7 @@ flowchart TD
   X --> W
   C -. RuntimeException .-> E[CALCULATION_ERROR record, existing alarm]
   R -. shown figure without F: IllegalStateException .-> E
-  W --> U[Upsert security_yields, V18 checks allow the value with the reason]
+  W --> U[Upsert security_yields, V19 checks allow the value with the reason]
   U --> G[After commit: log tooCloseToMaturity, YieldComputation Outcome]
   U --> S[Screener copy and details read]
   S --> A[API: value and percent null, status UNAVAILABLE, sorts last]
@@ -70,7 +70,7 @@ The decider and the record writers call the same `calculate`; only `ContainedCal
 | Interface | Producer | Consumers | Change | Compatibility |
 |---|---|---|---|---|
 | Read OpenAPI `ScreenerYieldReason` | data-processing-service | bond-screener-web | `TOO_CLOSE_TO_MATURITY`; version 1.11.0 (after the yield-price-basis plan's 1.10.0) | Minor: a new enum value. The site shape-checks `reason` as text, so an older site shows no reason text rather than failing; it ships its text first anyway |
-| `security_yields` | data-processing-service | its screener reads | V18 widens checks | Additive (decision 0001); the previous release never writes the value |
+| `security_yields` | data-processing-service | its screener reads | V19 widens checks | Additive (decision 0001); the previous release never writes the value |
 | Yield log lines | data-processing-service | operators | `tooCloseToMaturity` field | Additive; no consumer parses them |
 | `YieldComputation` metric | data-processing-service | CloudWatch | New `Outcome` value | Bounded by the enum; no alarm reads it |
 | Processing contracts, submission OpenAPI, events, Terraform | — | — | None | — |
@@ -81,7 +81,7 @@ Safe deploy order across repositories: data-processing-service N-1 (value readab
 
 ### 4.4 Data and state
 
-Migration V18 (LLD 27.2): drops V15's three reason-list checks and three value-with-reason checks by their generated names and adds six named ones that also allow `TOO_CLOSE_TO_MATURITY` and a value with it, in one `ALTER TABLE` under `SET LOCAL lock_timeout = '10s'`, in a quiet window. No row rewritten, no new column or table, no retention change. `finalRedemptionDate` on `BondYieldRecord` is in memory only. `calculation_version` 4 on rewritten records (after decision 0031's 3).
+Migration V19 (LLD 27.2): drops V15's three reason-list checks and three value-with-reason checks by their generated names and adds six named ones that also allow `TOO_CLOSE_TO_MATURITY` and a value with it, in one `ALTER TABLE` under `SET LOCAL lock_timeout = '10s'`, in a quiet window. No row rewritten, no new column or table, no retention change. `finalRedemptionDate` on `BondYieldRecord` is in memory only. `calculation_version` 4 on rewritten records (after decision 0031's 3).
 
 ## 5. Alternatives considered
 
@@ -105,7 +105,7 @@ The rule is pure, deterministic and idempotent (depends on the record's settleme
 
 ### 6.3 Performance and capacity
 
-One `LocalDate` difference and at most three figure copies per record, no I/O: within I-YLD-07's gates (450-bond file 4 s, 250-summary recompute 1.5 s, median of three warm passes), which `load.yml` runs on N-1 and N-2. The decider does no extra work. V18 scans `security_yields` once under its lock; its production row count is `pending` (one row per stored BSE summary, about 450 a trade day; the owner reads it before N-1 merges). While the lock is waited for or held, only the request that triggers a copy load in its environment (or a details read) waits, up to the 10-second lock wait plus the scan; other requests are unaffected; a failed load answers `503` and drops a copy already older than an hour (LLD 27.2).
+One `LocalDate` difference and at most three figure copies per record, no I/O: within I-YLD-07's gates (450-bond file 4 s, 250-summary recompute 1.5 s, median of three warm passes), which `load.yml` runs on N-1 and N-2. The decider does no extra work. V19 scans `security_yields` once under its lock; its production row count is `pending` (one row per stored BSE summary, about 450 a trade day; the owner reads it before N-1 merges). While the lock is waited for or held, only the request that triggers a copy load in its environment (or a details read) waits, up to the 10-second lock wait plus the scan; other requests are unaffected; a failed load answers `503` and drops a copy already older than an hour (LLD 27.2).
 
 ### 6.4 Security and data
 
@@ -139,7 +139,7 @@ New IDs: this repository U-YLD-35 to U-YLD-39, U-ARCH-05, U-SCR-42, I-YLD-15, I-
 Every merge to `main` in either repository deploys to production (`deploy.yml`; then `smoke.yml` here, S-WEB-01 in the site's deploy).
 
 1. **DPS N-0** design (`docs/yield-near-maturity`), after schedule-partial-as-final's D-0 is on `main` (this design names its `FinalRedemption`). Deploy changes nothing. **Web W-0** design, any time after.
-2. **DPS N-1** reason value: `YieldReason`, `YieldFigure`, `YieldCounts`, V18, read OpenAPI 1.11.0. After the yield-price-basis plan's D-4 (1.10.0). Merge condition: the V18 quiet window (LLD 27.2). Triggers `ci.yml`, `load.yml` on the PR; the merge deploys (Flyway applies V18 in the migration function) and runs smoke. Nothing writes the value yet.
+2. **DPS N-1** reason value: `YieldReason`, `YieldFigure`, `YieldCounts`, V19, read OpenAPI 1.11.0. After the yield-price-basis plan's D-4 (1.10.0). Merge condition: the V19 quiet window (LLD 27.2). Triggers `ci.yml`, `load.yml` on the PR; the merge deploys (Flyway applies V19 in the migration function) and runs smoke. Nothing writes the value yet.
 3. **Web W-1** resync to 1.11.0 and the text, after N-1 is on `main` and after the yield-price-basis plan's web W-1 (1.10.0) has merged. `make check-contracts DPS_DIR=<checkout>` as PR evidence. The merge deploys the site.
 4. **DPS N-2** the rule and `VERSION` 4, branched from `main` after schedule-partial-as-final's D-1b (`VERSION` 3) has merged, not stacked on it; merge only once W-1 is deployed and schedule-partial-as-final's R-RECOMPUTE (version 3) is recorded, so the two recomputes never overlap or interleave, not between 20:00 and 22:00 IST. Triggers `ci.yml`, `load.yml`; the merge deploys and runs smoke. **Merge holds for N-2** (all must hold): N-1's Deploy and Smoke succeeded; the site's W-1 Deploy and S-WEB-01 succeeded; schedule-partial-as-final's D-2 merged with its version 3 recompute recorded; no Deploy or recompute run in progress; not between 20:00 and 22:00 IST.
 5. **R-RECOMPUTE** (owner, version 4, this feature's own; schedule-partial-as-final runs its version 3 recompute separately, earlier): after N-2's Deploy and Smoke are green, Actions, "Recompute yields" on `main`, not between 20:00 and 22:00 IST, no deploy pending. Record the answer's `TOO_CLOSE_TO_MATURITY` count as a record count (every BSE summary), then, at least 60 minutes after the last batch (so every read environment has reloaded), check AC-9 per bond on each bond's latest BSE summary through the public details and list reads (plan, R-CHECK; about 94 bonds).
@@ -155,8 +155,8 @@ No feature flag: the calculation version is the switch. Rollback: revert N-2, wh
 |---|---|
 | The decider starts reading the post-rule figure in a later change and changes decisions | The rule lives outside `calculate`; U-YLD-39 asserts identical decisions over all fixtures and short-dated bonds |
 | A new write path calls `BondYieldCalculator.calculate` directly and stores figures without the rule | U-ARCH-05: only `ContainedCalculation`, `PriceBasisDecider` and `BondYieldCalculator` itself may call it |
-| V18's generated constraint names differ in production | Names read from a V17 schema built by the same migrations; no `IF EXISTS`, so a mismatch fails the deploy and applies nothing (I-DB-10) |
-| V18 waits on the lock during a job | `lock_timeout` 10 s and the owner's quiet window; a timeout fails and is rerun |
+| V19's generated constraint names differ in production | Names read from a V17 schema built by the same migrations; no `IF EXISTS`, so a mismatch fails the deploy and applies nothing (I-DB-10) |
+| V19 waits on the lock during a job | `lock_timeout` 10 s and the owner's quiet window; a timeout fails and is rerun |
 | Records between N-2's deploy and the recompute mix rules | The recompute follows Smoke; the read API sends `calculationVersion` |
 | Two full recomputes close together (version 3, then 4) | Each is resumable and idempotent, runs outside 20:00–22:00 IST; version 4 changes only near-maturity figures |
 | Text conflicts with the parallel LLD edits (24.1, 24.7, 24.9) | Done: N-0 was rebased on schedule-partial-as-final's D-0 (#173) before merging |

@@ -268,7 +268,9 @@ class RecomputeBondYieldsTest {
     assertThat(counts.partialAsFinal()).isEqualTo(1);
     assertThat(log.list.get(0).getFormattedMessage())
         .startsWith("Yields recomputed, isin=" + ISIN + ", summaries=1, available=1")
-        .contains("calculationError=0, partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=0")
+        .contains(
+            "calculationError=0, tooCloseToMaturity=0,"
+                + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=0")
         .doesNotContain("50.00", "99.00");
   }
 }

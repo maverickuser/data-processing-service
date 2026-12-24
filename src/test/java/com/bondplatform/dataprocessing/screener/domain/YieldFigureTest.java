@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Test case U-YLD-02 (never a value of 0 for a reason): the pair rules of {@link YieldFigure}. */
 class YieldFigureTest {
@@ -33,15 +35,30 @@ class YieldFigureTest {
     assertThat(figure.reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
   }
 
+  // U-SCR-42 (decision 0032): the raw value may be kept beside TOO_CLOSE_TO_MATURITY
+  @Test
+  void tooCloseToMaturityFigureKeepsItsValueOrHasNone() {
+    YieldFigure figure = YieldFigure.tooCloseToMaturity(new BigDecimal("0.3326"));
+
+    assertThat(figure.value()).isEqualByComparingTo("0.3326");
+    assertThat(figure.reason()).isEqualTo(YieldReason.TOO_CLOSE_TO_MATURITY);
+    assertThat(YieldFigure.tooCloseToMaturity(null))
+        .isEqualTo(YieldFigure.absent(YieldReason.TOO_CLOSE_TO_MATURITY));
+  }
+
   @Test
   void rejectsNeitherValueNorReason() {
     assertThatThrownBy(() -> new YieldFigure(null, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
-  @Test
-  void rejectsValueWithReasonOtherThanOutOfRange() {
-    assertThatThrownBy(() -> new YieldFigure(BigDecimal.ONE, YieldReason.NOT_CONVERGED))
+  @ParameterizedTest
+  @EnumSource(
+      value = YieldReason.class,
+      names = {"OUT_OF_RANGE", "TOO_CLOSE_TO_MATURITY"},
+      mode = EnumSource.Mode.EXCLUDE)
+  void rejectsValueWithAnyOtherReason(YieldReason reason) {
+    assertThatThrownBy(() -> new YieldFigure(BigDecimal.ONE, reason))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

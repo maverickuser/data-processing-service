@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -2167,7 +2167,7 @@
       },
       "ScreenerYieldReason": {
         "type": "string",
-        "description": "Why a yield figure has no value (since 1.8.0).",
+        "description": "Why a yield figure has no value (since 1.8.0). TOO_CLOSE_TO_MATURITY (since 1.11.0, decision 0032) when the price settles fewer than 91 days before the bond's final redemption.",
         "enum": [
           "NO_PRICE",
           "MATURED",
@@ -2177,6 +2177,7 @@
           "IRREGULAR_SCHEDULE",
           "NOT_CONVERGED",
           "OUT_OF_RANGE",
+          "TOO_CLOSE_TO_MATURITY",
           "CALCULATION_ERROR",
           "NOT_YET_COMPUTED"
         ]

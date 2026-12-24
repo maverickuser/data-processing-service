@@ -87,6 +87,11 @@ class ScreenerBondPageResponseTest {
     assertThat(outOfRange.get("reason").asString()).isEqualTo("OUT_OF_RANGE");
     assertThat(outOfRange.get("value").isNull()).isTrue();
     assertThat(outOfRange.get("percent").isNull()).isTrue();
+    // U-SCR-42
+    JsonNode tooClose = ytm(YieldFigure.tooCloseToMaturity(new BigDecimal("0.332600000000")));
+    assertThat(tooClose.get("reason").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
+    assertThat(tooClose.get("value").isNull()).isTrue();
+    assertThat(tooClose.get("percent").isNull()).isTrue();
   }
 
   /** The yield of one row with the given figure. */
