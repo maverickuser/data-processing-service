@@ -22,8 +22,16 @@ import org.jspecify.annotations.Nullable;
  * @param payments the resolved payments in payment order, each with a due date
  * @param tied whether two payments of one cluster share the latest recording time, so none can be
  *     told to be the current one
+ * @param finalRedemption {@link FinalRedemption#of} over the resolved payments (step 2a), or {@code
+ *     null}; not yet read (decision 0031)
+ * @param exemptionFinalRedemption {@link FinalRedemption#of} over the step 1 payments, or {@code
+ *     null}; not yet read (decision 0031)
  */
-record ResolvedPayments(List<StoredCashFlow> payments, boolean tied) {
+record ResolvedPayments(
+    List<StoredCashFlow> payments,
+    boolean tied,
+    @Nullable FinalRedemption finalRedemption,
+    @Nullable FinalRedemption exemptionFinalRedemption) {
 
   /** Payments of one kind this close or closer are one moved payment. */
   private static final long CLUSTER_GAP_DAYS = 15;
@@ -66,7 +74,36 @@ record ResolvedPayments(List<StoredCashFlow> payments, boolean tied) {
         java.util.Comparator.comparing(
                 (StoredCashFlow flow) -> Objects.requireNonNull(flow.dueDate()))
             .thenComparing(flow -> PaymentKind.of(flow.eventType())));
-    return new ResolvedPayments(List.copyOf(resolved), tied);
+    return new ResolvedPayments(
+        List.copyOf(resolved),
+        tied,
+        FinalRedemption.of(resolved).orElse(null),
+        FinalRedemption.of(latest).orElse(null));
+  }
+
+  /**
+   * Returns these payments on one bond (LLD section 24.3, step 5.0): every amount divided by the
+   * factor, exactly when it is a whole number of paise divisible by it (every proven kept
+   * redemption), otherwise at 25 significant digits half-even; a missing amount stays missing.
+   * Never throws.
+   *
+   * @param scale the proven issue-level scale
+   * @return the scaled payments, in the same order, with the same flags
+   */
+  ResolvedPayments scaledBy(IssueLevelScale scale) {
+    List<StoredCashFlow> scaled =
+        payments.stream()
+            .map(
+                flow ->
+                    new StoredCashFlow(
+                        flow.eventType(),
+                        flow.dueDate(),
+                        flow.recordDate(),
+                        scale.apply(flow.amount()),
+                        flow.newFaceValue(),
+                        flow.firstRecordedAt()))
+            .toList();
+    return new ResolvedPayments(scaled, tied, finalRedemption, exemptionFinalRedemption);
   }
 
   /**
