@@ -445,9 +445,9 @@ def scale_amount(amount, k):
 
 
 def ex_interest_redemption(cal, resolved, s):
-    """Whether a redemption due after S is ex-interest (record date on or before S): the
-    seller's share is outside the kept total (review R1 and R2 of D-1b)."""
-    return any(x[0] in cal.PRINCIPAL and x[2] > s and x[1] and x[1] <= s for x in resolved)
+    """Whether any principal is repaid or ex-interest at S: a resolved redemption due on or
+    before S, or with a record date on or before S (review R1, R7 and R8 of D-1b)."""
+    return any(x[0] in cal.PRINCIPAL and (x[2] <= s or (x[1] and x[1] <= s)) for x in resolved)
 
 
 def issue_level_factor(cal, kept, face, rate, coupons, cumulative):

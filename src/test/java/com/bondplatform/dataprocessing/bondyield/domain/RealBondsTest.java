@@ -20,6 +20,8 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -288,6 +290,37 @@ class RealBondsTest {
     assertThat(record(records, "INE296Q07100").lowRedemptionTotal()).isFalse();
     assertThat(record(records, "INE296Q07100").xirr().reason())
         .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"2027-12-20", "2027-12-31", "2028-01-04"})
+  void issueLevelBondWithRepaidOrExInterestPrincipalIsNotScaled(String settlement)
+      throws IOException {
+    // PR #177 review R1 and R7: INE540P07475's stored flows with a stale face of 5,00,000; the
+    // third partial (record 16 Dec, due 31 Dec) is ex-interest, due on settlement, then repaid.
+    // Without the guard k = R / face counts the wrong total and doubles every cash flow.
+    JsonNode bond =
+        bonds().stream()
+            .filter(node -> "INE540P07475".equals(text(node, "isin")))
+            .findFirst()
+            .orElseThrow();
+    LocalDate day = LocalDate.parse(settlement);
+    YieldPrices prices =
+        new YieldPrices(
+            Isin.of("INE540P07475"),
+            day,
+            "BSE",
+            new BigDecimal("100"),
+            new BigDecimal("500000"),
+            null,
+            null);
+
+    YieldCashFlows result = YieldCashFlows.build(inputsOf(bond), prices, day);
+
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(result.scaled()).isFalse();
+    assertThat(AccrualTimeline.of(inputsOf(bond)).buildsAt(day, new BigDecimal("500000")))
+        .isFalse();
   }
 
   @Test

@@ -99,8 +99,8 @@ public final class AccrualTimeline {
   /**
    * Returns the issue-level scale of a settlement date and face value (LLD section 24.3, step 5.0),
    * or empty when the kept payments are not proven issue-level or a redemption due after settlement
-   * is ex-interest (the seller's share is outside the kept total, so {@code k} would be wrong).
-   * Never throws.
+   * is repaid or ex-interest (the face value may be stale, so {@code k} would be wrong). Never
+   * throws.
    *
    * @param settlement the settlement date
    * @param faceValue the summary's face value, or {@code null}
@@ -110,7 +110,7 @@ public final class AccrualTimeline {
     List<StoredCashFlow> kept = resolved.keptAfter(settlement);
     if (faceValue == null
         || faceValue.signum() <= 0
-        || hasExInterestRedemption(resolved, settlement)
+        || hasRepaidOrExInterestRedemption(resolved, settlement)
         || !redeemsAboveBand(kept, faceValue)) {
       return Optional.empty();
     }
@@ -142,16 +142,23 @@ public final class AccrualTimeline {
   }
 
   /**
-   * Whether a redemption due after settlement is ex-interest: its record date is on or before
-   * settlement, so the seller keeps it (LLD section 24.3, steps 5.0 and 5.5).
+   * Whether any principal is repaid or ex-interest at settlement: a resolved full or partial
+   * redemption due on or before settlement, or with a record date on or before it. The summary's
+   * face value may then be stale (LLD section 24.3, steps 5.0 and 5.5; decision 0031).
    */
-  static boolean hasExInterestRedemption(ResolvedPayments payments, LocalDate settlement) {
-    List<StoredCashFlow> kept = payments.keptAfter(settlement);
-    return payments.dueAfter(settlement).stream()
-        .filter(flow -> !kept.contains(flow))
-        .map(flow -> PaymentKind.of(flow.eventType()))
+  static boolean hasRepaidOrExInterestRedemption(ResolvedPayments payments, LocalDate settlement) {
+    return payments.payments().stream()
+        .filter(
+            flow -> {
+              PaymentKind kind = PaymentKind.of(flow.eventType());
+              return kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION;
+            })
         .anyMatch(
-            kind -> kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION);
+            flow -> {
+              @Nullable LocalDate record = flow.recordDate();
+              return !Objects.requireNonNull(flow.dueDate()).isAfter(settlement)
+                  || (record != null && !record.isAfter(settlement));
+            });
   }
 
   /** The resolved payments of a day: scaled to one bond when step 5.0 proves them issue-level. */

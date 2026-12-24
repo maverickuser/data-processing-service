@@ -224,14 +224,15 @@ class BondYieldCalculatorTest {
 
     assertThat(stored.xirr().reason()).isNull();
     assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.08"), new BigDecimal("0.15"));
-    // against the issue amount the same redemptions are 0.4 of the face value: a low total, so
-    // MISSING_FUTURE_AMOUNTS since version 3 (LLD 24.3 step 5.5)
+    // against the issue amount the same redemptions are 0.4 of the face value: a low total, but 60
+    // was repaid, so the principal is published and the face stale: INCONSISTENT_SCHEDULE as in
+    // version 2, not MISSING_FUTURE_AMOUNTS (LLD 24.3 step 5.5, PR #177 review R8)
     assertThat(
             calculator
                 .calculate(
                     pricesWithFace("40.00", "100.00"), amortised, PriceBasisDecision.cleanDefault())
                 .xirr())
-        .isEqualTo(YieldFigure.absent(YieldReason.MISSING_FUTURE_AMOUNTS));
+        .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
   }
 
   private static YieldPrices pricesWithFace(String close, String face) {

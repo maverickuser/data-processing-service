@@ -1007,12 +1007,14 @@ class YieldCashFlowsTest {
   }
 
   @Test
-  void pastRedemptionNotDivisibleByTheFactorScalesWithoutThrowing() {
+  void pastRedemptionStopsTheScalingWithoutThrowing() {
+    // PR #177 review R7: principal repaid before settlement (here 333.33, not divisible by the
+    // factor) means the face value may be stale; the schedule is not scaled and the band refuses
     YieldCashFlows result =
         build(issueLevel("0.10", "Partial Redemption", "2026-05-15", "333.33"), "1000");
 
-    assertThat(result.reason()).isNull();
-    assertThat(result.scaled()).isTrue();
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(result.scaled()).isFalse();
   }
 
   @Test
@@ -1060,6 +1062,26 @@ class YieldCashFlowsTest {
             AccrualTimeline.of(inputs(null, "2027-01-15", flows))
                 .buildsAt(SETTLEMENT, new BigDecimal("1000")))
         .isFalse();
+  }
+
+  @Test
+  void lowRedemptionTotalAfterPrincipalDueOnSettlementIsInconsistent() {
+    // PR #177 review R8: face 100, 60 repaid on the settlement date, 40 later; the kept 40 is
+    // below half the face, but the principal is published, not missing
+    YieldCashFlows result =
+        build(
+            inputs(
+                null,
+                "2027-01-15",
+                interest("2026-07-15", "2"),
+                flow("Partial Redemption", "2026-10-02", "60"),
+                interest("2027-01-15", "1"),
+                full("2027-01-15", "40")),
+            "100");
+
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(result.lowRedemptionTotal()).isFalse();
+    assertThat(result.cashFlows()).isEmpty();
   }
 
   @Test
