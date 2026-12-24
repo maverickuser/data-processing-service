@@ -261,7 +261,8 @@ class BondYieldLoadIT {
     // From D-2a3 the gated file run also reads every bond's evidence window (450 x 250 days, the
     // history read of LLD 26.6) and decides each bond, as the review of D-2b will; the decisions
     // are not yet passed to the records (no write calls the decider before D-2b).
-    PriceBasisDecider decider = new PriceBasisDecider();
+    PriceBasisDecider decider =
+        new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
     Supplier<YieldCounts> fileRun =
         () ->
             transaction.execute(

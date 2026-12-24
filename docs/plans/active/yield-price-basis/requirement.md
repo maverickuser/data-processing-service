@@ -18,14 +18,15 @@ The feature decides, for each bond, how its BSE close price is quoted. It then c
 - **AC-2:** Each bond has one decided price basis: `CLEAN`, `DIRTY` (the close includes accrued interest) or `ACCRETED` (a cumulative bond; the close holds the built-up interest). The decision source is recorded as `SOURCE`, `INFERRED` or `DEFAULT`. The evidence is used in this order:
   1. a same-day `icdm` comparison: the close is near the `icdm` clean price, or near clean plus accrued;
   2. a price-path inference over the bond's stored `fgroup` history: a step of about one coupon on the record or ex-date, or a daily slope that matches the accrual rate;
-  3. the default, `CLEAN`.
+  3. the yield range (plan Q3 (B), owner decision of 2026-12-24, decision 0030): `DIRTY`/`INFERRED` when, at the bond's latest building day, the XIRR on the clean basis is out of range, the XIRR on the dirty basis is in range, at least ₹1 per ₹100 has accrued, and no reported-price vote is clean;
+  4. the default, `CLEAN`.
   The rule is deterministic over stored inputs. Its thresholds are set in the design.
 - **AC-3:** Each yield record stores the basis and source it used. For `DIRTY`, the dirty price is the close and the clean price is the close minus accrued interest, so `dirty = clean + accrued` still holds. All three yields solve on that dirty price. The VWAP price follows the same basis.
 - **AC-4:** A bond whose every interest payment due after settlement falls on its final redemption date is cumulative (`ACCRETED`). Interest entries before settlement are ignored, and the accrued interest is 0. Example: INE039A09OG1 on 2026-12-17 (close 18,199; 18,618 due 2027-02-15) gives an XIRR of about 15%, not `OUT_OF_RANGE`.
 - **AC-5:** Example: INE027E07AL1 on 2026-12-17 (close 1,060.50; 9.05% annual) gives an XIRR of about 9.0% on its decided basis.
 - **AC-6:** When a bond's decided basis changes, every stored yield of that bond is recomputed with the new basis, in the same transaction that changes the decision or through the existing recompute path. A rerun on the same inputs gives the same records.
 - **AC-7:** `BondYieldCalculator.VERSION` becomes 2, with a decision record. After the owner runs "Recompute yields", no record keeps version 1.
-- **AC-8 (validation):** for every bond present in both `fgroup` and `icdm` on the same day in the retained archives, including the two local archives of 21 Sep and 1 Oct, the v2 XIRR on the `fgroup` close is compared with BSE's Weighted Average Yield. The median absolute difference is at most 10 bp, and at least 80% of the bonds are within 25 bp. The owner also spot-checks 10 bonds on BSE's site. The results are recorded in the PR or the plan before the owner recompute.
+- **AC-8 (validation):** for every bond present in both `fgroup` and `icdm` on the same day in the retained archives, including the two local archives of 21 Sep and 1 Oct, the v2 XIRR on the `fgroup` close is compared with BSE's Weighted Average Yield. On the like-for-like population (c) (plan Q1), the median absolute difference is at most 20 bp, and at least 60% are within 25 bp (owner decision of 2026-12-24 at R-VALIDATE, decision 0030; first approved as at most 10 bp and at least 80%, missed at 16.62 bp and 63.5%). The owner also spot-checks 10 bonds on BSE's site. The results are recorded in the PR or the plan before the owner recompute.
 - **AC-9:** The read API adds `yieldToMaturity.priceBasis` and `priceBasisSource` as an additive minor version.
 - **AC-10:** The web resyncs to that version. The bond page shows one short line for a non-clean basis, for example "BSE price includes accrued interest (inferred)", and the `ytm` explanation covers every basis. The browser does no arithmetic. "You pay" is unchanged.
 
@@ -58,7 +59,7 @@ The feature decides, for each bond, how its BSE close price is quoted. It then c
 | Basis source | Use `icdm` (a new extracted member and dataset; Release), then inference, defaulting to clean |
 | Cumulative bonds | Fix the rule: ignore past interest entries |
 | NSDL Excel schedules | A separate feature, later |
-| Validation | Compare with BSE's yields (median ≤ 10 bp, ≥ 80% within 25 bp), plus a 10-bond spot check |
+| Validation | Compare with BSE's yields (median ≤ 20 bp, ≥ 60% within 25 bp on population (c); relaxed from 10 bp and 80% on 2026-12-24), plus a 10-bond spot check |
 | Which yields | All three |
 | UI | A short line, plus the basis in the API |
 | Granularity | Per bond, stored on every record. A changed decision recomputes the bond. One full recompute after release |

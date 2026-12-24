@@ -106,7 +106,11 @@ class PriceBasisWritePathIT extends PostgresIntegrationTest {
         new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
     review =
         new ReviewPriceBases(
-            inputs, new JdbcBondPriceBases(template), store, calculation, new PriceBasisDecider());
+            inputs,
+            new JdbcBondPriceBases(template),
+            store,
+            calculation,
+            new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver())));
   }
 
   @AfterEach

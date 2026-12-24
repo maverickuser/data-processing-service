@@ -41,8 +41,10 @@ import org.junit.jupiter.api.Test;
  * {@code icdm} price and yield, and each bond's NSDL schedule), decides every bond with the real
  * {@link PriceBasisDecider}, computes the version 2 XIRR with the real {@link BondYieldCalculator}
  * and writes {@code target/price-basis-validation.md} with items 1 to 8. It asserts the owner's
- * target on population (c). Tagged {@code validation}: only {@code make test-validation} runs it,
- * never {@code make test-unit} or CI.
+ * target on population (c) (relaxed at R-VALIDATE, 2026-12-24: median at most 20 bp, at least 60%
+ * within 25 bp) and that the decider's range step decides exactly the bonds item 7 computes. Tagged
+ * {@code validation}: only {@code make test-validation} runs it, never {@code make test-unit} or
+ * CI.
  */
 @Tag("validation")
 class PriceBasisValidationTest {
@@ -51,13 +53,14 @@ class PriceBasisValidationTest {
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
   private static final BigDecimal BASIS_POINTS = BigDecimal.valueOf(10_000);
   private static final BigDecimal NEAR = new BigDecimal("0.25");
-  private static final BigDecimal TARGET_MEDIAN_BP = BigDecimal.TEN;
+  private static final BigDecimal TARGET_MEDIAN_BP = BigDecimal.valueOf(20);
   private static final BigDecimal WITHIN_BP = new BigDecimal("25");
-  private static final BigDecimal TARGET_SHARE = new BigDecimal("0.80");
+  private static final BigDecimal TARGET_SHARE = new BigDecimal("0.60");
   private static final String AC5_BOND = "INE027E07AL1";
   private static final Path REPORT = Path.of("target", "price-basis-validation.md");
 
-  private final PriceBasisDecider decider = new PriceBasisDecider();
+  private final PriceBasisDecider decider =
+      new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
   private final BondYieldCalculator calculator =
       new BondYieldCalculator(new DecimalMath(), new YieldSolver());
 
@@ -217,9 +220,18 @@ class PriceBasisValidationTest {
     }
     return switch (decision.source()) {
       case SOURCE -> 3;
-      case INFERRED -> 4;
-      case DEFAULT -> 5;
+      case INFERRED -> byFit(decision) ? 4 : 5;
+      case DEFAULT -> 6;
     };
+  }
+
+  /** Whether the price-path fit (step 4) gave the decision, from its rounded evidence. */
+  private static boolean byFit(PriceBasisDecision decision) {
+    BigDecimal slope = decision.inferredSlope();
+    BigDecimal error = decision.inferredSlopeError();
+    return slope != null
+        && error != null
+        && PriceBasisDecider.basisOf(slope, error).equals(Optional.of(decision.basis()));
   }
 
   private static BasisEvidenceDay withheld(BasisEvidenceDay day) {
@@ -393,7 +405,7 @@ class PriceBasisValidationTest {
         });
     out.append('\n');
 
-    out.append("## 7. Range step (plan Q3 (B), not part of the rule)\n\n");
+    out.append("## 7. Range step (plan Q3 (B), step 5 of the rule since D-2a4)\n\n");
     rangeStep(out, results);
 
     out.append("## 8. The AC-5 bond, `%s`\n\n".formatted(AC5_BOND));
@@ -409,14 +421,15 @@ class PriceBasisValidationTest {
   private void rangeStep(StringBuilder out, List<Result> results) {
     List<String> wouldDecide = new ArrayList<>();
     int contradicted = 0;
+    int decided = 0;
     for (Result result : results) {
       Optional<Assessed> latest =
           result.days().stream().filter(Assessed::builds).reduce((earlier, later) -> later);
-      if (latest.isEmpty()) {
-        continue;
-      }
-      Assessed day = latest.get();
-      if (day.accrued() == null || day.accrued().compareTo(PriceBasisDecider.MINIMUM_ACCRUED) < 0) {
+      Assessed day = latest.orElse(null);
+      if (day == null
+          || day.accrued() == null
+          || day.accrued().compareTo(PriceBasisDecider.MINIMUM_ACCRUED) < 0) {
+        assertThat(result.step()).as("range step of " + result.bond().isin()).isNotEqualTo(5);
         continue;
       }
       YieldFigure clean =
@@ -429,14 +442,20 @@ class PriceBasisValidationTest {
                       PriceBasis.DIRTY, PriceBasisSource.INFERRED, null, 0, 0, 0, null, null))
               .xirr();
       if (clean.reason() != YieldReason.OUT_OF_RANGE || dirty.reason() != null) {
+        assertThat(result.step()).as("range step of " + result.bond().isin()).isNotEqualTo(5);
         continue;
       }
       if (votes(result, PriceBasis.CLEAN) > 0) {
+        assertThat(result.step()).as("range step of " + result.bond().isin()).isNotEqualTo(5);
         if (result.decision().source() == PriceBasisSource.SOURCE
             && result.decision().basis() == PriceBasis.CLEAN) {
           contradicted++;
         }
         continue;
+      }
+      if (result.step() >= 5) {
+        assertThat(result.step()).as("range step of " + result.bond().isin()).isEqualTo(5);
+        decided++;
       }
       wouldDecide.add(
           "| `%s` | %s | %s | %s | %s | %s |"
@@ -448,7 +467,13 @@ class PriceBasisValidationTest {
                   scaled(clean.value()),
                   scaled(dirty.value())));
     }
+    long stepFive = results.stream().filter(result -> result.step() == 5).count();
+    assertThat(stepFive).as("bonds decided by the range step").isEqualTo(decided);
     out.append(
+            ("The rule's step 5 decides %d bonds `DIRTY`/`INFERRED` "
+                    + "(the bonds below that no earlier step decided). ")
+                .formatted(decided))
+        .append(
             "Would decide `DIRTY`: %d bonds. Bonds meeting the price conditions that a `SOURCE` "
                 .formatted(wouldDecide.size()))
         .append(

@@ -30,7 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class PriceBasisRunReuseTest {
 
-  private final PriceBasisDecider decider = new PriceBasisDecider();
+  private final PriceBasisDecider decider =
+      new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
 
   @Test
   void everyRealBondAndDeciderFixtureAtEveryWeekdayMatchesThePerDayMethods() throws IOException {
