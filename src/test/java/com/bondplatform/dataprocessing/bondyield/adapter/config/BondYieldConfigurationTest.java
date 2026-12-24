@@ -9,6 +9,7 @@ import com.bondplatform.dataprocessing.bondyield.application.BondPriceBases;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
+import com.bondplatform.dataprocessing.bondyield.application.DataGenerationMarker;
 import com.bondplatform.dataprocessing.bondyield.application.ReviewPriceBases;
 import com.bondplatform.dataprocessing.bondyield.application.ReviewReportedTradeBases;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
@@ -41,6 +42,7 @@ class BondYieldConfigurationTest {
             configuration.recomputeStoredYields(
                 inputs,
                 configuration.recomputeBondYields(inputs, store, contained, review, clock),
+                mock(DataGenerationMarker.class),
                 mock(YieldMetrics.class),
                 clock))
         .isNotNull();

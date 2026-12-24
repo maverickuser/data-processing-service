@@ -113,8 +113,8 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
                         + " AND table_name <> 'flyway_schema_history'")
                 .query(Long.class)
                 .single())
-        .as("V16 (decision 0022) makes fourteen, V17 (decisions 0027, 0028) sixteen")
-        .isEqualTo(16);
+        .as("V16 makes fourteen, V17 sixteen, V18 (decision 0033) seventeen")
+        .isEqualTo(17);
     assertThat(
             jdbc.sql("SELECT count(*) FROM pg_roles WHERE rolname = :role")
                 .param("role", ROLE)

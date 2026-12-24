@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.adapter.config;
 
 import com.bondplatform.dataprocessing.screener.adapter.web.ScreenerQueryParser;
 import com.bondplatform.dataprocessing.screener.application.BondDetailSource;
+import com.bondplatform.dataprocessing.screener.application.DataGenerationSource;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondDetail;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerBondPosition;
 import com.bondplatform.dataprocessing.screener.application.GetScreenerFacets;
@@ -43,8 +44,8 @@ public class ScreenerConfiguration {
   /** Holds the execution environment's one copy; starts empty. */
   @Bean
   public ScreenerCopyHolder screenerCopyHolder(
-      ScreenerCopyLoader loader, Clock clock, Metrics metrics) {
-    return new ScreenerCopyHolder(loader, clock, metrics);
+      ScreenerCopyLoader loader, DataGenerationSource generations, Clock clock, Metrics metrics) {
+    return new ScreenerCopyHolder(loader, generations, clock, metrics);
   }
 
   /** Reloads the copy for the scheduled warm-up event. */

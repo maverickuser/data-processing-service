@@ -139,6 +139,7 @@ final class ScreenerRows {
               asOfDate -> ScreenerLoad.NO_ANCHOR,
               new ScreenerRowBuilder(),
               Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)),
+          () -> 0L,
           Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
           new RecordedMetrics());
       this.served = served;

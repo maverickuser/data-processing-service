@@ -66,6 +66,7 @@ class ScreenerWarmUpTest {
         new ScreenerWarmUp(
             new ScreenerCopyHolder(
                 new ScreenerCopyLoader(asOfDate -> countedLoad(), new ScreenerRowBuilder(), clock),
+                () -> 0L,
                 clock,
                 new RecordedMetrics()));
     Instant loadedAt = clock.instant();
@@ -102,6 +103,7 @@ class ScreenerWarmUpTest {
     return new ScreenerWarmUp(
         new ScreenerCopyHolder(
             new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock),
+            () -> 0L,
             clock,
             new RecordedMetrics()));
   }

@@ -17,7 +17,8 @@ import org.slf4j.LoggerFactory;
  * The one-off and repeat recompute of every stored yield (LLD section 24.8): bond by bond in ISIN
  * order through {@link RecomputeBondYields#recomputeAll}, each its own transaction, until the time
  * budget is spent. Not transactional itself. A lock wait that reached its timeout ends the batch
- * cleanly; any other failure propagates, and what was committed stays.
+ * cleanly; any other failure propagates, and what was committed stays. A run that committed a bond
+ * advances the data generation once, also when it then fails (decision 0033).
  */
 public class RecomputeStoredYields {
 
@@ -34,6 +35,7 @@ public class RecomputeStoredYields {
 
   private final BondYieldInputs inputs;
   private final RecomputeBondYields recomputer;
+  private final DataGenerationMarker marker;
   private final YieldMetrics metrics;
   private final Clock clock;
   private final int batchSize;
@@ -41,20 +43,26 @@ public class RecomputeStoredYields {
 
   /** Creates the use case with the design's batch size and time budget. */
   public RecomputeStoredYields(
-      BondYieldInputs inputs, RecomputeBondYields recomputer, YieldMetrics metrics, Clock clock) {
-    this(inputs, recomputer, metrics, clock, BATCH_SIZE, TIME_BUDGET);
+      BondYieldInputs inputs,
+      RecomputeBondYields recomputer,
+      DataGenerationMarker marker,
+      YieldMetrics metrics,
+      Clock clock) {
+    this(inputs, recomputer, marker, metrics, clock, BATCH_SIZE, TIME_BUDGET);
   }
 
   /** Creates the use case with its own batch size (1 or more) and time budget, for tests. */
   public RecomputeStoredYields(
       BondYieldInputs inputs,
       RecomputeBondYields recomputer,
+      DataGenerationMarker marker,
       YieldMetrics metrics,
       Clock clock,
       int batchSize,
       Duration budget) {
     this.inputs = inputs;
     this.recomputer = recomputer;
+    this.marker = marker;
     this.metrics = metrics;
     this.clock = clock;
     this.batchSize = batchSize;
@@ -64,25 +72,54 @@ public class RecomputeStoredYields {
   /**
    * Recomputes the bonds with a BSE summary after the given one, until all are done, the time
    * budget is spent or a row lock times out. Records the {@code recompute} metrics for what it
-   * committed, also when it then fails.
+   * committed, and advances the data generation if it committed a bond, both also when it then
+   * fails.
    *
    * @param afterIsin the last ISIN already committed, or {@code null} to start at the beginning
    * @return what this batch did; {@code done} is false when more bonds remain
    * @throws RuntimeException the persistence layer's, other than a lock timeout; the bonds before
-   *     the failing one stay committed
+   *     the failing one stay committed. A failed advance of the data generation after a successful
+   *     batch is thrown too; after a failed batch the batch's failure is thrown
    */
   public RecomputeProgress run(@Nullable Isin afterIsin) {
     final Instant started = clock.instant();
     Batch batch = new Batch(afterIsin);
+    RecomputeProgress progress;
     try {
       boolean done = recomputeFrom(batch, started.plus(budget));
-      return finish(batch, done, started);
+      progress = finish(batch, done, started);
     } catch (RuntimeException failure) {
       LOG.warn(
           "Yield recompute failed, nextIsin={}, exceptionClass={}",
           batch.last,
           failure.getClass().getName());
       record(batch, started);
+      try {
+        advanceGeneration(batch, afterIsin);
+      } catch (RuntimeException notAdvanced) {
+        // Already logged; the batch's failure is the one thrown.
+      }
+      throw failure;
+    }
+    // Outside the try: a failed advance is not a failed batch and records no metric again.
+    advanceGeneration(batch, afterIsin);
+    return progress;
+  }
+
+  /** Advances the data generation once when the batch committed a bond, and logs the result. */
+  private void advanceGeneration(Batch batch, @Nullable Isin afterIsin) {
+    if (batch.isins == 0) {
+      return;
+    }
+    try {
+      long generation = marker.advance();
+      LOG.info(
+          "Screener data generation advanced, generation={}, isins={}", generation, batch.isins);
+    } catch (RuntimeException failure) {
+      LOG.warn(
+          "Screener data generation not advanced, afterIsin={}, exceptionClass={}",
+          afterIsin,
+          failure.getClass().getName());
       throw failure;
     }
   }

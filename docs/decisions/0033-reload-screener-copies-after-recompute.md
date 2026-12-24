@@ -5,7 +5,7 @@ Status: accepted (amends the copy lifetime of [decision 0011](0011-live-screener
 
 ## Context
 
-Each read environment keeps its screener copy for up to 60 minutes (decision 0011). The bond details read the stored yield on every uncached request, so after the owner's manual recompute (decision 0020), which rewrites many yields at once, the list can show an older yield than the bond page for up to an hour. The owner decided on 2026-12-24 that only the recompute triggers a reload, and that a lag of about 90 seconds is acceptable ([requirement](../plans/active/screener-refresh/requirement.md), [HLD](../specs/screener-refresh-hld.md)).
+Each read environment keeps its screener copy for up to 60 minutes (decision 0011). The bond details read the stored yield on every uncached request, so after the owner's manual recompute (decision 0020), which rewrites many yields at once, the list can show an older yield than the bond page for up to an hour. The owner decided on 2026-12-24 that only the recompute triggers a reload, and that a lag of about 90 seconds is acceptable ([requirement](../plans/completed/screener-refresh/requirement.md), [HLD](../specs/screener-refresh-hld.md)).
 
 ## Decision
 

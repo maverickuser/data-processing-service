@@ -5,6 +5,7 @@ import com.bondplatform.dataprocessing.bondyield.application.BondPriceBases;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
+import com.bondplatform.dataprocessing.bondyield.application.DataGenerationMarker;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecordBondYields;
@@ -89,8 +90,12 @@ public class BondYieldConfiguration {
   /** Recomputes every stored yield in batches, for the {@code yield-recompute} function. */
   @Bean
   public RecomputeStoredYields recomputeStoredYields(
-      BondYieldInputs inputs, RecomputeBondYields recomputer, YieldMetrics metrics, Clock clock) {
-    return new RecomputeStoredYields(inputs, recomputer, metrics, clock);
+      BondYieldInputs inputs,
+      RecomputeBondYields recomputer,
+      DataGenerationMarker marker,
+      YieldMetrics metrics,
+      Clock clock) {
+    return new RecomputeStoredYields(inputs, recomputer, marker, metrics, clock);
   }
 
   /** Reviews the price basis of a reported-trades file's bonds (LLD section 26.6). */
