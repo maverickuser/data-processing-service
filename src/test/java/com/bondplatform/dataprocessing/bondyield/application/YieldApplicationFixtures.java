@@ -72,6 +72,33 @@ final class YieldApplicationFixtures {
         LocalDate.parse("2028-01-15"));
   }
 
+  /**
+   * The same bond with its principal in two partial redemptions of 50, the last one the final
+   * redemption that calculation version 3 promotes on a face value of 100 (decision 0031).
+   */
+  static YieldInputs partialOnlyBond() {
+    Instant recorded = Instant.parse("2026-01-01T00:00:00Z");
+    return new YieldInputs(
+        List.of(
+            flow("Interest", "2027-01-15", "5.00", recorded),
+            flow("Partial Redemption", "2027-01-15", "50.00", recorded),
+            flow("Interest", "2028-01-15", "2.50", recorded),
+            flow("Partial Redemption", "2028-01-15", "50.00", recorded)),
+        LocalDate.parse("2026-07-15"),
+        LocalDate.parse("2028-01-15"));
+  }
+
+  /** A bond whose final "Full Redemption" holds only its last coupon: a low redemption total. */
+  static YieldInputs lowTotalBond() {
+    Instant recorded = Instant.parse("2026-01-01T00:00:00Z");
+    return new YieldInputs(
+        List.of(
+            flow("Interest", "2027-01-15", "5.00", recorded),
+            flow("Full Redemption", "2027-01-15", "5.00", recorded)),
+        LocalDate.parse("2026-07-15"),
+        LocalDate.parse("2027-01-15"));
+  }
+
   private static StoredCashFlow flow(String type, String due, String amount, Instant recorded) {
     return new StoredCashFlow(
         type, LocalDate.parse(due), null, new BigDecimal(amount), null, recorded);

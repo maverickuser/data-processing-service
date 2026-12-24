@@ -867,7 +867,8 @@ class PriceBasisDeciderTest {
     LocalDate day = from;
     while (days.size() < count) {
       if (keep.apply(day)) {
-        BigDecimal accrued = timeline.accruedAt(SettlementDate.of(day)).orElseThrow();
+        BigDecimal accrued =
+            timeline.accruedAt(SettlementDate.of(day), new BigDecimal("1000.00")).orElseThrow();
         BigDecimal years =
             BigDecimal.valueOf(java.time.temporal.ChronoUnit.DAYS.between(from, day))
                 .divide(BigDecimal.valueOf(365), CONTEXT);
@@ -885,7 +886,10 @@ class PriceBasisDeciderTest {
 
   /** A day whose reported price is the clean price and whose close holds the accrued interest. */
   private static BasisEvidenceDay dirtyVote(YieldInputs bond, LocalDate trade) {
-    BigDecimal accrued = AccrualTimeline.of(bond).accruedAt(SettlementDate.of(trade)).orElseThrow();
+    BigDecimal accrued =
+        AccrualTimeline.of(bond)
+            .accruedAt(SettlementDate.of(trade), new BigDecimal("1000.00"))
+            .orElseThrow();
     return day(
         trade, new BigDecimal("1000.00").add(accrued).toPlainString(), "1000.00", 10, 3, "100.00");
   }
@@ -948,5 +952,67 @@ class PriceBasisDeciderTest {
       trade = trade.minusDays(1);
     }
     return trade;
+  }
+
+  /**
+   * U-YLD-32 (D-1b part): a non-whole factor ({@code INE526R07017}, R 19,047,620 on face 26,190.49)
+   * and an issue-level bond with a past redemption not divisible by k go through {@code decide}
+   * over a history without throwing: an exception here would roll back the bhavcopy publication.
+   */
+  @Test
+  void issueLevelHistoriesAreDecidedWithoutThrowing() throws java.io.IOException {
+    try (java.io.InputStream in =
+        java.util.Objects.requireNonNull(
+            PriceBasisDeciderTest.class.getResourceAsStream("/fixtures/yield/real-bonds.json"))) {
+      for (tools.jackson.databind.JsonNode bond :
+          tools.jackson.databind.json.JsonMapper.builder().build().readTree(in)) {
+        String isin = bond.get("isin").asString();
+        if (!List.of("INE526R07017", "INE540P07475", "INE658F08458").contains(isin)) {
+          continue;
+        }
+        LocalDate last = LocalDate.parse(bond.get("tradeDate").asString());
+        List<BasisEvidenceDay> days = new ArrayList<>();
+        for (LocalDate trade = last.minusDays(60);
+            !trade.isAfter(last);
+            trade = trade.plusDays(1)) {
+          if (trade.getDayOfWeek().getValue() <= 5) {
+            days.add(
+                day(
+                    trade,
+                    bond.get("closePrice").asString(),
+                    bond.get("faceValue").asString(),
+                    10,
+                    3,
+                    null));
+          }
+        }
+        assertThat(decider.decide(RealBondsTest.inputsOf(bond), days)).as(isin).isNotNull();
+      }
+    }
+    YieldInputs pastInexact =
+        new YieldInputs(
+            List.of(
+                interest("2026-04-15", "2500"),
+                new com.bondplatform.dataprocessing.screener.domain.StoredCashFlow(
+                    "Partial Redemption",
+                    date("2026-05-15"),
+                    null,
+                    new BigDecimal("333.33"),
+                    null,
+                    YieldFixtures.RECORDED),
+                interest("2026-07-15", "2500"),
+                interest("2026-10-15", "2500"),
+                interest("2027-01-15", "2500"),
+                full("2027-01-15", "100000")),
+            date("2026-01-15"),
+            date("2027-01-15"),
+            new BigDecimal("0.10"));
+    List<BasisEvidenceDay> days = new ArrayList<>();
+    for (LocalDate trade = date("2026-08-03");
+        trade.isBefore(date("2026-12-01"));
+        trade = trade.plusDays(7)) {
+      days.add(day(trade, "1000.00", "1000.00", 10, 3, null));
+    }
+    assertThat(decider.decide(pastInexact, days).evidenceThrough()).isNotNull();
   }
 }

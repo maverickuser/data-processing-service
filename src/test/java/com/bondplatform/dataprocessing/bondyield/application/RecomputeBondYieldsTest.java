@@ -256,4 +256,19 @@ class RecomputeBondYieldsTest {
     assertThat(counts.basis().byChange()).containsExactly(java.util.Map.entry("BASIS_CHANGED", 1));
     assertThat(counts.basis().recomputedSummaries()).isZero();
   }
+
+  @Test
+  void theRecomputedLineCountsPromotedRecords() {
+    // U-YLD-13 extended (decision 0031)
+    inputs.inputs.put(Isin.of(ISIN), YieldApplicationFixtures.partialOnlyBond());
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "99.00"));
+
+    YieldCounts counts = recomputer.recomputeFor(Isin.of(ISIN), NOW);
+
+    assertThat(counts.partialAsFinal()).isEqualTo(1);
+    assertThat(log.list.get(0).getFormattedMessage())
+        .startsWith("Yields recomputed, isin=" + ISIN + ", summaries=1, available=1")
+        .contains("calculationError=0, partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=0")
+        .doesNotContain("50.00", "99.00");
+  }
 }

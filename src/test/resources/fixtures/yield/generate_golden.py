@@ -22,7 +22,7 @@ import os
 import random
 import sys
 from datetime import date, timedelta
-from decimal import ROUND_HALF_EVEN, Decimal, getcontext
+from decimal import ROUND_HALF_EVEN, Decimal, getcontext, localcontext
 
 getcontext().prec = 40
 SEED = 20261221
@@ -399,14 +399,17 @@ def street_compounding(coupons, cumulative):
 
 
 def cumulative_at(cal, resolved, coupons, kept, s):
-    """Calculation version 2's cumulative rule (LLD 24.3 step 3, decision 0029): every coupon date
-    after S is the latest full redemption's due date, there is one, and the final period is not a
-    regular one (no earlier coupon date, one more than 375 days before, or a final interest above
-    0.50 a year of the kept redemptions over the final period). A bond with no coupon date at all
-    is zero-coupon and also compounds yearly."""
+    """The cumulative rule (LLD 24.3 step 3, decision 0029): every coupon date after S is the due
+    date of the final redemption (step 2a: the latest full redemption, otherwise the latest
+    partial one, calculation version 3), there is one, and the final period is not a regular one
+    (no earlier coupon date, one more than 375 days before, or a final interest above 0.50 a year
+    of the kept redemptions over the final period). A bond with no coupon date at all is
+    zero-coupon and also compounds yearly."""
     if not coupons:
         return True
-    last_full = max(x[2] for x in resolved if x[0] in cal.FULL)
+    last_full, _ = cal.final_redemption(resolved)
+    if last_full is None:
+        return False
     after = [c for c in coupons if c > s]
     if not after or any(c != last_full for c in after):
         return False
@@ -424,6 +427,132 @@ def cumulative_at(cal, resolved, coupons, kept, s):
     return sum(interest) * 365 / (sum(redeemed) * days) > Decimal("0.50")
 
 
+TOLERANCE_PER_PARTIAL = Decimal("0.01")
+SCALE_DIGITS = 25
+
+
+def scale_amount(amount, k):
+    """LLD 24.3 step 5.0: exact for a whole number of paise divisible by k, otherwise the quotient
+    at 25 significant digits, half-even; a missing amount stays missing."""
+    if amount is None:
+        return None
+    paise = amount.scaleb(2)
+    if paise == paise.to_integral_value() and paise % k == 0:
+        return (paise / k).scaleb(-2)
+    with localcontext() as ctx:
+        ctx.prec, ctx.rounding = SCALE_DIGITS, ROUND_HALF_EVEN
+        return amount / k
+
+
+def issue_level_factor(cal, kept, face, rate, coupons, cumulative):
+    """LLD 24.3 step 5.0: the whole factor k when the kept payments are proven issue-level, else
+    None. A kept full redemption, every kept redemption amount known, face above 0, a coupon bond
+    not cumulative at S with a regular frequency m and a coupon rate c above 0, R a whole multiple
+    k above 5 of face, every redemption a whole number of paise divisible by k, and the first
+    kept interest with an amount above 0, i, within |i x m - k x face x c| <= 0.05 x k x face x c.
+    No test divides."""
+    m = street_compounding(coupons, False) if coupons else None
+    redemptions = [x for x in kept if x[0] in cal.PRINCIPAL]
+    if (cumulative or not m or face is None or face <= 0 or rate is None or rate <= 0
+            or not any(x[0] in cal.FULL for x in kept) or any(x[3] is None for x in redemptions)):
+        return None
+    interest = [x[3] for x in kept if x[0] == "Interest" and x[3] is not None and x[3] > 0]
+    total = sum((x[3] for x in redemptions), Decimal(0))
+    if not interest or total % face != 0:
+        return None
+    k = total // face
+    if k <= 5:
+        return None
+    for x in redemptions:
+        paise = x[3].scaleb(2)
+        if paise != paise.to_integral_value() or paise % k != 0:
+            return None
+    expected = k * face * rate
+    if abs(interest[0] * m - expected) > Decimal("0.05") * expected:
+        return None
+    return k
+
+
+def partial_confirmed(cal, final, step_one_final, kept, face):
+    """LLD 24.3 step 5.3, conditions (a) to (d): the running total of the kept partial
+    redemptions, by due date, first reaches face - t on the final date and is there at most
+    face + t, t = 0.01 per kept partial, every amount known, no kept full redemption, and the
+    step 1 final redemption equal to the resolved one."""
+    if final[1] != "PARTIAL" or final != step_one_final or face is None or face <= 0:
+        return False
+    if any(x[0] in cal.FULL for x in kept):
+        return False
+    partials = [x for x in kept if x[0] == "Partial Redemption"]
+    if any(x[3] is None for x in partials):
+        return False
+    t = TOLERANCE_PER_PARTIAL * len(partials)
+    totals = {}
+    for x in partials:
+        totals[x[2]] = totals.get(x[2], Decimal(0)) + x[3]
+    running = Decimal(0)
+    for due in sorted(totals):
+        running += totals[due]
+        if running >= face - t:
+            return due == final[0] and running <= face + t
+    return False
+
+
+def version3(cal, b, s):
+    """LLD 24.3 in calculation version 3 (decision 0031), in exact decimals: resolution with the
+    final-redemption exemption, the step 2a final redemption, the issue-level scaling of step
+    5.0, the reasons of step 5 in order with the promotion of step 5.3 and the low total of step
+    5.5. Returns (reason, resolved, coupons, kept, cumulative, k, promoted)."""
+    face, rate = b["face"], b.get("couponRate")
+    latest = {}
+    for e, rec, due, amt in b["flows"]:
+        latest[(e, due)] = (e, rec, due, amt)
+    step_one = list(latest.values())
+    if not step_one:
+        return "NO_CASH_FLOWS", [], [], [], False, None, False
+    resolved, tie = cal.resolve(step_one)
+    due_after = [x for x in resolved if x[2] > s]
+    kept = [x for x in due_after if not (x[1] and x[1] <= s)]
+    redemption = b["redemption"]
+    refused = lambda reason: (reason, resolved, [], kept, False, None, False)
+    if (redemption and redemption <= s) or (due_after and not kept):
+        return refused("MATURED")
+    coupons = sorted({x[2] for x in resolved if x[0] == "Interest" and (x[3] is None or x[3] > 0)})
+    cumulative = cumulative_at(cal, resolved, coupons, kept, s)
+    k = issue_level_factor(cal, kept, face, rate, coupons, cumulative)
+    if k is not None:
+        resolved = [(e, rec, due, scale_amount(amt, k)) for e, rec, due, amt in resolved]
+        kept = [x for x in resolved if x[2] > s and not (x[1] and x[1] <= s)]
+    if tie or not due_after:
+        return refused("INCONSISTENT_SCHEDULE")
+    fulls = [x for x in kept if x[0] in cal.FULL]
+    final = cal.final_redemption(resolved)
+    promoted = not fulls and partial_confirmed(cal, final, cal.final_redemption(step_one), kept, face)
+    if not fulls and not promoted:
+        return refused("INCONSISTENT_SCHEDULE")
+    last = fulls[-1][2] if fulls else final[0]
+    if any(x[2] > last for x in kept) or (redemption and abs((last - redemption).days) >= 15):
+        return refused("INCONSISTENT_SCHEDULE")
+    nexts = [c for c in coupons if any(x[2] == c for x in kept)]
+    if nexts and not cumulative:
+        earlier = [c for c in coupons if c < nexts[0]]
+        start = earlier[-1] if earlier else b["allotment"]
+        if start is None or start >= nexts[0]:
+            return refused("INCONSISTENT_SCHEDULE")
+    if any(x[3] is None for x in kept):
+        return refused("MISSING_FUTURE_AMOUNTS")
+    if any(x[3] < 0 for x in kept):
+        return refused("INCONSISTENT_SCHEDULE")
+    total = sum((x[3] for x in kept if x[0] in cal.PRINCIPAL), Decimal(0))
+    if face is not None and face > 0 and total < face / 2:
+        return refused("MISSING_FUTURE_AMOUNTS")
+    if face is not None and face > 0 and total > 5 * face:
+        return refused("INCONSISTENT_SCHEDULE")
+    if len(fulls) > 1 and (face is None or face <= 0 or total > Decimal("1.25") * face
+                           or any(x[3] >= face for x in fulls[:-1])):
+        return refused("INCONSISTENT_SCHEDULE")
+    return None, resolved, coupons, kept, cumulative, k, promoted
+
+
 def real_fixture(cal, b, trade=REAL_TRADE_DATE, s=REAL_SETTLEMENT):
     """One real bond: the inputs as stored, and the reason or the oracles of every figure on the
     bond's price basis (LLD 24.4): CLEAN solves on close + A, DIRTY and ACCRETED on the close."""
@@ -434,21 +563,16 @@ def real_fixture(cal, b, trade=REAL_TRADE_DATE, s=REAL_SETTLEMENT):
            "redemption": iso(b["redemption"]),
            "cashFlows": [[e, iso(r), iso(due), None if a is None else str(a)]
                          for e, r, due, a in b["flows"]], "basis": basis}
-    if "wap" in b:
-        floats = [(e, r, due, None if a is None else float(a)) for e, r, due, a in b["flows"]]
-        _, _, reason = cal.bond_yields(floats, b["allotment"], float(b["face"]), float(b["wap"]),
-                                       b["redemption"])
-        if reason:
-            out["reason"] = reason.split(" (")[0]
-            return out
+    if "couponRate" in b:
+        rate = b["couponRate"]
+        out["couponRate"] = None if rate is None else str(rate)
+    reason, resolved, coupons, kept, cumulative, k, promoted = version3(cal, b, s)
+    if reason:
+        out["reason"] = reason
+        return out
     out["reason"] = None
-    latest = {}
-    for e, rec, due, amt in b["flows"]:
-        latest[(e, due)] = (e, rec, due, amt)
-    resolved, _ = cal.resolve(list(latest.values()))
-    coupons = sorted({x[2] for x in resolved if x[0] == "Interest" and (x[3] is None or x[3] > 0)})
-    kept = [x for x in resolved if x[2] > s and not (x[1] and x[1] <= s)]
-    cumulative = cumulative_at(cal, resolved, coupons, kept, s)
+    if k is not None or promoted:
+        out["scaledBy" if k is not None else "partialAsFinal"] = str(k) if k is not None else True
     accrued = Decimal(0)
     nexts = [c for c in coupons if any(x[2] == c for x in kept)]
     if nexts and not cumulative:
@@ -566,11 +690,44 @@ def decider_bonds(here):
     return bonds
 
 
+def version3_inputs(here):
+    """version3/bonds.json (extract_bonds.py, D-1b): the stored coupon rate of every real bond, in
+    percent, and the bonds calculation version 3 adds, each on its latest stored BSE day."""
+    with open(os.path.join(here, "version3", "bonds.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def with_coupon_rate(rates, b):
+    """The bond with `couponRate`, its stored coupon_rate_value / 100, or None without one."""
+    rate = rates[b["isin"]]
+    return dict(b, couponRate=None if rate is None else Decimal(rate).scaleb(-2))
+
+
+def version3_bonds(stored):
+    """The bonds of U-YLD-06 that calculation version 3 adds (decision 0031), on CLEAN."""
+    bonds = []
+    for x in stored["bonds"]:
+        trade = date.fromisoformat(x["tradeDate"])
+        bonds.append(({"isin": x["isin"], "face": Decimal(x["faceValue"]),
+                       "close": Decimal(x["closePrice"]),
+                       "allotment": x["allotment"] and date.fromisoformat(x["allotment"]),
+                       "redemption": x["redemption"] and date.fromisoformat(x["redemption"]),
+                       "flows": [(e, r and date.fromisoformat(r), date.fromisoformat(due),
+                                  None if a is None else Decimal(a))
+                                 for e, r, due, a in x["cashFlows"]],
+                       "basis": "CLEAN"}, trade, settlement_of(trade)))
+    return bonds
+
+
 def real_fixtures(here):
     cal, bonds = real_bonds(here)
-    return [real_fixture(cal, b) for b in bonds] + [
-        real_fixture(cal, b, BASIS_TRADE_DATE, BASIS_SETTLEMENT) for b in basis_bonds()] + [
-        real_fixture(cal, b, trade, s) for b, trade, s in decider_bonds(here)]
+    stored = version3_inputs(here)
+    rates = stored["couponRates"]
+    return [real_fixture(cal, with_coupon_rate(rates, b)) for b in bonds] + [
+        real_fixture(cal, with_coupon_rate(rates, b), BASIS_TRADE_DATE, BASIS_SETTLEMENT)
+        for b in basis_bonds()] + [
+        real_fixture(cal, with_coupon_rate(rates, b), trade, s)
+        for b, trade, s in decider_bonds(here) + version3_bonds(stored)]
 
 
 def main(path):

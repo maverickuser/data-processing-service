@@ -349,7 +349,7 @@ public final class PriceBasisDecider {
         key = next;
         builds = timeline.buildsAt(settlement, day.faceValue());
         cumulative = timeline.cumulativeAt(settlement);
-        period = timeline.periodAt(settlement);
+        period = timeline.periodAt(settlement, day.faceValue());
       }
       BigDecimal accrued =
           cumulative

@@ -29,12 +29,36 @@ class YieldCountsTest {
         .isEqualTo(
             "available=0, outOfRange=0, noPrice=0, matured=0, noCashFlows=0,"
                 + " missingFutureAmounts=1, inconsistentSchedule=0, notConverged=0,"
-                + " calculationError=0");
+                + " calculationError=0, partialAsFinal=0, scaledAmounts=0, lowRedemptionTotal=0");
   }
 
   @Test
   void countBelowOneIsRefused() {
     assertThatThrownBy(() -> new YieldCounts(Map.of("AVAILABLE", 0)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  // U-YLD-31 and U-YLD-34 (decision 0031): the three rule counts
+
+  @Test
+  void theRuleCountsAreAddedAndLoggedAfterCalculationErrorButNeverAsOutcomes() {
+    YieldCounts one =
+        YieldCounts.of(List.of("AVAILABLE", "MISSING_FUTURE_AMOUNTS")).withRules(1, 0, 1);
+    YieldCounts other = YieldCounts.of(List.of("AVAILABLE")).withRules(0, 1, 0);
+    YieldCounts sum = one.plus(other);
+
+    assertThat(sum.partialAsFinal()).isEqualTo(1);
+    assertThat(sum.scaledAmounts()).isEqualTo(1);
+    assertThat(sum.lowRedemptionTotal()).isEqualTo(1);
+    assertThat(sum.total()).isEqualTo(3);
+    assertThat(sum.byOutcome()).containsOnlyKeys("AVAILABLE", "MISSING_FUTURE_AMOUNTS");
+    assertThat(sum.withBasis(PriceBasisCounts.none()).partialAsFinal()).isEqualTo(1);
+    assertThat(sum.logFields())
+        .endsWith("calculationError=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
+    assertThat(YieldCounts.none().partialAsFinal()).isZero();
+    assertThat(YieldCounts.none().scaledAmounts()).isZero();
+    assertThat(YieldCounts.none().lowRedemptionTotal()).isZero();
+    assertThatThrownBy(() -> YieldCounts.none().withRules(-1, 0, 0))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

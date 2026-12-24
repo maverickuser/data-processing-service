@@ -1,5 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.domain;
 
+import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
+import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -30,6 +32,9 @@ public final class AccrualTimeline {
   private static final BigDecimal LARGEST_REGULAR_RATE = new BigDecimal("0.50");
 
   private static final BigDecimal DAYS_IN_YEAR = BigDecimal.valueOf(365);
+
+  /** The face-value band's upper limit: issue-level amounts total above it (step 5.0). */
+  private static final BigDecimal BAND_LIMIT = BigDecimal.valueOf(5);
 
   private final YieldInputs inputs;
   private final ResolvedPayments resolved;
@@ -83,9 +88,57 @@ public final class AccrualTimeline {
         .toList();
   }
 
-  /** The coupon period of a settlement date (section 24.4), as {@link #accruedAt} reads it. */
-  Optional<AccruedInterest> periodAt(LocalDate settlement) {
-    return period(settlement);
+  /**
+   * The coupon period of a settlement date (section 24.4), as {@link #accruedAt} reads it, on the
+   * scaled payments when the day's face value proves them issue-level (section 24.3, step 5.0).
+   */
+  Optional<AccruedInterest> periodAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    return period(settlement, faceValue);
+  }
+
+  /**
+   * Returns the issue-level scale of a settlement date and face value (LLD section 24.3, step 5.0),
+   * or empty when the kept payments are not proven issue-level. Never throws.
+   *
+   * @param settlement the settlement date
+   * @param faceValue the summary's face value, or {@code null}
+   * @return the scale, or empty
+   */
+  Optional<IssueLevelScale> scaleAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    List<StoredCashFlow> kept = resolved.keptAfter(settlement);
+    if (faceValue == null || faceValue.signum() <= 0 || !redeemsAboveBand(kept, faceValue)) {
+      return Optional.empty();
+    }
+    List<LocalDate> dates =
+        coupons.stream()
+            .map(coupon -> Objects.requireNonNull(coupon.dueDate()))
+            .distinct()
+            .toList();
+    InterestFrequency frequency =
+        InterestSchedule.of(dates, settlement).frequency(inputs.redemptionDate(), settlement);
+    return IssueLevelScale.of(
+        kept, faceValue, inputs.couponRate(), frequency, cumulativeAt(settlement));
+  }
+
+  /**
+   * Whether the known kept redemptions total above five times the face value, which a whole factor
+   * above 5 needs; read first so most days never classify their frequency.
+   */
+  private static boolean redeemsAboveBand(List<StoredCashFlow> kept, BigDecimal faceValue) {
+    BigDecimal total = BigDecimal.ZERO;
+    for (StoredCashFlow flow : kept) {
+      PaymentKind kind = PaymentKind.of(flow.eventType());
+      if ((kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION)
+          && flow.amount() != null) {
+        total = total.add(flow.amount());
+      }
+    }
+    return total.compareTo(faceValue.multiply(BAND_LIMIT)) > 0;
+  }
+
+  /** The resolved payments of a day: scaled to one bond when step 5.0 proves them issue-level. */
+  ResolvedPayments resolvedAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    return scaleAt(settlement, faceValue).map(resolved::scaledBy).orElse(resolved);
   }
 
   /** Whether the bond has a coupon date at all; a bond without one is zero-coupon. */
@@ -119,15 +172,19 @@ public final class AccrualTimeline {
    * {@link #buildsAt} true means 0; empty also means the day does not build, so callers must check
    * {@code buildsAt} first.
    *
+   * <p>On a day whose face value proves the schedule issue-level (section 24.3, step 5.0) the
+   * interest is that of the scaled payments, as {@link YieldCashFlows#build} computes it.
+   *
    * @param settlement the settlement date
+   * @param faceValue the summary's face value, or {@code null}
    * @return the interest, or empty when no kept payment is a coupon date, the first kept coupon has
    *     no amount, or no period start exists
    */
-  public Optional<BigDecimal> accruedAt(LocalDate settlement) {
+  public Optional<BigDecimal> accruedAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
     if (cumulativeAt(settlement)) {
       return Optional.of(BigDecimal.ZERO);
     }
-    return period(settlement)
+    return period(settlement, faceValue)
         .filter(found -> found.amount() != null)
         .map(found -> found.at(settlement));
   }
@@ -136,26 +193,32 @@ public final class AccrualTimeline {
    * Returns {@code N}, the first kept coupon date of a settlement date (section 24.4).
    *
    * @param settlement the settlement date
+   * @param faceValue the summary's face value, or {@code null}
    * @return the date, or empty when no kept payment is a coupon date or the period has no start
    */
-  public Optional<LocalDate> periodOf(LocalDate settlement) {
-    return period(settlement).map(AccruedInterest::next);
+  public Optional<LocalDate> periodOf(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    return period(settlement, faceValue).map(AccruedInterest::next);
   }
 
   /**
    * Tells whether the bond is cumulative at a settlement date (section 24.3, step 3, decision
-   * 0029): every coupon date after it, ex-interest ones included, is the due date of the latest
-   * full redemption, there is at least one, and the final interest period is not a regular coupon
-   * period: no earlier coupon date, or the latest one more than 375 days before, or a final
-   * interest above 0.50 a year of the kept redemptions. Coupons dated after the latest full
-   * redemption are not considered a regular period's coupon: any coupon after it makes the bond not
-   * cumulative.
+   * 0029): every coupon date after it, ex-interest ones included, is the due date of the final
+   * redemption (step 2a, decision 0031: the latest full redemption, otherwise the latest partial
+   * one), there is at least one, and the final interest period is not a regular coupon period: no
+   * earlier coupon date, or the latest one more than 375 days before, or a final interest above
+   * 0.50 a year of the kept redemptions. Coupons dated after the final redemption are not
+   * considered a regular period's coupon: any coupon after it makes the bond not cumulative. It
+   * reads no face value: its date is step 2a's and its ratio is the same scaled or not.
    *
    * @param settlement the settlement date
    * @return whether the bond accrues nothing there
    */
   public boolean cumulativeAt(LocalDate settlement) {
-    LocalDate lastFull = ResolvedPayments.lastFullRedemption(resolved.payments());
+    FinalRedemption last = resolved.finalRedemption();
+    if (last == null) {
+      return false;
+    }
+    LocalDate lastFull = last.dueDate();
     List<StoredCashFlow> after =
         coupons.stream()
             .filter(coupon -> Objects.requireNonNull(coupon.dueDate()).isAfter(settlement))
@@ -217,8 +280,9 @@ public final class AccrualTimeline {
         > 0;
   }
 
-  private Optional<AccruedInterest> period(LocalDate settlement) {
+  private Optional<AccruedInterest> period(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    ResolvedPayments day = resolvedAt(settlement, faceValue);
     return AccruedInterest.periodAround(
-        coupons, resolved.keptAfter(settlement), inputs.allotmentDate());
+        day.coupons(), day.keptAfter(settlement), inputs.allotmentDate());
   }
 }

@@ -16,6 +16,7 @@ import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -255,7 +256,7 @@ class YieldCashFlowsTest {
 
   @ParameterizedTest(name = "redemption {0} on face value 1000 is {1}")
   @CsvSource({
-    "499, INCONSISTENT_SCHEDULE",
+    "499, MISSING_FUTURE_AMOUNTS",
     "500, COMPUTES",
     "1000, COMPUTES",
     "1600, COMPUTES",
@@ -274,7 +275,8 @@ class YieldCashFlowsTest {
             "1000");
 
     assertThat(result.reason())
-        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.INCONSISTENT_SCHEDULE);
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.valueOf(expected));
+    assertThat(result.lowRedemptionTotal()).isEqualTo(redemption.equals("499"));
   }
 
   @Test
@@ -287,8 +289,9 @@ class YieldCashFlowsTest {
     };
 
     assertThat(build(inputs("2026-07-15", "2027-01-15", amortised), "700").reason()).isNull();
+    // against the issue amount the remaining redemptions are a low total (version 3, step 5.5)
     assertThat(build(inputs("2026-07-15", "2027-01-15", amortised), "100000").reason())
-        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+        .isEqualTo(YieldReason.MISSING_FUTURE_AMOUNTS);
     assertThat(build(inputs("2026-07-15", "2027-01-15", amortised), "0").reason()).isNull();
     assertThat(
             YieldCashFlows.build(
@@ -629,5 +632,418 @@ class YieldCashFlowsTest {
     flows.clear();
 
     assertThat(inputs.cashFlows()).hasSize(4);
+  }
+
+  // ---- Calculation version 3 (decision 0031): U-YLD-27 (D-1b part) to U-YLD-30, U-YLD-32 (D-1b
+  // part), U-YLD-33, and U-YLD-02's "no final redemption" with and without a confirmed partial.
+
+  /** Quarterly due dates from 15 Oct 2026, one per partial redemption. */
+  private static final String[] QUARTERS = {
+    "2026-10-15", "2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15", "2028-01-15"
+  };
+
+  /**
+   * A partial-only bond: a past coupon on 15 Jul 2026, then on each quarter a coupon of 10 and a
+   * partial redemption of the given amount; the redemption date is the last partial's due date.
+   */
+  private static YieldInputs partialOnly(@Nullable String... amounts) {
+    List<StoredCashFlow> flows = new ArrayList<>();
+    flows.add(interest("2026-07-15", "10"));
+    for (int i = 0; i < amounts.length; i++) {
+      flows.add(interest(QUARTERS[i], "10"));
+      flows.add(partial(QUARTERS[i], amounts[i]));
+    }
+    return new YieldInputs(flows, date("2026-01-15"), date(QUARTERS[amounts.length - 1]), null);
+  }
+
+  private static YieldCashFlows partialBuild(@Nullable String face, @Nullable String... amounts) {
+    return build(partialOnly(amounts), face);
+  }
+
+  @Test
+  void fivePartialsOfTwoHundredOnThousandArePromotedAndCompute() {
+    YieldCashFlows result = partialBuild("1000", "200", "200", "200", "200", "200");
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.partialAsFinal()).isTrue();
+    assertThat(result.scaled()).isFalse();
+    assertThat(result.lowRedemptionTotal()).isFalse();
+    assertThat(result.cashFlows()).hasSize(5).last().isEqualTo(cash("2027-10-15", "210"));
+    assertThat(result.accrued()).isEqualByComparingTo("8.59");
+  }
+
+  @Test
+  void threePartialsOfNineNineNineNinetyNineConfirmWithinThreePaise() {
+    assertThat(partialBuild("1000", "333.33", "333.33", "333.33").partialAsFinal()).isTrue();
+  }
+
+  @ParameterizedTest(name = "last partial {0}: kept total {1} on 1000 with t = 0.05")
+  @CsvSource({
+    "199.95, COMPUTES",
+    "199.94, INCONSISTENT_SCHEDULE",
+    "200.05, COMPUTES",
+    "200.06, INCONSISTENT_SCHEDULE",
+    "200.04, COMPUTES"
+  })
+  void theToleranceIsOnePaisaPerKeptPartialBothBoundsInclusive(String last, String expected) {
+    // 200.04: a final total holding 0.04 of interest; totals, never principal, are compared
+    YieldCashFlows result = partialBuild("1000", "200", "200", "200", "200", last);
+
+    assertThat(result.reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.valueOf(expected));
+    assertThat(result.partialAsFinal()).isEqualTo(expected.equals("COMPUTES"));
+  }
+
+  @Test
+  void theToleranceCountsKeptPartialsOnly() {
+    // a past partial and the coupons do not widen t: three kept partials give t = 0.03
+    List<StoredCashFlow> flows =
+        new ArrayList<>(partialOnly("333.33", "333.33", "333.30").cashFlows());
+    flows.add(partial("2026-04-15", "250"));
+    YieldInputs inputs = new YieldInputs(flows, date("2026-01-15"), date("2027-04-15"), null);
+    List<StoredCashFlow> wider =
+        new ArrayList<>(partialOnly("333.33", "333.33", "333.31").cashFlows());
+    wider.add(partial("2026-04-15", "250"));
+
+    assertThat(build(inputs, "1000").reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(
+            build(new YieldInputs(wider, date("2026-01-15"), date("2027-04-15"), null), "1000")
+                .partialAsFinal())
+        .isTrue();
+  }
+
+  @Test
+  void missingKeptPartialAmountIsNeverMissingFutureAmounts() {
+    YieldCashFlows result = partialBuild("1000", "200", "200", null, "200", "200");
+
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(result.partialAsFinal()).isFalse();
+  }
+
+  @Test
+  void missingKeptInterestAfterConfirmedPromotionIsMissingFutureAmounts() {
+    List<StoredCashFlow> flows = new ArrayList<>(partialOnly("500", "500").cashFlows());
+    flows.add(interest("2026-11-15", null));
+    YieldInputs inputs = new YieldInputs(flows, date("2026-01-15"), date("2027-01-15"), null);
+
+    assertThat(build(inputs, "1000").reason()).isEqualTo(YieldReason.MISSING_FUTURE_AMOUNTS);
+  }
+
+  @Test
+  void noFaceValueOrZeroRefusesThePromotion() {
+    assertThat(partialBuild(null, "500", "500").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(partialBuild("0", "500", "500").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void anExInterestPartialIsNotCounted() {
+    List<StoredCashFlow> flows = new ArrayList<>(partialOnly("200", "400", "400").cashFlows());
+    flows.removeIf(flow -> date("2026-10-15").equals(flow.dueDate()));
+    flows.add(flow("Interest", "2026-10-15", "2026-10-01", "10", RECORDED));
+    flows.add(flow("Partial Redemption", "2026-10-15", "2026-10-01", "200", RECORDED));
+    YieldInputs inputs = new YieldInputs(flows, date("2026-01-15"), date("2027-04-15"), null);
+
+    assertThat(build(inputs, "1000").reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(build(inputs, "800").partialAsFinal()).isTrue();
+  }
+
+  @Test
+  void keptFullRedemptionDisablesThePromotion() {
+    List<StoredCashFlow> flows =
+        new ArrayList<>(partialOnly("200", "200", "200", "200").cashFlows());
+    flows.add(interest("2027-10-15", "10"));
+    flows.add(full("2027-10-15", "200"));
+    YieldInputs inputs = new YieldInputs(flows, date("2026-01-15"), date("2027-10-15"), null);
+
+    YieldCashFlows result = build(inputs, "1000");
+    assertThat(result.reason()).isNull();
+    assertThat(result.partialAsFinal()).isFalse();
+  }
+
+  @Test
+  void noFinalRedemptionAmongTheKeptPaymentsWithAndWithoutConfirmedPartial() {
+    // U-YLD-02: coupons only (INE939X07275) stay refused; a partial-only schedule reaching face
+    assertThat(
+            build("2027-01-15", interest("2026-10-15", "25"), interest("2027-01-15", "25"))
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(partialBuild("1000", "500", "500").reason()).isNull();
+  }
+
+  @Test
+  void totalReachingTheFaceValueBeforeTheLatestPartialRefuses() {
+    assertThat(partialBuild("1000", "500", "500", "200").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(partialBuild("1000", "500", "500", "0").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void couponDueAfterThePromotedPaymentRefuses() {
+    List<StoredCashFlow> flows = new ArrayList<>(partialOnly("500", "500").cashFlows());
+    flows.add(interest("2027-02-15", "5"));
+    YieldInputs inputs = new YieldInputs(flows, date("2026-01-15"), date("2027-01-15"), null);
+
+    assertThat(build(inputs, "1000").reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @ParameterizedTest(name = "redemption date {0} days after the promoted payment: {1}")
+  @CsvSource({
+    "15, INCONSISTENT_SCHEDULE",
+    "14, COMPUTES",
+    "1, COMPUTES",
+    "-15, INCONSISTENT_SCHEDULE"
+  })
+  void thePromotedPaymentMustBeWithinFourteenDaysOfTheRedemptionDate(long days, String expected) {
+    YieldInputs inputs =
+        new YieldInputs(
+            partialOnly("500", "500").cashFlows(),
+            date("2026-01-15"),
+            date("2027-01-15").plusDays(days),
+            null);
+
+    assertThat(build(inputs, "1000").reason())
+        .isEqualTo(expected.equals("COMPUTES") ? null : YieldReason.valueOf(expected));
+  }
+
+  @Test
+  void theAmountChecksStillRunAfterConfirmation() {
+    List<StoredCashFlow> flows = new ArrayList<>(partialOnly("500", "500").cashFlows());
+    flows.add(flow("Other", "2026-12-15", "-1"));
+    YieldInputs negative = new YieldInputs(flows, date("2026-01-15"), date("2027-01-15"), null);
+
+    assertThat(build(negative, "1000").reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    // below 0.5 x face and above 5 x face cannot be confirmed: refused, never a low total
+    YieldCashFlows low = partialBuild("1000", "200", "200");
+    assertThat(low.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(low.lowRedemptionTotal()).isFalse();
+    assertThat(partialBuild("1000", "3000", "3000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void theFinalInterestOnPartialFinalDateIsShortFinalPeriod() {
+    // U-YLD-27: an interest due on the final partial's date is exempt from its cluster, so the
+    // regular coupon five days before it and the final interest are both kept
+    List<StoredCashFlow> flows = new ArrayList<>(partialOnly("500", "500").cashFlows());
+    flows.add(interest("2027-01-10", "9"));
+    YieldInputs inputs = new YieldInputs(flows, date("2026-01-15"), date("2027-01-15"), null);
+
+    YieldCashFlows result = build(inputs, "1000");
+    assertThat(result.reason()).isNull();
+    assertThat(result.cashFlows()).contains(cash("2027-01-10", "9"), cash("2027-01-15", "510"));
+  }
+
+  @Test
+  void finalPartialMovedEarlierWithItsStaleLaterEntryStoredIsInconsistent() {
+    // U-YLD-27 condition (d): step 1's latest partial (15 Jan, stale) differs from the resolved one
+    YieldInputs inputs =
+        new YieldInputs(
+            List.of(
+                interest("2026-07-15", "10"),
+                interest("2026-10-15", "10"),
+                partial("2026-10-15", "500"),
+                interest("2027-01-10", "10"),
+                partial("2027-01-15", "500"),
+                flow("Partial Redemption", "2027-01-10", null, "500", LATER)),
+            date("2026-01-15"),
+            date("2027-01-10"),
+            null);
+
+    ResolvedPayments resolved = ResolvedPayments.of(inputs.cashFlows());
+    assertThat(java.util.Objects.requireNonNull(resolved.exemptionFinalRedemption()).dueDate())
+        .isEqualTo(date("2027-01-15"));
+    assertThat(java.util.Objects.requireNonNull(resolved.finalRedemption()).dueDate())
+        .isEqualTo(date("2027-01-10"));
+    assertThat(build(inputs, "1000").reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void finalPartialMovedLaterIsConfirmedAndKeepsBothCoupons() {
+    // U-YLD-27: moved from 19 Mar to 25 Mar 2027 with its old interest entry still stored; the
+    // 25 Mar interest is exempt (a short final period), so both interest entries are kept, as
+    // decision 0012 does for a bond with a full redemption (tech debt)
+    YieldInputs inputs =
+        new YieldInputs(
+            List.of(
+                interest("2026-09-19", "10"),
+                interest("2026-12-19", "10"),
+                partial("2026-12-19", "500"),
+                interest("2027-03-19", "10"),
+                partial("2027-03-19", "500"),
+                flow("Interest", "2027-03-25", null, "10", LATER),
+                flow("Partial Redemption", "2027-03-25", null, "500", LATER)),
+            date("2026-03-19"),
+            date("2027-03-25"),
+            null);
+
+    YieldCashFlows result = build(inputs, "1000");
+    assertThat(result.reason()).isNull();
+    assertThat(result.partialAsFinal()).isTrue();
+    assertThat(result.cashFlows())
+        .containsExactly(
+            cash("2026-12-19", "510"), cash("2027-03-19", "10"), cash("2027-03-25", "510"));
+  }
+
+  @Test
+  void partialOnlyBondWhoseOnlyFutureCouponIsOnThePromotedDateIsCumulative() {
+    // U-YLD-30: the cumulative test reads the step 2a final redemption
+    YieldInputs inputs =
+        new YieldInputs(
+            List.of(
+                partial("2027-04-15", "500"),
+                interest("2027-10-15", "300"),
+                partial("2027-10-15", "500")),
+            date("2024-10-15"),
+            date("2027-10-15"),
+            null);
+
+    YieldCashFlows result = build(inputs, "1000");
+    assertThat(result.reason()).isNull();
+    assertThat(result.cumulative()).isTrue();
+    assertThat(result.accrued()).isEqualByComparingTo("0");
+    AccrualTimeline timeline = AccrualTimeline.of(inputs);
+    for (LocalDate settlement = SETTLEMENT;
+        settlement.isBefore(date("2027-10-15"));
+        settlement = settlement.plusDays(7)) {
+      for (String face : new String[] {"1000", "500"}) {
+        YieldCashFlows day = YieldCashFlows.build(inputs, prices("100", face), settlement);
+        if (day.reason() == null) {
+          assertThat(day.cumulative())
+              .as("%s", settlement)
+              .isEqualTo(timeline.cumulativeAt(settlement));
+        }
+      }
+    }
+  }
+
+  @Test
+  void regularMonthlyPartialOnlyBondInItsFinalPeriodAccrues() {
+    YieldInputs inputs =
+        new YieldInputs(
+            List.of(
+                interest("2026-08-15", "8.33"),
+                interest("2026-09-15", "8.33"),
+                interest("2026-10-15", "8.33"),
+                partial("2026-10-15", "1000")),
+            date("2026-07-15"),
+            date("2026-10-15"),
+            null);
+
+    YieldCashFlows result = build(inputs, "1000");
+    assertThat(result.reason()).isNull();
+    assertThat(result.cumulative()).isFalse();
+    assertThat(result.accrued()).isEqualByComparingTo("4.72");
+  }
+
+  /**
+   * A 10% quarterly bond listed for 100 bonds of 1,000: coupons of 2,500 and 1,00,000 redeemed on
+   * 15 Jan 2027 (U-YLD-32).
+   */
+  private static YieldInputs issueLevel(@Nullable String rate, String... extra) {
+    List<StoredCashFlow> flows =
+        new ArrayList<>(
+            List.of(
+                interest("2026-07-15", "2500"),
+                interest("2026-10-15", "2500"),
+                interest("2027-01-15", "2500"),
+                full("2027-01-15", "100000")));
+    for (int i = 0; i < extra.length; i += 3) {
+      flows.add(flow(extra[i], extra[i + 1], extra[i + 2]));
+    }
+    return new YieldInputs(
+        flows, date("2026-04-15"), date("2027-01-15"), rate == null ? null : new BigDecimal(rate));
+  }
+
+  @Test
+  void provenIssueLevelScheduleIsScaledToOneBondAsOneSet() {
+    YieldCashFlows result = build(issueLevel("0.10"), "1000");
+    YieldCashFlows unscaled = build(issueLevel("0.10"), "100000");
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.scaled()).isTrue();
+    assertThat(result.partialAsFinal()).isFalse();
+    assertThat(result.cashFlows())
+        .extracting(CashFlow::dueDate)
+        .containsExactly(date("2026-10-15"), date("2027-01-15"));
+    assertThat(result.cashFlows().get(0).amount()).isEqualByComparingTo("25");
+    assertThat(result.cashFlows().get(1).amount()).isEqualByComparingTo("1025");
+    // the mid-period accrual reads the scaled coupon: the unscaled accrual / 100, not 0
+    assertThat(unscaled.scaled()).isFalse();
+    assertThat(result.accrued())
+        .isEqualByComparingTo(
+            unscaled.accrued().movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN))
+        .isEqualByComparingTo("21.47");
+  }
+
+  @Test
+  void scheduleThatIsNotProvenIssueLevelKeepsItsVersionTwoReason() {
+    // no coupon rate, a zero coupon rate, a redemption inexact by a paisa, a non-whole factor,
+    // and a partial-only schedule (never promoted after scaling): the band refuses as before
+    assertThat(build(issueLevel(null), "1000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(build(issueLevel("0"), "1000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(
+            build(issueLevel("0.10", "Partial Redemption", "2026-12-15", "0.01"), "1000").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(build(issueLevel("0.10"), "999.99").reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    YieldCashFlows partials =
+        build(
+            new YieldInputs(
+                partialOnly("50000", "50000").cashFlows(),
+                date("2026-01-15"),
+                date("2027-01-15"),
+                new BigDecimal("0.004")),
+            "1000");
+    assertThat(partials.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(partials.scaled()).isFalse();
+    // R exactly five times the face value passes the band unscaled
+    assertThat(build(issueLevel("0.10"), "20000").scaled()).isFalse();
+    assertThat(build(issueLevel("0.10"), "20000").reason()).isNull();
+  }
+
+  @Test
+  void pastRedemptionNotDivisibleByTheFactorScalesWithoutThrowing() {
+    YieldCashFlows result =
+        build(issueLevel("0.10", "Partial Redemption", "2026-05-15", "333.33"), "1000");
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.scaled()).isTrue();
+  }
+
+  @Test
+  void lowRedemptionTotalIsMissingFutureAmounts() {
+    // U-YLD-33 (AC-A1): every kept amount known and R below half the face value
+    YieldCashFlows low =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            interest("2026-10-15", "25"),
+            full("2027-01-15", "8.74"));
+    assertThat(low.reason()).isEqualTo(YieldReason.MISSING_FUTURE_AMOUNTS);
+    assertThat(low.lowRedemptionTotal()).isTrue();
+    assertThat(low.cashFlows()).isEmpty();
+    // a negative amount stays inconsistent; exactly half passes to the band; R equal to face
+    YieldCashFlows negative =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            interest("2026-10-15", "-1"),
+            full("2027-01-15", "8.74"));
+    assertThat(negative.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(negative.lowRedemptionTotal()).isFalse();
+    assertThat(
+            build(
+                    "2027-01-15",
+                    interest("2026-07-15", "25"),
+                    interest("2026-10-15", "25"),
+                    full("2027-01-15", "500"))
+                .reason())
+        .isNull();
+    assertThat(build("2027-01-15", quarterly()).lowRedemptionTotal()).isFalse();
   }
 }

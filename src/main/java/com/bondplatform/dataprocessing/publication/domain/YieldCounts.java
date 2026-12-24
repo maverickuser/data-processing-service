@@ -16,8 +16,18 @@ import java.util.TreeMap;
  * @param byOutcome the count of each outcome that occurred, every count above 0
  * @param basis what the write's price-basis review decided; {@link PriceBasisCounts#none()} when it
  *     reviewed nothing
+ * @param partialAsFinal the records built on a promoted partial final redemption (calculation
+ *     version 3, LLD section 24.3 step 5.3), whatever their outcome; never in {@code byOutcome}
+ * @param scaledAmounts the records built on issue-level amounts scaled to one bond (step 5.0)
+ * @param lowRedemptionTotal the records refused {@code MISSING_FUTURE_AMOUNTS} for a redemption
+ *     total below half the face value (step 5.5)
  */
-public record YieldCounts(Map<String, Integer> byOutcome, PriceBasisCounts basis) {
+public record YieldCounts(
+    Map<String, Integer> byOutcome,
+    PriceBasisCounts basis,
+    int partialAsFinal,
+    int scaledAmounts,
+    int lowRedemptionTotal) {
 
   /** The outcome of a record whose headline yield is shown. */
   public static final String AVAILABLE = "AVAILABLE";
@@ -38,30 +48,43 @@ public record YieldCounts(Map<String, Integer> byOutcome, PriceBasisCounts basis
   /**
    * Copies the map in outcome order.
    *
-   * @throws IllegalArgumentException if a count is below 1
+   * @throws IllegalArgumentException if an outcome count is below 1 or a rule count below 0
    */
   public YieldCounts {
     if (byOutcome.values().stream().anyMatch(count -> count < 1)) {
       throw new IllegalArgumentException("A yield count is 1 or more");
     }
+    if (partialAsFinal < 0 || scaledAmounts < 0 || lowRedemptionTotal < 0) {
+      throw new IllegalArgumentException("A rule count is 0 or more");
+    }
     byOutcome = Collections.unmodifiableMap(new TreeMap<>(byOutcome));
   }
 
-  /** Creates the counts of a write that reviewed no price basis. */
+  /** Creates the counts of a write whose records used none of the version 3 rules. */
+  public YieldCounts(Map<String, Integer> byOutcome, PriceBasisCounts basis) {
+    this(byOutcome, basis, 0, 0, 0);
+  }
+
+  /** Creates the counts of a write that reviewed no price basis and used no version 3 rule. */
   public YieldCounts(Map<String, Integer> byOutcome) {
     this(byOutcome, PriceBasisCounts.none());
   }
 
   /** Returns these counts with the given review's counts in place of this one's. */
   public YieldCounts withBasis(PriceBasisCounts review) {
-    return new YieldCounts(byOutcome, review);
+    return new YieldCounts(byOutcome, review, partialAsFinal, scaledAmounts, lowRedemptionTotal);
   }
 
-  /** Returns the sum of both counts: the outcomes and the reviews added together. */
+  /** Returns the sum of both counts: the outcomes, the reviews and the rule counts added. */
   public YieldCounts plus(YieldCounts other) {
     Map<String, Integer> sum = new TreeMap<>(byOutcome);
     other.byOutcome.forEach((outcome, count) -> sum.merge(outcome, count, Integer::sum));
-    return new YieldCounts(sum, basis.plus(other.basis));
+    return new YieldCounts(
+        sum,
+        basis.plus(other.basis),
+        partialAsFinal + other.partialAsFinal,
+        scaledAmounts + other.scaledAmounts,
+        lowRedemptionTotal + other.lowRedemptionTotal);
   }
 
   /** Returns the counts of a publication that wrote no record. */
@@ -81,6 +104,18 @@ public record YieldCounts(Map<String, Integer> byOutcome, PriceBasisCounts basis
     return new YieldCounts(counts);
   }
 
+  /**
+   * Returns these counts with the given rule counts in place of this one's.
+   *
+   * @param promoted the records built on a promoted partial final redemption
+   * @param scaled the records built on scaled issue-level amounts
+   * @param lowTotal the records refused for a low redemption total
+   * @return the counts
+   */
+  public YieldCounts withRules(int promoted, int scaled, int lowTotal) {
+    return new YieldCounts(byOutcome, basis, promoted, scaled, lowTotal);
+  }
+
   /** Returns the number of records with this outcome, 0 when none has. */
   public int count(String outcome) {
     return byOutcome.getOrDefault(outcome, 0);
@@ -93,13 +128,17 @@ public record YieldCounts(Map<String, Integer> byOutcome, PriceBasisCounts basis
 
   /**
    * Returns the count of every outcome the logs name as {@code key=value} pairs in camel case
-   * ({@code available=3, outOfRange=0, ...}); no price, amount or yield is in them.
+   * ({@code available=3, outOfRange=0, ...}), then {@code partialAsFinal}, {@code scaledAmounts}
+   * and {@code lowRedemptionTotal}; no price, amount or yield is in them.
    */
   public String logFields() {
     List<String> fields = new ArrayList<>();
     for (String outcome : LOGGED) {
       fields.add(camelCase(outcome) + "=" + count(outcome));
     }
+    fields.add("partialAsFinal=" + partialAsFinal);
+    fields.add("scaledAmounts=" + scaledAmounts);
+    fields.add("lowRedemptionTotal=" + lowRedemptionTotal);
     return String.join(", ", fields);
   }
 

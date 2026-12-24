@@ -246,7 +246,7 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
 
   // I-YLD-13, AC-7: the recompute run makes every record version 2 with a basis and source
   @Test
-  void recomputeRunDecidesEveryBondAndWritesVersionTwoRecordsIdenticallyOnARerun() {
+  void recomputeRunDecidesEveryBondAndWritesVersionThreeRecordsIdenticallyOnARerun() {
     for (String date : List.of("2026-12-17", "2026-12-18")) {
       jdbc.sql(
               "INSERT INTO securities_data.security_reported_trade_summaries (isin, trade_date,"
@@ -266,7 +266,7 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
 
     assertThat(first)
         .hasSize(8)
-        .allSatisfy(row -> assertThat(row).startsWith("2 ").doesNotContain("null"));
+        .allSatisfy(row -> assertThat(row).startsWith("3 ").doesNotContain("null"));
     assertThat(first)
         .filteredOn(row -> row.contains("INE000000001"))
         .allSatisfy(row -> assertThat(row).endsWith("DIRTY SOURCE"));

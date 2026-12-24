@@ -281,4 +281,25 @@ class RecomputeStoredYieldsTest {
       return this;
     }
   }
+
+  @Test
+  void theBatchLineSumsTheVersionThreeCountsOfItsBonds() {
+    // U-YLD-13 extended (decision 0031): record counts over the batch, no ISIN added
+    inputs.inputs.put(Isin.of(A), YieldApplicationFixtures.partialOnlyBond());
+    inputs.inputs.put(Isin.of(B), YieldApplicationFixtures.lowTotalBond());
+
+    RecomputeProgress progress = run(500, Duration.ofMinutes(12)).run(null);
+
+    assertThat(progress.counts().partialAsFinal()).isEqualTo(1);
+    assertThat(progress.counts().lowRedemptionTotal()).isEqualTo(1);
+    String line =
+        log.list.stream()
+            .map(ILoggingEvent::getFormattedMessage)
+            .filter(message -> message.startsWith("Yield recompute batch"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(line)
+        .contains("calculationError=0, partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1")
+        .doesNotContain("50.00", "5.00");
+  }
 }

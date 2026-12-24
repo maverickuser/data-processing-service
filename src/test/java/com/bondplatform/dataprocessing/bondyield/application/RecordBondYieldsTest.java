@@ -186,7 +186,8 @@ class RecordBondYieldsTest {
     // U-YLD-25: the decision fields of LLD 26.8, counts only
     assertThat(log.list.get(0).getFormattedMessage())
         .contains(
-            "calculationError=0, basisClean=0, basisDirty=1, basisAccreted=0, sourceReported=1,"
+            "calculationError=0, partialAsFinal=0, scaledAmounts=0, lowRedemptionTotal=0,"
+                + " basisClean=0, basisDirty=1, basisAccreted=0, sourceReported=1,"
                 + " sourceInferred=0, sourceDefault=0, basisNew=1, basisSourceChanged=0,"
                 + " basisChanged=0, basisRecomputedSummaries=0, durationMs=")
         .doesNotContain("97.77", "100.00", ISIN);

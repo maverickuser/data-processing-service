@@ -112,7 +112,7 @@ class PriceBasisGoldenTest {
             .as("%s builds at %s", bond.get("isin").asString(), settlement)
             .isEqualTo(accrued != null);
         if (accrued != null) {
-          assertThat(timeline.accruedAt(settlement).orElse(BigDecimal.ZERO))
+          assertThat(timeline.accruedAt(settlement, face).orElse(BigDecimal.ZERO))
               .as("%s accrued at %s", bond.get("isin").asString(), settlement)
               .isEqualByComparingTo(accrued);
           assertThat(

@@ -224,13 +224,14 @@ class BondYieldCalculatorTest {
 
     assertThat(stored.xirr().reason()).isNull();
     assertThat(stored.xirr().value()).isBetween(new BigDecimal("0.08"), new BigDecimal("0.15"));
-    // against the issue amount the same redemptions are 0.4 of the face value: refused
+    // against the issue amount the same redemptions are 0.4 of the face value: a low total, so
+    // MISSING_FUTURE_AMOUNTS since version 3 (LLD 24.3 step 5.5)
     assertThat(
             calculator
                 .calculate(
                     pricesWithFace("40.00", "100.00"), amortised, PriceBasisDecision.cleanDefault())
                 .xirr())
-        .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
+        .isEqualTo(YieldFigure.absent(YieldReason.MISSING_FUTURE_AMOUNTS));
   }
 
   private static YieldPrices pricesWithFace(String close, String face) {
@@ -408,7 +409,7 @@ class BondYieldCalculatorTest {
   void cleanBasisStoresTheCloseAsCleanAndAddsTheAccruedInterest() {
     BondYieldRecord stored = calculate("100.00", bond());
 
-    assertThat(stored.calculationVersion()).isEqualTo(2);
+    assertThat(stored.calculationVersion()).isEqualTo(3);
     assertThat(stored.priceBasis()).isEqualTo(PriceBasis.CLEAN);
     assertThat(stored.priceBasisSource()).isEqualTo(PriceBasisSource.DEFAULT);
     assertThat(stored.cleanPrice()).isEqualByComparingTo("100.00");
@@ -493,5 +494,87 @@ class BondYieldCalculatorTest {
     assertThat(stored.dirtyPrice()).isNull();
     assertThat(stored.xirr()).isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
     assertThat(stored.vwapYield()).isEqualTo(clean.vwapYield());
+  }
+
+  // U-YLD-31 (decision 0031): version 3 and its record flags
+
+  /** Two partial redemptions of 50 on a face value of 100, the second the final one. */
+  private static YieldInputs partialOnly() {
+    return inputs(
+        "2026-07-15",
+        "2028-01-15",
+        interest("2027-01-15", "5.00"),
+        YieldFixtures.partial("2027-01-15", "50.00"),
+        interest("2028-01-15", "2.50"),
+        YieldFixtures.partial("2028-01-15", "50.00"));
+  }
+
+  @Test
+  void confirmedRecordIsVersionThreeAndPartialAsFinalWhateverItsOutcome() {
+    BondYieldRecord available = calculate("99.00", partialOnly());
+    BondYieldRecord outOfRange = calculate("20.00", partialOnly());
+
+    assertThat(BondYieldCalculator.VERSION).isEqualTo(3);
+    assertThat(available.calculationVersion()).isEqualTo(3);
+    assertThat(available.xirr().reason()).isNull();
+    assertThat(available.partialAsFinal()).isTrue();
+    assertThat(outOfRange.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
+    assertThat(outOfRange.partialAsFinal()).isTrue();
+    assertThat(available.scaledAmounts()).isFalse();
+    assertThat(available.lowRedemptionTotal()).isFalse();
+    BondYieldRecord regular = calculate("99.00", bond());
+    assertThat(regular.partialAsFinal()).isFalse();
+    assertThat(regular.scaledAmounts()).isFalse();
+    assertThat(regular.lowRedemptionTotal()).isFalse();
+  }
+
+  @Test
+  void theFlagsComeFromTheVwapBuildWhenTheCloseBuiltNothing() {
+    BondYieldRecord noClose = calculate(null, partialOnly());
+    BondYieldRecord nothing =
+        calculator.calculate(
+            prices(null, null, null), partialOnly(), PriceBasisDecision.cleanDefault());
+
+    assertThat(noClose.xirr().reason()).isEqualTo(YieldReason.NO_PRICE);
+    assertThat(noClose.vwapYield().reason()).isNull();
+    assertThat(noClose.partialAsFinal()).isTrue();
+    assertThat(nothing.partialAsFinal()).isFalse();
+  }
+
+  @Test
+  void lowRedemptionTotalIsMissingFutureAmountsOnEveryFigureAndFlagged() {
+    // U-YLD-33 (AC-A1): the final "Full Redemption" holds only the last coupon
+    BondYieldRecord low =
+        calculate(
+            "99.00",
+            inputs(
+                "2026-07-15",
+                "2027-01-15",
+                interest("2027-01-15", "5.00"),
+                full("2027-01-15", "5.00")));
+
+    assertEveryFigure(low, YieldReason.MISSING_FUTURE_AMOUNTS);
+    assertThat(low.lowRedemptionTotal()).isTrue();
+  }
+
+  @Test
+  void scaledRecordKeepsItsPricesAndFaceValue() {
+    // U-YLD-32: k = 100; the record's prices are the summary's, the accrued interest per bond
+    YieldInputs issueLevel =
+        new YieldInputs(
+            java.util.List.of(
+                interest("2026-07-15", "500.00"),
+                interest("2027-01-15", "500.00"),
+                interest("2027-07-15", "500.00"),
+                full("2027-07-15", "10000.00")),
+            date("2026-01-15"),
+            date("2027-07-15"),
+            new BigDecimal("0.10"));
+    BondYieldRecord scaled = calculate("99.00", issueLevel);
+
+    assertThat(scaled.scaledAmounts()).isTrue();
+    assertThat(scaled.xirr().reason()).isNull();
+    assertThat(scaled.cleanPrice()).isEqualByComparingTo("99.00");
+    assertThat(scaled.accruedInterest()).isEqualByComparingTo("2.15");
   }
 }
