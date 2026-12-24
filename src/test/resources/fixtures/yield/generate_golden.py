@@ -550,8 +550,10 @@ def version3(cal, b, s):
     if any(x[3] < 0 for x in kept):
         return refused("INCONSISTENT_SCHEDULE")
     total = sum((x[3] for x in kept if x[0] in cal.PRINCIPAL), Decimal(0))
-    if face is not None and face > 0 and total < face / 2 and not ex_interest_redemption(cal, resolved, s):
-        return refused("MISSING_FUTURE_AMOUNTS")
+    if face is not None and face > 0 and total < face / 2:
+        # an ex-interest redemption: published, not missing; refused as in version 2 (review R4)
+        return refused("INCONSISTENT_SCHEDULE" if ex_interest_redemption(cal, resolved, s)
+                       else "MISSING_FUTURE_AMOUNTS")
     if face is not None and face > 0 and total > 5 * face:
         return refused("INCONSISTENT_SCHEDULE")
     if len(fulls) > 1 and (face is None or face <= 0 or total > Decimal("1.25") * face

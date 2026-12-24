@@ -131,8 +131,12 @@ public record YieldCashFlows(
     if (kept.stream().anyMatch(flow -> flow.amount() == null)) {
       return refused(YieldReason.MISSING_FUTURE_AMOUNTS);
     }
-    if (!AccrualTimeline.hasExInterestRedemption(day, settlement)
-        && redemptionTotalIsLow(kept, prices.faceValue())) {
+    if (redemptionTotalIsLow(kept, prices.faceValue())) {
+      // an ex-interest redemption: the seller keeps the rest, so the total is published, not
+      // missing; version 2 refused it as inconsistent, and so does version 3 (PR #177 review R4)
+      if (AccrualTimeline.hasExInterestRedemption(day, settlement)) {
+        return refused(YieldReason.INCONSISTENT_SCHEDULE);
+      }
       return new YieldCashFlows(
           YieldReason.MISSING_FUTURE_AMOUNTS,
           List.of(),

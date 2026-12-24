@@ -1019,13 +1019,14 @@ class YieldCashFlowsTest {
   void issueLevelScheduleWithExInterestPartialRedemptionIsNotScaled() {
     // PR #177 review R1 (INE540P07475 on 2027-12-20): half the issue is redeemed on 15 Oct, record
     // date 30 Sep, so it is ex-interest on 2 Oct; the kept full of 50,000 would give k = 50 against
-    // an unreduced face of 1,000 and double every cash flow. The coupon matches k = 50 exactly.
+    // an unreduced face of 1,000 and double every cash flow. The coupons of 1,250, 1,250 and 625
+    // pass the step 5.0 cross-check for k = 50, so only the ex-interest guard refuses (review R5).
     YieldInputs inputs =
         new YieldInputs(
             List.of(
-                interest("2026-07-15", "2500"),
-                interest("2026-10-15", "2500"),
-                interest("2027-01-15", "1250"),
+                interest("2026-07-15", "1250"),
+                interest("2026-10-15", "1250"),
+                interest("2027-01-15", "625"),
                 flow("Partial Redemption", "2026-10-15", "2026-09-30", "50000", RECORDED),
                 full("2027-01-15", "50000")),
             date("2026-04-15"),
@@ -1039,24 +1040,26 @@ class YieldCashFlowsTest {
     assertThat(result.cashFlows()).isEmpty();
   }
 
-  @Test
-  void lowRedemptionTotalWithExInterestRedemptionIsNotMissingFutureAmounts() {
-    // PR #177 review R2: the seller keeps the partial of 600 (record date before settlement), so
-    // the low kept total is published, not missing; the band (no lower bound) passes it, as in
-    // version 2, and the buyer's flows are the 15 Oct coupon and the final 8.74
-    YieldCashFlows result =
-        build(
-            "2027-01-15",
-            interest("2026-07-15", "25"),
-            interest("2026-10-15", "25"),
-            flow("Partial Redemption", "2026-12-15", "2026-09-30", "600", RECORDED),
-            full("2027-01-15", "8.74"));
+  @ParameterizedTest
+  @CsvSource({"600", "1"})
+  void lowRedemptionTotalWithExInterestRedemptionIsInconsistentAsInVersionTwo(String exInterest) {
+    // PR #177 review R2 and R4: the seller keeps the partial (record date before settlement), so
+    // the low kept total of 8.74 is published, not missing; version 2 refused it as inconsistent
+    StoredCashFlow[] flows = {
+      interest("2026-07-15", "25"),
+      interest("2026-10-15", "25"),
+      flow("Partial Redemption", "2026-12-15", "2026-09-30", exInterest, RECORDED),
+      full("2027-01-15", "8.74")
+    };
+    YieldCashFlows result = build("2027-01-15", flows);
 
-    assertThat(result.reason()).isNull();
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
     assertThat(result.lowRedemptionTotal()).isFalse();
-    assertThat(result.cashFlows())
-        .extracting(CashFlow::dueDate)
-        .containsExactly(date("2026-10-15"), date("2027-01-15"));
+    assertThat(result.cashFlows()).isEmpty();
+    assertThat(
+            AccrualTimeline.of(inputs(null, "2027-01-15", flows))
+                .buildsAt(SETTLEMENT, new BigDecimal("1000")))
+        .isFalse();
   }
 
   @Test
