@@ -14,9 +14,12 @@ import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -27,6 +30,7 @@ import org.springframework.web.context.WebApplicationContext;
  * processing_reader} with a controlled clock reloads its copy only when the counter changed, and
  * serves the held copy when the counter cannot be read.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ScreenerDataGenerationIT extends ScreenerHttpTest {
 
   private static final String ISIN = isin('G', 1);
@@ -50,7 +54,8 @@ class ScreenerDataGenerationIT extends ScreenerHttpTest {
   }
 
   @Test
-  void reloadsOnlyWhenTheCounterChangedAndServesTheHeldCopyWhenItCannotBeRead() throws Exception {
+  void reloadsOnlyWhenTheCounterChangedAndServesTheHeldCopyWhenItCannotBeRead(CapturedOutput output)
+      throws Exception {
     security(ISIN, "GENERATION ISSUER", "8", asOf().plusYears(3), null, null, null);
     traded(ISIN);
     record("0.070000000000");
@@ -100,6 +105,7 @@ class ScreenerDataGenerationIT extends ScreenerHttpTest {
       clock.advance(Duration.ofSeconds(30));
 
       assertThat(shownYield(http)).isEqualTo("0.080000000000");
+      assertThat(output).contains("Screener data generation read failed");
       holder.rollback();
     } catch (SQLException e) {
       throw new AssertionError(e);

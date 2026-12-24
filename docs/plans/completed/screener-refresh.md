@@ -78,4 +78,4 @@ Merge one at a time, wait for Deploy and Smoke, never while a recompute or repro
 
 ## Progress log
 
-- 2026-12-24: T2 implemented on `feat/screener-refresh` with migration V18, stacked on the calculation version 3 branch (#177). yield-near-maturity N-1 takes the next free migration number.
+- 2026-12-24: T2 implemented on `feat/screener-refresh` with migration V18, based on `main` after calculation version 3 (#177). yield-near-maturity N-1 takes the next free migration number.
