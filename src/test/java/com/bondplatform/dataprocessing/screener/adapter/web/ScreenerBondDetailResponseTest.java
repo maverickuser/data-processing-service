@@ -232,6 +232,23 @@ class ScreenerBondDetailResponseTest {
     assertThat(ResponseJson.text(yield)).doesNotContain("9.5");
   }
 
+  /** Test case U-SCR-42: a value too close to maturity is never sent. */
+  @Test
+  void neverSendsValuesTooCloseToMaturity() {
+    JsonNode yield =
+        yieldOf(
+            record(
+                YieldFigure.tooCloseToMaturity(new BigDecimal("9.500000000000")),
+                YieldFigure.tooCloseToMaturity(null),
+                YieldCompounding.MONTHLY));
+
+    assertThat(yield.get("status").asString()).isEqualTo("UNAVAILABLE");
+    assertThat(yield.get("reason").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
+    assertThat(yield.at("/xirr/value").isNull()).isTrue();
+    assertThat(yield.at("/xirr/percent").isNull()).isTrue();
+    assertThat(ResponseJson.text(yield)).doesNotContain("9.5");
+  }
+
   /** Test case U-SCR-31, task D-4b: without a record, not yet computed, never null as a whole. */
   @Test
   void writesNotYetComputedEverywhereWithoutRecord() {

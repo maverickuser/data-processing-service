@@ -117,7 +117,7 @@
     },
     {
       "id": "N-1",
-      "title": "Reason value TOO_CLOSE_TO_MATURITY, YieldCounts.tooCloseToMaturity, migration V18, read OpenAPI 1.11.0 (nothing writes it)",
+      "title": "Reason value TOO_CLOSE_TO_MATURITY, YieldCounts.tooCloseToMaturity, migration V19, read OpenAPI 1.11.0 (nothing writes it)",
       "repo": "data-processing-service",
       "type": "contract",
       "stack": "S-DPS-REASON",
@@ -138,7 +138,7 @@
       ],
       "acceptance": [
         "AC-1 (read side: no value or percent sent for the reason; ytm.status UNAVAILABLE)",
-        "AC-5 (raw value column allowed with the reason: V18 CHECK)",
+        "AC-5 (raw value column allowed with the reason: V19 CHECK)",
         "AC-6 (sorts last)",
         "AC-7 (log count field)",
         "AC-8 (OpenAPI ScreenerYieldReason 1.11.0)",
@@ -161,7 +161,7 @@
       "status": "blocked",
       "pr": null,
       "reviewed_sha": null,
-      "notes": "Preconditions: yield-price-basis D-4 (OpenAPI 1.10.0) merged. Owner confirms before merge: V18 production row count of security_yields read (HLD 6.3, pending); quiet window: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, no recompute-yields or reprocess-sources run. The YieldFigure invariant is asserted under U-SCR-42 and the YieldCounts field under U-YLD-13 (catalogue text to be moved there), so U-YLD-36 and U-YLD-38 belong wholly to N-2. Whichever of N-1 and schedule-partial-as-final D-1b merges second updates the expected log lines. load.yml runs (db/migration). Updates implementation-status.md. Owner stop: the owner confirms the quiet window and the V18 row count before the merge.",
+      "notes": "Preconditions: yield-price-basis D-4 (OpenAPI 1.10.0) merged. Owner confirms before merge: V19 production row count of security_yields read (HLD 6.3, pending); quiet window: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, no recompute-yields or reprocess-sources run. The YieldFigure invariant is asserted under U-SCR-42 and the YieldCounts field under U-YLD-13 (catalogue text to be moved there), so U-YLD-36 and U-YLD-38 belong wholly to N-2. Whichever of N-1 and schedule-partial-as-final D-1b merges second updates the expected log lines. load.yml runs (db/migration). Updates implementation-status.md. Owner stop: the owner confirms the quiet window and the V19 row count before the merge.",
       "blocked_reason": "read OpenAPI 1.10.0 (yield-price-basis D-4) not merged"
     },
     {

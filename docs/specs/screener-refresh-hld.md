@@ -109,7 +109,7 @@ One repository, one implementation PR after the design. Every merge to `main` ru
 | Risk | Mitigation |
 |---|---|
 | The function dies between commits and the advance | Resume the run (it recomputes the killed batch and advances); copies age out in 60 minutes anyway |
-| A migration number collision with yield-near-maturity N-1 (both planned as V18) | Whichever merges first takes V18; the other renumbers and corrects its documents before merging |
+| A migration number collision with yield-near-maturity N-1 | Screener refresh merges first and takes V18; yield-near-maturity N-1 uses V19 |
 | With the database unreachable, one request per 30 seconds waits up to about 10 seconds before serving its copy, and one that needs a load up to about 20 seconds before its `503` | Accepted: inside the 29-second limit; the screener latency runbook names the check (LLD 20.10) |
 | A run of many invocations reloads each busy environment once per invocation | Bounded by the number of invocations; watched by `database-cpu-credits` |
 

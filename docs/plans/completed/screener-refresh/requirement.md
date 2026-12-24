@@ -26,6 +26,6 @@ NSDL and bhavcopy publications triggering a reload; checking on every request; f
 Only the manual recompute triggers the reload; about 90 s lag accepted.
 
 ## Constraints
-- Migration numbering: yield-near-maturity N-1 also plans V18. Whichever merges first takes V18.
+- Migration numbering: this work merges first and takes V18; yield-near-maturity N-1 uses V19.
 - Decision record must amend 0011; LLD 20.6, 20.9, 20.10, 23.5, 24.8 are affected.
 - Never merge or deploy while a recompute or reprocess runs; migration needs lock_timeout.

@@ -28,7 +28,7 @@ class YieldRangeTest {
   }
 
   @Test
-  void yieldReasonsAreTheTenOfLldSection24() {
+  void yieldReasonsAreTheElevenOfLldSection24() {
     assertThat(YieldReason.values())
         .extracting(Enum::name)
         .containsExactly(
@@ -40,6 +40,7 @@ class YieldRangeTest {
             "IRREGULAR_SCHEDULE",
             "NOT_CONVERGED",
             "OUT_OF_RANGE",
+            "TOO_CLOSE_TO_MATURITY",
             "CALCULATION_ERROR",
             "NOT_YET_COMPUTED");
   }

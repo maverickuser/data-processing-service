@@ -29,7 +29,16 @@ class YieldCountsTest {
         .isEqualTo(
             "available=0, outOfRange=0, noPrice=0, matured=0, noCashFlows=0,"
                 + " missingFutureAmounts=1, inconsistentSchedule=0, notConverged=0,"
-                + " calculationError=0, partialAsFinal=0, scaledAmounts=0, lowRedemptionTotal=0");
+                + " calculationError=0, tooCloseToMaturity=0, partialAsFinal=0, scaledAmounts=0,"
+                + " lowRedemptionTotal=0");
+  }
+
+  // U-YLD-13 (decision 0032)
+  @Test
+  void tooCloseToMaturityIsCountedAfterCalculationError() {
+    assertThat(YieldCounts.of(List.of("TOO_CLOSE_TO_MATURITY")).logFields())
+        .contains("available=0, outOfRange=0,")
+        .contains("calculationError=0, tooCloseToMaturity=1, partialAsFinal=0");
   }
 
   @Test
@@ -54,7 +63,9 @@ class YieldCountsTest {
     assertThat(sum.byOutcome()).containsOnlyKeys("AVAILABLE", "MISSING_FUTURE_AMOUNTS");
     assertThat(sum.withBasis(PriceBasisCounts.none()).partialAsFinal()).isEqualTo(1);
     assertThat(sum.logFields())
-        .endsWith("calculationError=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
+        .endsWith(
+            "calculationError=0, tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1,"
+                + " lowRedemptionTotal=1");
     assertThat(YieldCounts.none().partialAsFinal()).isZero();
     assertThat(YieldCounts.none().scaledAmounts()).isZero();
     assertThat(YieldCounts.none().lowRedemptionTotal()).isZero();

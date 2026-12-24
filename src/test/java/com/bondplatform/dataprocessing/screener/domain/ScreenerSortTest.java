@@ -132,6 +132,7 @@ class ScreenerSortTest {
     ScreenerBond matured = bond("INE00000006G").noYield(YieldReason.MATURED).build();
     ScreenerBond outOfRange = bond("INE00000006H").outOfRangeYield("0.600000000000").build();
     ScreenerBond failed = bond("INE00000006I").noYield(YieldReason.CALCULATION_ERROR).build();
+    ScreenerBond tooClose = bond("INE00000006J").tooCloseYield("0.332600000000").build();
 
     ScreenerBond aaa = bond("INE00000005A").rated("CRISIL", "CRISIL AAA").build();
     ScreenerBond bbbMinus = bond("INE00000005B").rated("CARE", "CARE BBB-").build();
@@ -173,7 +174,8 @@ class ScreenerSortTest {
                 notYet,
                 matured,
                 outOfRange,
-                failed)),
+                failed,
+                tooClose)),
         Arguments.of(
             ScreenerSort.YTM,
             SortOrder.ASC,
@@ -186,7 +188,8 @@ class ScreenerSortTest {
                 notYet,
                 matured,
                 outOfRange,
-                failed)),
+                failed,
+                tooClose)),
         Arguments.of(ScreenerSort.RATING, SortOrder.ASC, List.of(aaa, bbbMinus, unrated, unrated2)),
         Arguments.of(
             ScreenerSort.RATING, SortOrder.DESC, List.of(bbbMinus, aaa, unrated, unrated2)));

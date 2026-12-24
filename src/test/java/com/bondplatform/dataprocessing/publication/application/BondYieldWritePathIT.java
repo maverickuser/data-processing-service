@@ -450,7 +450,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     String recorded =
         output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
     assertThat(recorded)
-        .contains("partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1")
+        .contains("tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1")
         .doesNotContain(PROMOTED, SCALED, "8.74", "2500", "990.00");
     Object promotedXirr = yieldRow(PROMOTED, DAY1).get("xirr");
     Object scaledXirr = yieldRow(SCALED, DAY1).get("xirr");
@@ -466,7 +466,8 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
             .filter(line -> line.contains("Yield recompute batch"))
             .toList()
             .getLast();
-    assertThat(batch).contains("partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
+    assertThat(batch)
+        .contains("tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
   }
 

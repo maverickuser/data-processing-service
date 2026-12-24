@@ -23,6 +23,11 @@ public enum YieldReason {
   NOT_CONVERGED,
   /** The root lies outside the shown range; the value, when there is one, is stored, not sent. */
   OUT_OF_RANGE,
+  /**
+   * The price settles fewer than 91 days before the final redemption (decision 0032); the value,
+   * when there is one, is stored, not sent.
+   */
+  TOO_CLOSE_TO_MATURITY,
   /** The calculation itself failed (a defect, contained per bond). */
   CALCULATION_ERROR,
   /** No record has been computed yet for the summary. */

@@ -70,7 +70,7 @@ Merge one at a time, wait for Deploy and Smoke, never while a recompute or repro
 
 ## Notes for implementation
 
-- The migration takes the next free number at merge (LLD section 22.1); yield-near-maturity N-1 also plans V18.
+- The migration takes the next free number at merge (LLD section 22.1); this work merges before yield-near-maturity N-1, which uses V19.
 - Tests that count the `securities_data` tables or list role grants change with the migration.
 - The implementation PR updates `docs/plans/implementation-status.md` and the `AGENTS.md` repository map (the new `bondyield` port and adapter, and the data-generation check under `screener/`).
 - Rollback reverts code only and keeps the applied migration file (HLD section 8).

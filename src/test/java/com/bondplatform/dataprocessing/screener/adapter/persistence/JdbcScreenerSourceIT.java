@@ -194,6 +194,17 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
                 C, YieldFigure.outOfRange(new BigDecimal("0.600000000000"))));
   }
 
+  // U-SCR-42: a stored value beside TOO_CLOSE_TO_MATURITY loads
+  @Test
+  void universeStatementReadsAValueTooCloseToMaturity() {
+    security(A);
+    summary(A, "2026-06-12", "BSE", "1");
+    yieldRecord(A, "2026-06-12", "BSE", "0.332600000000", "TOO_CLOSE_TO_MATURITY");
+
+    assertThat(source.load(AS_OF).securities().getFirst().yieldToMaturity())
+        .isEqualTo(YieldFigure.tooCloseToMaturity(new BigDecimal("0.332600000000")));
+  }
+
   @Test
   void latestSummaryWithoutRecordHasNoYieldFigure() {
     security(A);

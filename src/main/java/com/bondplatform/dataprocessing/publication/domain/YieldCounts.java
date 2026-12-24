@@ -43,7 +43,8 @@ public record YieldCounts(
           "MISSING_FUTURE_AMOUNTS",
           "INCONSISTENT_SCHEDULE",
           "NOT_CONVERGED",
-          "CALCULATION_ERROR");
+          "CALCULATION_ERROR",
+          "TOO_CLOSE_TO_MATURITY");
 
   /**
    * Copies the map in outcome order.
