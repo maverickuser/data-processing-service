@@ -1,0 +1,115 @@
+{
+  "feature": "screener-refresh",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-24",
+    "G2": "2026-12-24",
+    "G3": "2026-12-24"
+  },
+  "stacks": [
+    {
+      "id": "S1",
+      "repo": "data-processing-service",
+      "order": [
+        "T1",
+        "T2"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Design: screener copy reload after a yield recompute (decision 0033)",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S1",
+      "branch": "docs/screener-refresh",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/screener-refresh-hld.md",
+        "docs/decisions/0033-reload-screener-copies-after-recompute.md",
+        "docs/specs/structured-file-processing-lld.md \u00a717.1, 17.3, 20.6, 20.9-20.11, 22.1, 23.5, 24.1, 24.8, 24.9, 24.11",
+        "docs/engineering/testing-strategy.md (U-SCR-43, U-SCR-44, U-YLD-40, I-SCR-23, I-YLD-16, I-DB-11)",
+        "docs/plans/active/screener-refresh.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T2",
+      "title": "Reload the screener copies after a yield recompute through a data-generation counter",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/screener-refresh",
+      "depends_on": [
+        "T1"
+      ],
+      "estimated_prod_lines": 260,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a720.9 (check, required and optional loads)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.10 (log fields, alarm runbook table)",
+        "docs/specs/structured-file-processing-lld.md \u00a720.11 (DataGenerationSource, ScreenerCopyHolder, configuration)",
+        "docs/specs/structured-file-processing-lld.md \u00a722.1 (migration), \u00a723.5 (grants)",
+        "docs/specs/structured-file-processing-lld.md \u00a724.1, 24.8, 24.9 (marker, advance, logs, runbook)",
+        "docs/specs/screener-refresh-hld.md \u00a76, \u00a78"
+      ],
+      "acceptance": [
+        "AC-1: after a committed recompute, every environment reloads its copy on its next list request at least 30 s later",
+        "AC-2: an unchanged counter causes no extra reload, the counter is read at most once per 30 s per environment, and the 60 and 55 minute rules still hold",
+        "AC-3: a failed counter read serves the held copy, logs a WARN with the exception class only and is not retried for 30 s",
+        "AC-4: the warm-up reloads when the counter changed",
+        "AC-5: a recompute run that commits nothing does not change the counter; a run that committed any bond advances it exactly once, also when it then fails",
+        "Failure: a failed optional dataChanged reload serves the held copy (warm-up succeeds with refreshed false) and is retried after the next read",
+        "Failure: a failed required load (absent or expired copy) still answers 503 or fails the warm-up; a programming error propagates",
+        "Failure: a counter advanced during a load, or a copy loaded before any value was read, causes one further reload and is never missed",
+        "Failure: a failed advance (no row updated included) fails the invocation, logs 'Screener data generation not advanced' with afterIsin, records the batch metrics once, and never replaces an earlier failure",
+        "Failure: a run stopped by a lock timeout advances only if it committed a bond; rerunning from the printed after_isin recomputes and advances",
+        "Migration is additive, sets a 10 s lock_timeout, seeds one row of 0 and grants only the privileges of LLD 23.5; no API, web, contract or IAM change",
+        "Docs: implementation-status.md and the AGENTS.md repository map are updated, the runbook text of LLD 20.10 and 24.8 matches the code, and the plan moves to docs/plans/completed/ with its links",
+        "I-YLD-16 also: a missing counter row fails the invocation, logs `Screener data generation not advanced` with afterIsin, and keeps the batch rows"
+      ],
+      "test_ids": [
+        "U-SCR-43",
+        "U-SCR-44",
+        "U-YLD-40",
+        "I-SCR-23",
+        "I-YLD-16",
+        "I-DB-11",
+        "U-SCR-15",
+        "U-YLD-11",
+        "U-YLD-12",
+        "I-SCR-14",
+        "I-DB-01",
+        "I-DB-09",
+        "I-YLD-08",
+        "I-OPS-05"
+      ],
+      "nfr": [
+        "logging",
+        "runbook",
+        "reliability",
+        "performance",
+        "security",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    }
+  ]
+}

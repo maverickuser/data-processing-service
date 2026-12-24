@@ -288,6 +288,16 @@ IDs reserved by the yield-near-maturity design (G2 passed 2026-12-24). Each ID h
 
 Extended: U-YLD-14 (`YieldRangeTest` pins the eleven `YieldReason` constants), U-YLD-13 (`YieldCountsTest` and the log-line tests: `logFields()` prints `tooCloseToMaturity` after `calculationError`, 0 when none; the lines carry no price or yield).
 
+### Screener copy refresh after a recompute (`screener`, `bondyield`, decision 0033)
+
+| ID | Case | LLD |
+|---|---|---|
+| U-SCR-43 | `ScreenerCopyHolder` with a fake `DataGenerationSource` and clock (AC-1, AC-2, AC-4): no read before the first call; no second read until 30 seconds after the last try, and one at exactly 30; an unchanged counter never reloads and the 60 and 55 minute rules of U-SCR-15 hold; a changed counter reloads on the next request and on the warm-up, `reason=dataChanged`, and only once; a counter advanced during a load, or between a read and an age-due load, causes one further reload at the next read | 20.9 |
+| U-SCR-44 | Failures (AC-3): a failed read serves the held copy, logs the WARN with the exception class only and is not retried for 30 seconds; an age-due copy still loads; a copy loaded with no value read is reloaded once by the first successful read; a failed `dataChanged` reload serves the held copy for a request and for the warm-up and is tried again after the next read; a failed load of an absent or expired copy still throws as before; a programming error propagates | 20.9, 20.10 |
+| U-YLD-40 | `RecomputeStoredYields` with a fake marker (AC-5): one advance for a run that committed bonds, whether done, out of budget or stopped by a lock timeout; none for an empty run or a lock timeout on the first bond; a failure after commits advances once and the first failure is thrown, also when the advance fails too; a failed advance after a successful batch (a marker that throws, `EmptyResultDataAccessException` for no row included) fails the run, records the batch's metrics exactly once, and logs `Screener data generation not advanced` with `afterIsin` and no `Yield recompute failed`; the log lines' fields | 24.8, 24.9 |
+
+Extended by decision 0033: U-SCR-15 (the holder takes a `DataGenerationSource`; with an unchanged counter every case holds; a warm-up's failed required load still fails, an expired copy with a changed counter is a required load with `reason=expired`, and a failed optional warm-up reload returns `refreshed: false`), U-YLD-11 (`RecomputeStoredYields` takes a `DataGenerationMarker`), U-YLD-12 (a failed advance fails the invocation; the script prints the `after_isin` it invoked with), I-SCR-14 (starting the context reads no counter; the first warm-up reads it), I-DB-01 (seventeen tables with `screener_data_generation`), I-DB-09 and I-YLD-08 (`FunctionRolesIT` lists the new grants of LLD 23.5), I-OPS-05 (the recompute fixture event also logs `Screener data generation advanced`).
+
 ### Architecture
 
 | ID | Case |
@@ -464,6 +474,14 @@ Extended: U-YLD-06 (real-bond fixtures gain the decided basis and the AC-4 and A
 | I-YLD-15 | Write path (`BondYieldWritePathIT`, N-2; AC-1, AC-5, AC-7): a bhavcopy for a stored bond settling 90 days before its final redemption stores all three figures with `TOO_CLOSE_TO_MATURITY` and their raw values at version 4, one settling at 91 days stores them as before; the recompute through `YieldRecomputeHandler` does the same and its answer counts `TOO_CLOSE_TO_MATURITY`; the recorded metrics include `YieldComputation{Outcome=TOO_CLOSE_TO_MATURITY}` (and with `Trigger` `bhavcopy` and `recompute`) for the 90-day records; each stored `security_price_bases` row equals `PriceBasisDecider.decide` called in the test on the same stored inputs, every column compared except `decided_at` and `calculation_version` | 24.7, 24.8, 27.2 |
 | I-READ-14 | `GET /v1/screener/bonds/{isin}` for that stored record (N-1, rows written directly): `yieldToMaturity.status` `UNAVAILABLE`, `reason` and the three figures' `reason` `TOO_CLOSE_TO_MATURITY`, every `value` and `percent` `null`; the body validates against read OpenAPI 1.11.0; `make check-contracts` passes the YAML and JSON twin | 20.12, 27.3 |
 | I-SCR-22 | `GET /v1/screener/bonds?sort=ytm` with `order=asc` and `desc` (N-1, rows written directly; AC-6): the bond with `TOO_CLOSE_TO_MATURITY` sorts after every shown yield in both orders, beside the other reasons; its `ytm` sends `value` and `percent` `null`; the page token across it is stable | 20.6, 20.7 |
+
+### Screener copy refresh after a recompute (decision 0033)
+
+| ID | Case | LLD |
+|---|---|---|
+| I-SCR-23 | Spring Boot over PostgreSQL as `processing_reader`, controlled clock (AC-1 to AC-3): a yield row is changed and the counter advanced; a list request before 30 seconds serves the old yield, one after serves the new; without an advance no reload happens; with the counter read failing (the row's table locked past the 2-second query timeout) the request answers `200` from the held copy; starting the context reads no counter | 20.9 |
+| I-YLD-16 | `YieldRecomputeHandler` logged in as `processing_yield_recompute` (AC-5): an invocation that recomputes bonds adds exactly one to the counter; one past the last ISIN adds nothing. `FunctionRolesIT` also proves that no other role can update the counter and that neither role can insert or delete the row. A missing counter row (deleted by the owner role) fails the invocation with `EmptyResultDataAccessException`, logs `Screener data generation not advanced` with `afterIsin`, and keeps the batch's `security_yields` rows. | 23.5, 24.8 |
+| I-DB-11 | The data-generation migration on a database at the previous version with rows: one row with 0, a second row is refused, the grants of section 23.5 hold, no other table changes, and the script sets a 10-second `lock_timeout` | 22.1 |
 
 ### Operations
 
