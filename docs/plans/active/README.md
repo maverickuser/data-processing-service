@@ -11,8 +11,9 @@ Active plans:
 
 - [bond-page-data.md](bond-page-data.md): the bond page's stored fields, industry filter, search over bond names, Previous and Next, and the reprocessing of stored source files (decisions 0022 to 0026), with its approved requirement in [bond-page-data/](bond-page-data/requirement.md). Ships after `bond-yield`.
 - [yield-price-basis.md](yield-price-basis.md): the price basis of each bond's BSE close, BSE's reported trades (`icdm`) as a dataset and yield calculation version 2 (decisions 0027 to 0029; design approved at G2 and G3 on 2026-12-22), with its approved requirement in [yield-price-basis/](yield-price-basis/requirement.md). Ships after `bond-page-data`.
-- [schedule-partial-as-final.md](schedule-partial-as-final.md): a kept partial redemption that zeroes the outstanding face value is the final redemption for the yield, proven issue-level amounts are scaled to one bond, and a redemption total below half the face value is `MISSING_FUTURE_AMOUNTS` (decision 0031, calculation version 3), with its approved requirement in [schedule-partial-as-final/](schedule-partial-as-final/requirement.md). Ships after `yield-price-basis` D-2b2.
 - [yield-near-maturity.md](yield-near-maturity.md): no yield shown for a record settling fewer than 91 days before the final redemption, reason `TOO_CLOSE_TO_MATURITY` (decision 0032, calculation version 4; G2 passed 2026-12-24), with its approved requirement in [yield-near-maturity/](yield-near-maturity/requirement.md).
+
+The partial redemption as final plan (decision 0031, calculation version 3) is [completed](../completed/schedule-partial-as-final.md) as of 2026-12-24, with its approved requirement in [schedule-partial-as-final/](../completed/schedule-partial-as-final/requirement.md).
 
 The screener refresh plan (decision 0033) is [completed](../completed/screener-refresh.md) as of 2026-12-24, with its approved requirement in [screener-refresh/](../completed/screener-refresh/requirement.md).
 

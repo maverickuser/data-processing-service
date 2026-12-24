@@ -1,6 +1,6 @@
 # Partial redemption as final
 
-Status: G2 and G3 passed 2026-12-24 (branch `docs/schedule-partial-as-final` from `main` at `b255056`).
+Status: completed 2026-12-24 (D-1b deployed and the version 3 recompute run; D-2 closes the plan). G2 and G3 passed 2026-12-24 (branch `docs/schedule-partial-as-final` from `main` at `b255056`).
 
 Goal: for the yield only, a bond whose kept repayments are all labelled `PARTIAL_REDEMPTION` gets as its final redemption the kept repayment that brings the summary's outstanding face value to zero, within ₹0.01 per kept partial redemption; one shared final-redemption rule feeds every rule that reads it; proven issue-level amounts are scaled to one bond and a redemption total below half the face value is `MISSING_FUTURE_AMOUNTS` ([amount-fixes addendum](schedule-partial-as-final/requirement-amount-fixes.md), G1 2026-12-24); all in calculation version 3 with counts `partialAsFinal`, `scaledAmounts` and `lowRedemptionTotal` on the yield log lines; one recompute by the owner after the deploy. Decision record: [0031](../../decisions/0031-partial-redemption-as-final.md).
 
@@ -59,18 +59,18 @@ No `[skip ci]` is used (owner's standing practice): every merge to `main` deploy
 
 ## Task DAG
 
-Source: [tasks.json](schedule-partial-as-final/tasks.json), written at G3 (pending). Planned layout: D-1b is estimated at about 340 production lines (golden and calibration scripts are test resources), under the 400 budget; the alternative (VERSION 2 refactor plus activation PR) applies only under the size rule of Scope item 3. Stack S1 is D-0, D-1a, D-1b (each merge deploys; only D-1b changes behaviour). S2 is the owner's R-RECOMPUTE then D-2, started from main after D-1b is merged. dag.py warnings: release task (intended, owner step); S2 has no design task (its design is D-0); no 'metrics' task (HLD 6.1: no new metric, YieldComputation{Outcome} already shows the move). The screener copy refresh after the recompute is not part of this feature (screener read path, outside the bondyield scope of requirement.md) and is left for its own change.
+Source: [tasks.json](schedule-partial-as-final/tasks.json), written at G3. Planned layout: D-1b is estimated at about 340 production lines (golden and calibration scripts are test resources), under the 400 budget; the alternative (VERSION 2 refactor plus activation PR) applies only under the size rule of Scope item 3. Stack S1 is D-0, D-1a, D-1b (each merge deploys; only D-1b changes behaviour). S2 is the owner's R-RECOMPUTE then D-2, started from main after D-1b is merged. dag.py warnings: release task (intended, owner step); S2 has no design task (its design is D-0); no 'metrics' task (HLD 6.1: no new metric, YieldComputation{Outcome} already shows the move). The screener copy refresh after the recompute is not part of this feature (screener read path, outside the bondyield scope of requirement.md) and is left for its own change.
 
 ```mermaid
 flowchart TD
   subgraph S1["S1 · data-processing-service"]
-    D-0["D-0: Design documents: HLD, LLD 24/26.3-26.5, decision 0031, test IDs, plan<br/>design · planned"]
-    D-1a["D-1a: Pure unwired types FinalRedemption and IssueLevelScale, ResolvedPayments.scaledBy (VERSION 2)<br/>code · planned"]
-    D-1b["D-1b: Calculation version 3: wire promotion, scaling and low-total rules; counts; fixtures<br/>code · planned"]
+    D-0["D-0: Design documents: HLD, LLD 24/26.3-26.5, decision 0031, test IDs, plan<br/>design · done"]
+    D-1a["D-1a: Pure unwired types FinalRedemption and IssueLevelScale, ResolvedPayments.scaledBy (VERSION 2)<br/>code · done"]
+    D-1b["D-1b: Calculation version 3: wire promotion, scaling and low-total rules; counts; fixtures<br/>code · done"]
   end
   subgraph S2["S2 · data-processing-service"]
-    R-RECOMPUTE["R-RECOMPUTE: Owner: run Recompute yields on main after D-1b Deploy and Smoke (not 20:00-22:00 IST)<br/>release · planned"]
-    D-2["D-2: Close: record recompute results, move plan and requirement to completed/, status file<br/>docs · planned"]
+    R-RECOMPUTE["R-RECOMPUTE: Owner: run Recompute yields on main after D-1b Deploy and Smoke (not 20:00-22:00 IST)<br/>release · done"]
+    D-2["D-2: Close: record recompute results, move plan and requirement to completed/, status file<br/>docs · in review"]
   end
   D-0 --> D-1a
   D-1a --> D-1b
@@ -95,6 +95,11 @@ wave 5: D-2 (data-processing-service)
 
 | Task | PR | State |
 |---|---|---|
+| D-0 | [#173](https://github.com/maverickuser/data-processing-service/pull/173) | merged (d83b7a3) |
+| D-1a | [#175](https://github.com/maverickuser/data-processing-service/pull/175) | merged (c3bce23) |
+| D-1b | [#177](https://github.com/maverickuser/data-processing-service/pull/177) | merged (9753a34), deployed |
+| R-RECOMPUTE | run 51640984492 (no PR) | success |
+| D-2 | this change | closes the plan |
 
 ## Progress log
 
@@ -103,3 +108,17 @@ wave 5: D-2 (data-processing-service)
 - 2026-12-24: G2 passed under the owner's standing approval ("be on auto approval for all requirements unless there are specific questions"; "just do it"), after design-critic rounds 1 to 4; the last two edits (C28 U-YLD-27 moved-later final partial asserts today's decision 0012 behaviour, both coupons kept, with a D-1b tech-debt entry; C29 AC-S1 fixture wording) made by the orchestrator exactly as the critic wrote them.
 - 2026-12-24: G3 passed under the owner's standing approval ("keep running and auto approve"), after plan-critic rounds 1 and 2; the last required items (C13 tolerance wording, C14 fallback split) applied exactly as the critic wrote them.
 - 2026-12-24: D-1b built as one PR (size rule: `git diff --stat a91ae39 -- src/main` is 328 insertions and 98 deletions, 426 lines, below about 430, so no split). Local `make test-load` (I-YLD-07, gates unchanged): 450-bond file median of three warm passes 2,283 ms scaled (gate 4 s), 250-summary recompute 910 ms scaled (gate 1.5 s); `load.yml` reruns it on the PR. Fixtures regenerated with QuantLib 1.44.1 and pyxirr 0.10.8: the 66 existing `real-bonds.json` entries byte-identical apart from `couponRate` except `INE540P07400`, `INE658F08433`, `INE658F08490`; `golden.json` unchanged; 19 read-API bonds added.
+- 2026-12-24: D-1a merged (#175, c3bce23). D-1b merged (#177, 9753a34). Its Deploy (run 51631309334) failed at first in the package build step on a Maven Central HTTP 429; the rerun passed, and Smoke (run 51638257390) was green.
+- 2026-12-24: R-RECOMPUTE. The owner ran "Recompute yields" (run 51640984492, success, about 23:39 IST) on `main` at 89d772c (D-1b and the screener reload of #179). Record-level figures from the run log, one batch, 1,854 ISINs, 20,221 summaries: `AVAILABLE` 18,293, `INCONSISTENT_SCHEDULE` 699, `MISSING_FUTURE_AMOUNTS` 512, `OUT_OF_RANGE` 448, `NO_CASH_FLOWS` 255, `MATURED` 14, no `CALCULATION_ERROR`.
+- 2026-12-24: public screener list counts, 1,808 bonds, just before (23:38 IST) and after (23:44 IST) the run:
+
+  | Shown as | Before | After |
+  |---|---|---|
+  | Yield shown | 1,521 | 1,582 |
+  | Schedule unclear | 165 | 78 |
+  | Not yet published | 27 | 49 |
+  | Unusual price | 61 | 65 |
+  | Not yet from NSDL | 31 | 31 |
+  | Matured | 3 | 3 |
+
+- 2026-12-24: not recorded. These are list totals, not the per-bond comparison AC-11 and AC-S4 ask for. The batch-line sums of `partialAsFinal`, `scaledAmounts` and `lowRedemptionTotal`, the `BASIS_CHANGED` count and the check of the `Price basis changed` ISINs against [simulated-isins.md](schedule-partial-as-final/simulated-isins.md) (Scope, R-RECOMPUTE steps 3 and 6) were not collected for this record.

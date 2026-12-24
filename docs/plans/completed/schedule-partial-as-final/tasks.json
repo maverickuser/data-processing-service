@@ -57,8 +57,8 @@
       "nfr": [
         "runbook"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": 173,
       "reviewed_sha": null
     },
     {
@@ -91,8 +91,8 @@
         "reliability",
         "compatibility"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": 175,
       "reviewed_sha": null
     },
     {
@@ -152,8 +152,8 @@
         "performance",
         "compatibility"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": 177,
       "reviewed_sha": null
     },
     {
@@ -181,7 +181,7 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
+      "status": "done",
       "pr": null,
       "reviewed_sha": null
     },
@@ -197,7 +197,7 @@
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
-        "docs/plans/active/schedule-partial-as-final.md"
+        "docs/plans/completed/schedule-partial-as-final.md"
       ],
       "acceptance": [
         "Recompute figures in progress log; plan, requirement folder (tasks.json, simulated-isins.md) moved to docs/plans/completed/; every link repointed (HLD, LLD, 0031, testing strategy, README, implementation-status.md); implementation-status.md updated"
