@@ -98,9 +98,9 @@ public final class AccrualTimeline {
 
   /**
    * Returns the issue-level scale of a settlement date and face value (LLD section 24.3, step 5.0),
-   * or empty when the kept payments are not proven issue-level or a redemption due after settlement
-   * is repaid or ex-interest (the face value may be stale, so {@code k} would be wrong). Never
-   * throws.
+   * or empty when the kept payments are not proven issue-level, or a full or partial redemption is
+   * due, or has its record date, on or before settlement (the face value may be stale, so {@code k}
+   * would be wrong). Never throws.
    *
    * @param settlement the settlement date
    * @param faceValue the summary's face value, or {@code null}
