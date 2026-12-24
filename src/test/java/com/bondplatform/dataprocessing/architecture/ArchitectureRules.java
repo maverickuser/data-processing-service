@@ -323,6 +323,39 @@ final class ArchitectureRules {
     return owner.equals(UUID.class.getName()) && name.equals("randomUUID");
   }
 
+  /**
+   * U-ARCH-05 (decision 0032): the yield calculation before the proximity rule is called only by
+   * {@code ContainedCalculation}, which applies the rule, by {@code PriceBasisDecider}, whose range
+   * step reads it on purpose, and by the calculator itself.
+   */
+  static ArchRule onlyTheRuleAppliersCallTheCalculator(String basePackage) {
+    String calculator = basePackage + ".bondyield.domain.BondYieldCalculator";
+    Set<String> allowed =
+        Set.of(
+            calculator,
+            basePackage + ".bondyield.domain.PriceBasisDecider",
+            basePackage + ".bondyield.application.ContainedCalculation");
+    return classes()
+        .should(
+            new ArchCondition<JavaClass>("not call BondYieldCalculator.calculate") {
+              @Override
+              public void check(JavaClass origin, ConditionEvents events) {
+                String topLevel = origin.getName().split("\\$", 2)[0];
+                if (allowed.contains(topLevel)) {
+                  return;
+                }
+                callsAndReferencesFrom(origin)
+                    .filter(call -> call.getTargetOwner().getName().equals(calculator))
+                    .filter(call -> call.getTarget().getName().equals("calculate"))
+                    .forEach(
+                        call ->
+                            events.add(
+                                SimpleConditionEvent.violated(origin, call.getDescription())));
+              }
+            })
+        .allowEmptyShould(true);
+  }
+
   /** Returns every method and constructor the class calls or refers to, as in {@code Type::m}. */
   private static Stream<JavaAccess<?>> callsAndReferencesFrom(JavaClass origin) {
     return Stream.of(

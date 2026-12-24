@@ -148,7 +148,7 @@ class BondYieldRecordTest {
     assertThat(failed.tradeDate()).isEqualTo(prices.tradeDate());
     assertThat(failed.exchangeName()).isEqualTo("BSE");
     assertThat(failed.settlementDate()).isEqualTo(LocalDate.parse("2026-10-02"));
-    assertThat(failed.calculationVersion()).isEqualTo(3).isEqualTo(BondYieldCalculator.VERSION);
+    assertThat(failed.calculationVersion()).isEqualTo(4).isEqualTo(BondYieldCalculator.VERSION);
     // U-YLD-31: a failed record carries no version 3 flag
     assertThat(failed.partialAsFinal()).isFalse();
     assertThat(failed.scaledAmounts()).isFalse();

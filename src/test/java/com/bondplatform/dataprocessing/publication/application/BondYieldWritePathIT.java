@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.admission.SubmissionEvents;
 import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
+import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYields;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.job.application.JobRunRepository;
 import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
 import com.bondplatform.dataprocessing.job.domain.JobOutcome;
@@ -72,6 +75,9 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
   @Autowired private SummaryYieldRecorder recorder;
   @Autowired private SecurityYieldRecomputer recomputer;
   @Autowired private RecomputeStoredYields recomputeStored;
+  @Autowired private BondYieldInputs yieldInputs;
+  @Autowired private PriceBasisDecider decider;
+  @Autowired private YieldMetrics yieldMetrics;
 
   @AfterEach
   void removeTheInjectedFailure() {
@@ -106,7 +112,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(3);
+    assertThat(alpha.get("calculation_version")).isEqualTo(4);
     assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
     assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
@@ -445,7 +451,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .isEqualByComparingTo("14.13");
     assertThat(yieldRow(LOW, DAY1)).containsEntry("xirr_reason", "MISSING_FUTURE_AMOUNTS");
     assertThat(yieldRow(OUTSIDE, DAY1)).containsEntry("xirr_reason", "INCONSISTENT_SCHEDULE");
-    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(3);
+    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(4);
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
     String recorded =
         output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
@@ -469,6 +475,113 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(batch)
         .contains("tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
+  }
+
+  // I-YLD-15 (decision 0032): 90 days before the final redemption no figure is shown, at 91 days
+  // the figures stay; the price-basis decision is the decider's own, untouched by the rule
+  private static final String NEAR = "INE007G07MN7";
+
+  private static final String FAR = "INE008H07OP8";
+
+  @Test
+  void figuresSettlingWithinNinetyOneDaysOfTheFinalRedemptionAreStoredButNotShown(
+      CapturedOutput output) {
+    // DAY1 settles on 2026-10-06: 2027-01-04 is 90 days later and 2027-01-05 is 91
+    for (String[] bond : new String[][] {{NEAR, "2027-01-04", "n"}, {FAR, "2027-01-05", "f"}}) {
+      publishNsdl(
+          "run_" + bond[2],
+          bond[0],
+          "2026-01-04",
+          bond[1],
+          "10",
+          List.of(
+              // a regular yearly coupon bond, so it is not cumulative
+              new String[] {
+                "Interest", LocalDate.parse(bond[1]).minusYears(1).toString(), "100.00"
+              },
+              new String[] {"Interest", bond[1], "100.00"},
+              new String[] {"Full Redemption", bond[1], "1000.00"}));
+    }
+    ClaimedJob job = startBhavcopy("run_near", DAY1);
+    PublishedSummaries published =
+        bhavcopy.publish(
+            job,
+            List.of(
+                faced(job, NEAR, DAY1, "1075.00", "1000.00"),
+                faced(job, FAR, DAY1, "1075.00", "1000.00")),
+            List.of(),
+            outcome());
+    yieldMetrics.record(YieldMetrics.Trigger.BHAVCOPY, published.yields());
+
+    assertNearAndFar();
+    assertThat(published.yields().counts().byOutcome())
+        .containsExactly(Map.entry("AVAILABLE", 1), Map.entry("TOO_CLOSE_TO_MATURITY", 1));
+    assertTooCloseMetric(output);
+    // near its redemption the bond is still decided DIRTY by the range step (LLD 26.4, step 5)
+    assertThat(yieldRow(NEAR, DAY1)).containsEntry("price_basis", "DIRTY");
+    assertStoredBasesAreTheDecidersOwn();
+  }
+
+  private void assertNearAndFar() {
+    Map<String, Object> near = yieldRow(NEAR, DAY1);
+    Map<String, Object> far = yieldRow(FAR, DAY1);
+    assertThat(near.get("calculation_version")).isEqualTo(4);
+    for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
+      assertThat(near.get(figure)).as(figure).isNotNull();
+      assertThat(near.get(figure + "_reason")).as(figure).isEqualTo("TOO_CLOSE_TO_MATURITY");
+      assertThat(far.get(figure)).as(figure).isNotNull();
+      assertThat(far.get(figure + "_reason")).as(figure).isNull();
+    }
+  }
+
+  /** The embedded metric line of the reason, with both of its dimension sets. */
+  private static void assertTooCloseMetric(CapturedOutput output) {
+    assertThat(
+            output
+                .getOut()
+                .lines()
+                .filter(line -> line.startsWith("{") && line.contains("TOO_CLOSE_TO_MATURITY")))
+        .anySatisfy(
+            line ->
+                assertThat(line)
+                    .contains(
+                        "\"YieldComputation\":1",
+                        "\"Trigger\":\"bhavcopy\"",
+                        "\"Outcome\":\"TOO_CLOSE_TO_MATURITY\"",
+                        "[\"Trigger\",\"Outcome\"]",
+                        "[\"Outcome\"]"));
+  }
+
+  /** Every stored decision, all columns but its time and version, against the decider's answer. */
+  private void assertStoredBasesAreTheDecidersOwn() {
+    List<Isin> isins = List.of(Isin.of(NEAR), Isin.of(FAR));
+    var inputs = yieldInputs.inputsFor(isins);
+    var evidence = yieldInputs.evidenceFor(isins);
+    for (Isin isin : isins) {
+      PriceBasisDecision decided =
+          decider.decide(
+              Objects.requireNonNull(inputs.get(isin)), Objects.requireNonNull(evidence.get(isin)));
+      Map<String, Object> row =
+          jdbc.sql(
+                  "SELECT price_basis, price_basis_source, evidence_through, source_clean_days,"
+                      + " source_dirty_days, inferred_points, inferred_slope, inferred_slope_error"
+                      + " FROM securities_data.security_price_bases WHERE isin = :isin")
+              .param("isin", isin.value())
+              .query()
+              .singleRow();
+      assertThat(row.get("price_basis")).isEqualTo(decided.basis().name());
+      assertThat(row.get("price_basis_source")).isEqualTo(decided.source().name());
+      assertThat(String.valueOf(row.get("evidence_through")))
+          .isEqualTo(String.valueOf(decided.evidenceThrough()));
+      assertThat(((Number) Objects.requireNonNull(row.get("source_clean_days"))).intValue())
+          .isEqualTo(decided.sourceCleanDays());
+      assertThat(((Number) Objects.requireNonNull(row.get("source_dirty_days"))).intValue())
+          .isEqualTo(decided.sourceDirtyDays());
+      assertThat(((Number) Objects.requireNonNull(row.get("inferred_points"))).intValue())
+          .isEqualTo(decided.inferredPoints());
+      assertThat(row.get("inferred_slope")).isEqualTo(decided.inferredSlope());
+      assertThat(row.get("inferred_slope_error")).isEqualTo(decided.inferredSlopeError());
+    }
   }
 
   private void publishNsdl(

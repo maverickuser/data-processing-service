@@ -38,6 +38,9 @@ import org.jspecify.annotations.Nullable;
  *     5.0); counted for the logs, never stored or sent
  * @param lowRedemptionTotal whether the figures are {@code MISSING_FUTURE_AMOUNTS} for a redemption
  *     total below half the face value (step 5.5); counted for the logs, never stored or sent
+ * @param finalRedemptionDate the due date of the final redemption the figures were built on
+ *     (version 4, LLD section 24.1), or {@code null} when no cash flows were built; read by {@link
+ *     MaturityProximityRule}, never stored or sent
  */
 public record BondYieldRecord(
     Isin isin,
@@ -57,7 +60,8 @@ public record BondYieldRecord(
     @Nullable PriceBasisSource priceBasisSource,
     boolean partialAsFinal,
     boolean scaledAmounts,
-    boolean lowRedemptionTotal) {
+    boolean lowRedemptionTotal,
+    @Nullable LocalDate finalRedemptionDate) {
 
   private static final int PAISE_SCALE = 2;
 
@@ -94,7 +98,8 @@ public record BondYieldRecord(
   }
 
   /**
-   * Creates a record built on none of the version 3 rules; every flag is false.
+   * Creates a record built on none of the version 3 rules and without a final redemption date;
+   * every flag is false.
    *
    * @throws IllegalArgumentException as the canonical constructor
    */
@@ -132,7 +137,40 @@ public record BondYieldRecord(
         priceBasisSource,
         false,
         false,
-        false);
+        false,
+        null);
+  }
+
+  /**
+   * Returns this record with the three figures replaced and everything else unchanged.
+   *
+   * @param xirr the headline yield
+   * @param streetYield the street yield
+   * @param vwapYield the yield at the volume-weighted price
+   * @return the new record
+   * @throws IllegalArgumentException as the canonical constructor
+   */
+  BondYieldRecord withFigures(YieldFigure xirr, YieldFigure streetYield, YieldFigure vwapYield) {
+    return new BondYieldRecord(
+        isin,
+        tradeDate,
+        exchangeName,
+        calculationVersion,
+        settlementDate,
+        cleanPrice,
+        accruedInterest,
+        dirtyPrice,
+        vwapPrice,
+        streetYieldCompounding,
+        xirr,
+        streetYield,
+        vwapYield,
+        priceBasis,
+        priceBasisSource,
+        partialAsFinal,
+        scaledAmounts,
+        lowRedemptionTotal,
+        finalRedemptionDate);
   }
 
   /**

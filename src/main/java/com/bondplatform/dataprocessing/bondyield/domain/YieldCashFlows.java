@@ -74,6 +74,17 @@ public record YieldCashFlows(
   }
 
   /**
+   * Returns the due date of the kept final redemption the cash flows were built on (LLD section
+   * 24.3, step 5.3): the last kept full redemption, or the confirmed partial one. No kept payment
+   * is due after it, so it is the last cash flow's date.
+   *
+   * @return the date, or {@code null} with a reason
+   */
+  public @Nullable LocalDate finalRedemptionDate() {
+    return reason != null || cashFlows.isEmpty() ? null : cashFlows.getLast().dueDate();
+  }
+
+  /**
    * Builds a bond's cash flows by the ordered checks of LLD section 24.3; the first reason that
    * applies is the result.
    *

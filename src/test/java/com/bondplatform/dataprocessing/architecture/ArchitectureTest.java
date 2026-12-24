@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Applies the structural rules to production code, and proves each rule reports every class of a
- * fixture written to break it (test cases U-ARCH-01 to U-ARCH-03).
+ * fixture written to break it (test cases U-ARCH-01 to U-ARCH-03 and U-ARCH-05).
  */
 class ArchitectureTest {
 
@@ -49,6 +49,9 @@ class ArchitectureTest {
         rule(
             "the publication does not depend on the screener",
             ArchitectureRules.publicationDoesNotDependOnScreener(BASE_PACKAGE)),
+        rule(
+            "only the rule's appliers call the yield calculator",
+            ArchitectureRules.onlyTheRuleAppliersCallTheCalculator(BASE_PACKAGE)),
         rule("lambda types stay at the edge", ArchitectureRules.LAMBDA_TYPES_STAY_AT_THE_EDGE),
         rule("no framework status exceptions", ArchitectureRules.NO_FRAMEWORK_STATUS_EXCEPTIONS),
         rule("no floating-point fields", ArchitectureRules.NO_FLOATING_POINT_FIELDS),
@@ -106,6 +109,12 @@ class ArchitectureTest {
             ArchitectureRules.publicationDoesNotDependOnScreener(FIXTURES + "featureban"),
             "featureban",
             "PublicationUsingScreener"),
+        violation(
+            "yield calculator called without the proximity rule",
+            ArchitectureRules.onlyTheRuleAppliersCallTheCalculator(FIXTURES + "proximity"),
+            "proximity",
+            "CallsTheCalculator",
+            "ReferencesTheCalculator"),
         violation(
             "package cycle",
             ArchitectureRules.packagesAreFreeOfCycles(FIXTURES + "cycle"),

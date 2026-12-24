@@ -222,6 +222,61 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
     assertThat(logged.path("message").asString()).contains("nextIsin=INE000000002");
   }
 
+  // I-YLD-15 (decision 0032): the recompute stores no shown figure 90 days before the final
+  // redemption and keeps the figures at 91 days; its answer and metrics count the reason
+  @Test
+  void recomputeShowsNoFigureWithinNinetyOneDaysOfTheFinalRedemption(CapturedOutput output) {
+    // the trade of 2026-12-17 settles on 2026-12-18: 2027-03-18 is 90 days later, 03-19 is 91
+    shortBond("INE000000005", "2027-03-18");
+    shortBond("INE000000006", "2027-03-19");
+
+    Map<String, Object> answer =
+        new YieldRecomputeHandler(configured::run)
+            .handleRequest(event("INE000000004"), new FixedLambdaContext());
+
+    assertThat(answer).containsEntry("done", true).containsEntry("isins", 2);
+    assertThat(answer.get("outcomes"))
+        .isEqualTo(Map.of("AVAILABLE", 1, "TOO_CLOSE_TO_MATURITY", 1));
+    Map<String, Object> near = yieldOf("INE000000005");
+    Map<String, Object> far = yieldOf("INE000000006");
+    assertThat(near).containsEntry("calculation_version", 4);
+    for (String figure : List.of("xirr", "street_yield")) {
+      assertThat(near.get(figure)).as(figure).isNotNull();
+      assertThat(near).containsEntry(figure + "_reason", "TOO_CLOSE_TO_MATURITY");
+      assertThat(far.get(figure)).as(figure).isNotNull();
+      assertThat(far.get(figure + "_reason")).as(figure).isNull();
+    }
+    assertThat(JsonLines.metric(output, "YieldComputation"))
+        .anySatisfy(
+            line -> {
+              assertThat(line.path("Trigger").asString()).isEqualTo("recompute");
+              assertThat(line.path("Outcome").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
+            });
+    assertThat(JsonLines.log(output, "Yield recompute batch").path("message").asString())
+        .contains("tooCloseToMaturity=1");
+  }
+
+  /** A bond whose one coupon and redemption fall on {@code last}, traded once on 2026-12-17. */
+  private void shortBond(String isin, String last) {
+    jdbc.sql(
+            "INSERT INTO securities_data.securities (isin, allotment_date, redemption_date,"
+                + " created_at, updated_at) VALUES (:isin, DATE '2026-03-18', :last::date, now(),"
+                + " now())")
+        .param("isin", isin)
+        .param("last", last)
+        .update();
+    summary(isin, "BSE", "2026-12-17");
+    cashFlow(isin, "Interest", last, "5.00");
+    cashFlow(isin, "Full Redemption", last, "100.00");
+  }
+
+  private Map<String, Object> yieldOf(String isin) {
+    return jdbc.sql("SELECT * FROM securities_data.security_yields WHERE isin = :isin")
+        .param("isin", isin)
+        .query()
+        .singleRow();
+  }
+
   // I-OPS-05
   @Test
   void theFixtureEventAnswersAndEmitsTheBatchLineAndBothMetrics(CapturedOutput output) {
@@ -246,9 +301,10 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
     assertThat(JsonLines.metric(output, "YieldComputationDuration")).isNotEmpty();
   }
 
-  // I-YLD-13, AC-7: the recompute run makes every record version 2 with a basis and source
+  // I-YLD-13, AC-7: the recompute run makes every record the current version with a basis and
+  // source
   @Test
-  void recomputeRunDecidesEveryBondAndWritesVersionThreeRecordsIdenticallyOnARerun() {
+  void recomputeRunDecidesEveryBondAndWritesCurrentVersionRecordsIdenticallyOnARerun() {
     for (String date : List.of("2026-12-17", "2026-12-18")) {
       jdbc.sql(
               "INSERT INTO securities_data.security_reported_trade_summaries (isin, trade_date,"
@@ -268,7 +324,7 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
 
     assertThat(first)
         .hasSize(8)
-        .allSatisfy(row -> assertThat(row).startsWith("3 ").doesNotContain("null"));
+        .allSatisfy(row -> assertThat(row).startsWith("4 ").doesNotContain("null"));
     assertThat(first)
         .filteredOn(row -> row.contains("INE000000001"))
         .allSatisfy(row -> assertThat(row).endsWith("DIRTY SOURCE"));

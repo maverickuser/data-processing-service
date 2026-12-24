@@ -15,13 +15,16 @@ import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.MaturityProximityRule;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -281,5 +284,63 @@ class ContainedCalculationTest {
         .containsEntry("AVAILABLE", 2)
         .containsEntry("MISSING_FUTURE_AMOUNTS", 1);
     assertThat(ContainedCalculation.countsOf(List.of()).partialAsFinal()).isZero();
+  }
+
+  // U-YLD-38 (decision 0032): the rule runs on every record returned and is counted by the XIRR
+  @Test
+  void theProximityRuleRunsOnEveryRecordAndIsCountedByItsHeadlineReason() {
+    ContainedCalculation real =
+        new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+    // bond() redeems 2028-01-15: trades of 2027-10-15 and 2027-10-18 settle 89 and 91 - 1 days
+    // before it, and 2027-10-14 settles 92 days before.
+    List<BondYieldRecord> records =
+        real.calculate(
+            List.of(prices(GOOD, "2027-10-15", "100.00"), prices(GOOD, "2027-10-14", "100.00")),
+            Map.of(Isin.of(GOOD), bond()),
+            Map.of());
+
+    assertThat(records.get(0).xirr().reason()).isEqualTo(YieldReason.TOO_CLOSE_TO_MATURITY);
+    assertThat(records.get(0).xirr().value()).isNotNull();
+    assertThat(records.get(1).xirr().reason()).isNull();
+    YieldCounts counts = ContainedCalculation.countsOf(records);
+    assertThat(counts.byOutcome())
+        .containsOnly(Map.entry("TOO_CLOSE_TO_MATURITY", 1), Map.entry(YieldCounts.AVAILABLE, 1));
+    assertThat(counts.logFields()).contains("tooCloseToMaturity=1");
+  }
+
+  // U-YLD-38: a defect inside the rule is contained like a calculation defect
+  @Test
+  void throwInsideTheProximityRuleGivesThatSummaryCalculationError() {
+    when(calculator.calculate(any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              YieldPrices p = call.getArgument(0);
+              YieldFigure shown = YieldFigure.shown(new BigDecimal("0.1"));
+              // a shown figure without a final redemption date
+              return new BondYieldRecord(
+                  p.isin(),
+                  p.tradeDate(),
+                  p.exchangeName(),
+                  BondYieldCalculator.VERSION,
+                  p.tradeDate(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  shown,
+                  shown,
+                  shown,
+                  PriceBasisDecision.cleanDefault().basis(),
+                  PriceBasisDecision.cleanDefault().source());
+            });
+
+    List<BondYieldRecord> records =
+        contained.calculate(List.of(prices(BAD, "2026-10-01", "100.00")), Map.of(), Map.of());
+
+    assertThat(records.get(0).xirr().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+    assertThat(log.list.get(0).getFormattedMessage())
+        .contains("exceptionClass=java.lang.IllegalStateException")
+        .contains("topFrame=" + MaturityProximityRule.class.getName() + ".applyTo");
   }
 }
