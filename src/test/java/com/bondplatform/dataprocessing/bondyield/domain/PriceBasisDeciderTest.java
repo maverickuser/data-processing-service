@@ -603,21 +603,23 @@ class PriceBasisDeciderTest {
 
   /** 10% half-yearly on 1,000, one coupon left: 1,050 due 2026-09-01. */
   private static final YieldInputs LAST_COUPON =
-      inputs(
-          "2025-09-01",
-          "2026-09-01",
-          interest("2026-03-01", "50.00"),
-          interest("2026-09-01", "50.00"),
-          full("2026-09-01", "1000.00"));
+      withCoupon(
+          inputs(
+              "2025-09-01",
+              "2026-09-01",
+              interest("2026-03-01", "50.00"),
+              interest("2026-09-01", "50.00"),
+              full("2026-09-01", "1000.00")),
+          new BigDecimal("0.10"));
 
   /** Settles 2026-08-04: A = 50 × 156 ÷ 184 = 42.39, a = 4.24 per ₹100. */
   private static final LocalDate RANGE_DAY = tradeDayBefore(date("2026-08-04"));
 
   @Test
   void rangeStepDecidesDirtyWhenOnlyTheDirtyXirrIsInRangeAndNoVoteOpposes() {
-    // On CLEAN the dirty price 1,082.39 is above the 1,050 due in 28 days: about −33%.
+    // On CLEAN the dirty price 1,084.39 is above the 1,050 due in 28 days: about −33%.
     PriceBasisDecision decision =
-        decider.decide(LAST_COUPON, List.of(day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null)));
+        decider.decide(LAST_COUPON, List.of(day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null)));
 
     assertThat(decision.basis()).isEqualTo(PriceBasis.DIRTY);
     assertThat(decision.source()).isEqualTo(PriceBasisSource.INFERRED);
@@ -648,7 +650,7 @@ class PriceBasisDeciderTest {
         decider.decide(
             LAST_COUPON,
             List.of(
-                day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null),
+                day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null),
                 day(later, "990.00", "1000.00", 1, 1, null)));
 
     assertThat(decision).isEqualTo(cleanDefault(later));
@@ -659,7 +661,7 @@ class PriceBasisDeciderTest {
     LocalDate earlier = tradeDayBefore(date("2026-07-01"));
     BasisEvidenceDay cleanVote = day(earlier, "1000.00", "1000.00", 10, 3, "100.00");
     BasisEvidenceDay dirtyVote = dirtyVote(LAST_COUPON, earlier);
-    BasisEvidenceDay latest = day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null);
+    BasisEvidenceDay latest = day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null);
 
     PriceBasisDecision opposed = decider.decide(LAST_COUPON, List.of(cleanVote, latest));
     PriceBasisDecision agreed = decider.decide(LAST_COUPON, List.of(dirtyVote, latest));
@@ -678,7 +680,7 @@ class PriceBasisDeciderTest {
         day(tradeDayBefore(date("2026-07-01")), "1000.00", "1000.00", 10, 3, "100.00");
     BasisEvidenceDay second =
         day(tradeDayBefore(date("2026-07-02")), "1000.00", "1000.00", 10, 3, "100.00");
-    BasisEvidenceDay latest = day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null);
+    BasisEvidenceDay latest = day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null);
 
     PriceBasisDecision decision = decider.decide(LAST_COUPON, List.of(first, second, latest));
 
@@ -688,7 +690,7 @@ class PriceBasisDeciderTest {
 
   @Test
   void rangeStepNeedsAccruedOfAtLeastOnePerHundredOnTheLatestDay() {
-    BasisEvidenceDay latest = day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null);
+    BasisEvidenceDay latest = day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null);
     LocalDate settlement = SettlementDate.of(RANGE_DAY);
 
     assertThat(
@@ -714,6 +716,118 @@ class PriceBasisDeciderTest {
         decider.decide(cumulative, List.of(day(RANGE_DAY, "1300.00", "1000.00", 1, 1, null)));
 
     assertThat(decision.basis()).isEqualTo(PriceBasis.ACCRETED);
+  }
+
+  // ---- U-YLD-20 (extended, D-2a5): the range step's coupon plausibility ----
+
+  /** The XIRR on {@code DIRTY} of a close of 1,042 on {@link #RANGE_DAY}, as step 5 computes it. */
+  private BigDecimal dirtyXirrAtRangeDay() {
+    BasisEvidenceDay latest = day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null);
+    YieldPrices prices =
+        new YieldPrices(
+            com.bondplatform.dataprocessing.shared.domain.Isin.of("INE000000001"),
+            RANGE_DAY,
+            "BSE",
+            latest.closePrice(),
+            latest.faceValue(),
+            latest.tradedVolume(),
+            null);
+    PriceBasisDecision dirty =
+        new PriceBasisDecision(
+            PriceBasis.DIRTY, PriceBasisSource.INFERRED, null, 0, 0, 0, null, null);
+    return java.util.Objects.requireNonNull(
+        new BondYieldCalculator(new DecimalMath(), new YieldSolver())
+            .calculate(prices, LAST_COUPON, dirty)
+            .xirr()
+            .value());
+  }
+
+  private PriceBasisDecision decideRangeDayWithCoupon(@Nullable BigDecimal coupon) {
+    return decider.decide(
+        withCoupon(LAST_COUPON, coupon), List.of(day(RANGE_DAY, "1042.00", "1000.00", 1, 1, null)));
+  }
+
+  @Test
+  void rangeStepDecidesWhenTheDirtyXirrIsExactlyThreePointsAboveOrBelowTheCoupon() {
+    BigDecimal xirr = dirtyXirrAtRangeDay();
+
+    // coupon = xirr − 0.03: the XIRR is exactly 0.03 above it; coupon = xirr + 0.03: below it.
+    assertThat(decideRangeDayWithCoupon(xirr.subtract(new BigDecimal("0.03"))).basis())
+        .isEqualTo(PriceBasis.DIRTY);
+    assertThat(decideRangeDayWithCoupon(xirr.add(new BigDecimal("0.03"))).basis())
+        .isEqualTo(PriceBasis.DIRTY);
+  }
+
+  @Test
+  void rangeStepDecidesNothingJustBeyondThreePointsFromTheCoupon() {
+    BigDecimal xirr = dirtyXirrAtRangeDay();
+
+    assertThat(decideRangeDayWithCoupon(xirr.subtract(new BigDecimal("0.0300001"))))
+        .isEqualTo(cleanDefault(RANGE_DAY));
+    assertThat(decideRangeDayWithCoupon(xirr.add(new BigDecimal("0.0300001"))))
+        .isEqualTo(cleanDefault(RANGE_DAY));
+  }
+
+  @Test
+  void rangeStepDecidesNothingWithoutCouponRate() {
+    assertThat(decideRangeDayWithCoupon(null)).isEqualTo(cleanDefault(RANGE_DAY));
+  }
+
+  @Test
+  void rangeStepDecidesNothingForNegativeDirtyXirrFarFromTheCoupon() {
+    // 1,051 on DIRTY for the 1,050 due in 28 days: about −1.2%, shown, far from the 10% coupon.
+    BasisEvidenceDay latest = day(RANGE_DAY, "1051.00", "1000.00", 1, 1, null);
+    Point point = Point.of(latest, SettlementDate.of(RANGE_DAY), null, new BigDecimal("42.39"));
+
+    assertThat(decider.outOfRangeOnlyClean(LAST_COUPON, point)).isFalse();
+    // The −1.2% is within 0.03 of 0, but a 0% coupon says nothing about a plausible yield.
+    assertThat(decider.outOfRangeOnlyClean(withCoupon(LAST_COUPON, BigDecimal.ZERO), point))
+        .isFalse();
+    assertThat(decider.outOfRangeOnlyClean(withCoupon(LAST_COUPON, new BigDecimal("0.00")), point))
+        .isFalse();
+    assertThat(decider.outOfRangeOnlyClean(withCoupon(LAST_COUPON, new BigDecimal("0.01")), point))
+        .isTrue();
+  }
+
+  @Test
+  void rangeStepTreatsZeroCouponRateAsNoCouponRate() {
+    // 1,049 on DIRTY for the 1,050 due in 28 days: about +1.2%, within [0, 0.03] of a 0 coupon.
+    List<BasisEvidenceDay> days = List.of(day(RANGE_DAY, "1049.00", "1000.00", 1, 1, null));
+
+    assertThat(decider.decide(withCoupon(LAST_COUPON, BigDecimal.ZERO), days))
+        .isEqualTo(cleanDefault(RANGE_DAY));
+    assertThat(decider.decide(withCoupon(LAST_COUPON, new BigDecimal("0.0000")), days))
+        .isEqualTo(cleanDefault(RANGE_DAY));
+    assertThat(decider.decide(withCoupon(LAST_COUPON, new BigDecimal("0.01")), days).basis())
+        .isEqualTo(PriceBasis.DIRTY);
+  }
+
+  @Test
+  void couponRateIsNotAnInputOfTheCalculator() {
+    BondYieldCalculator calculator = new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+    YieldPrices prices =
+        new YieldPrices(
+            com.bondplatform.dataprocessing.shared.domain.Isin.of("INE000000001"),
+            RANGE_DAY,
+            "BSE",
+            new BigDecimal("1042.00"),
+            new BigDecimal("1000.00"),
+            BigInteger.ONE,
+            null);
+
+    assertThat(
+            calculator.calculate(
+                prices, withCoupon(LAST_COUPON, null), PriceBasisDecision.cleanDefault()))
+        .isEqualTo(
+            calculator.calculate(
+                prices,
+                withCoupon(LAST_COUPON, new BigDecimal("0.99")),
+                PriceBasisDecision.cleanDefault()));
+  }
+
+  private static YieldInputs withCoupon(YieldInputs inputs, @Nullable BigDecimal coupon) {
+    return new YieldInputs(
+        inputs.cashFlows(), inputs.allotmentDate(), inputs.redemptionDate(), coupon);
   }
 
   private static PriceBasisDecision cleanDefault(LocalDate through) {

@@ -4,7 +4,7 @@ An offline harness, not a CI gate. `PriceBasisValidationTest` (JUnit tag `valida
 
 ## Inputs
 
-`inputs.csv` (about 1.6 MB, 24,208 rows) was extracted on 2026-12-23 from the owner's read-only copies R-DATA-1-20261222 (46 stored `fgroup` files and archives of 13 October to 18 December 2026, NSDL coupon and instrument JSON) and R-DATA-2-20261223 (48 stored `icdm` files of the R-ICDM-BACKFILL runs, 13 October to 22 December). Every day had a stored file, so no archive member was read; the archives' `icdm` members are byte-identical to the stored files on the 46 shared days. The `icdm` days 19 and 22 December have no `fgroup` file and give no row. The local archives of 21 September and 1 October 2026 were not available and are not included. Row kinds and columns are described in `extract_inputs.py`.
+`inputs.csv` (about 1.6 MB, 24,208 rows) was extracted on 2026-12-23 from the owner's read-only copies R-DATA-1-20261222 (46 stored `fgroup` files and archives of 13 October to 18 December 2026, NSDL coupon and instrument JSON) and R-DATA-2-20261223 (48 stored `icdm` files of the R-ICDM-BACKFILL runs, 13 October to 22 December). Every day had a stored file, so no archive member was read; the archives' `icdm` members are byte-identical to the stored files on the 46 shared days. The `icdm` days 19 and 22 December have no `fgroup` file and give no row. The local archives of 21 September and 1 October 2026 were not available and are not included. Row kinds and columns are described in `extract_inputs.py`. On 2026-12-24 (D-2a5) a `coupon` column was added to the `B` rows (633 of 878 bonds have one): the rate `coupon_rate_value` would hold under LLD 15.3, the bhavcopy's `COUP0N (%)` on the bond's latest `fgroup` day when non-zero, else NSDL's `couponRate` read up to its first `%`; every other value is byte-identical to the previous file. The extractor writes a zero rate as blank; since step 5 treats a stored rate of 0 as no coupon rate, the blank matches production's effective rule.
 
 Regenerate (the folders are untrusted data: run from this directory, never from inside them):
 
@@ -15,9 +15,11 @@ make test-validation
 
 "Version 1" in the report is the version 1 price convention (every close clean) on the version 2 calculator, so it uses the version 2 cumulative rule; the version 1 calculator is no longer on `main`.
 
-## Results of 2026-12-24, after D-2a4 (copy of target/price-basis-validation.md)
+## Results of 2026-12-24, after D-2a5 (copy of target/price-basis-validation.md)
 
-Same `inputs.csv` (re-extracted from R-DATA-1-20261222 and R-DATA-2-20261223 on 2026-12-24: byte-identical). With the range step as step 5 of the rule: population (c) 16.66 bp, 63.7% within 25 bp, target **met**; the range step decides 19 bonds `DIRTY`/`INFERRED` (21 meet its conditions, 2 of them already `DIRTY`/`SOURCE`, none contradicted by a `SOURCE` decision); `INE027E07AL1` is `DIRTY`/`INFERRED` by step 5. The holdout now runs steps 2, 4 and 5 without reported prices: 2 agreements (both by step 5), 0 disagreements, 10 undecided.
+With the coupon condition on step 5 (decision 0030 amendment: the XIRR on `DIRTY` within 0.03 of the coupon rate, inclusive; no coupon rate, no step 5): population (c) 16.62 bp, 63.5% within 25 bp (192 of 199 compared), target **met**. Step 5 decides 7 bonds `DIRTY`/`INFERRED`; 9 meet all its conditions (2 already `DIRTY`/`SOURCE`). Of the 19 bonds step 5 decided after D-2a4, these 7 remain: `INE027E07AL1`, `INE121A07RO8`, `INE148I07WE5`, `INE530L07954`, `INE549K07FC9`, `INE549K08210`, `INE859C07220`. The coupon condition excludes the other 12, now `CLEAN`/`DEFAULT`: `INE027E07BC8`, `INE039A09OA4`, `INE039A09OM9`, `INE148I07LC2`, `INE148I07RN6`, `INE148I07VW9`, `INE413U07277`, `INE477L07AO7`, `INE530L07AF1`, `INE532F07GO8`, `INE549K07BS4`, `INE549K07EE8`. Owner spot-check bonds: `INE027E07AL1` `DIRTY`/`INFERRED` (9.01%, coupon 9.05%), `INE121A07RO8` `DIRTY`/`INFERRED` (7.50%, coupon 8.5%), `INE027E07BC8` `CLEAN`/`DEFAULT` (20.41% on `DIRTY`, coupon 8.65%), `INE549K07EE8` `CLEAN`/`DEFAULT` (−3.38% on `DIRTY`, coupon 9.65%). Holdout: 2 agreements, 0 disagreements, 10 undecided.
+
+Earlier, after D-2a4: Same `inputs.csv` (re-extracted from R-DATA-1-20261222 and R-DATA-2-20261223 on 2026-12-24: byte-identical). With the range step as step 5 of the rule: population (c) 16.66 bp, 63.7% within 25 bp, target **met**; the range step decides 19 bonds `DIRTY`/`INFERRED` (21 meet its conditions, 2 of them already `DIRTY`/`SOURCE`, none contradicted by a `SOURCE` decision); `INE027E07AL1` is `DIRTY`/`INFERRED` by step 5. The holdout now runs steps 2, 4 and 5 without reported prices: 2 agreements (both by step 5), 0 disagreements, 10 undecided.
 
 The first run (2026-12-23, before the range step) gave population (c) 16.62 bp, 63.5% within 25 bp (version 1 convention 17.58 bp, 62.1%), steps 1: 196, 2: 153, 3: 12, 4: 2, 5 (default): 515, holdout 0 agreements of 12, target missed against median at most 10 bp and 80%. Owner evidence at R-VALIDATE: best basis per day 8.71 bp / 81.3%; nearest-price basis 9.73 bp / 79.3%; the |a| ≥ 1 subset 24.07 bp / 54.8%; the XIRR at BSE's own weighted price matches BSE within 0.51 bp median, so the residual is mostly the `fgroup` close against BSE's weighted price, not the basis.
 
@@ -30,20 +32,21 @@ Gaps: |version 2 XIRR on the fgroup close − BSE's weighted average yield|, bp;
 
 | rules | days | compared | median abs gap bp | within 25 bp |
 |---|---|---|---|---|
-| version 2, decided basis | 199 | 193 | 16.66 | 63.7% |
+| version 2, decided basis | 199 | 192 | 16.62 | 63.5% |
 | version 1 price convention | 199 | 190 | 17.58 | 62.1% |
 
 Target: median ≤ 20 bp and at least 60% within 25 bp: **met**.
 
 ## 2. Basis agreement on (c)
 
-Agreeing days 107 of 199 (53.8%).
+Agreeing days 106 of 199 (53.3%).
 
 - `INE01CYA7450` CLEAN/DEFAULT 3 days
 - `INE01YL07334` CLEAN/DEFAULT 1 day
 - `INE01YL07409` CLEAN/DEFAULT 2 days
 - `INE01ZK08620` CLEAN/DEFAULT 2 days
 - `INE020B07HS2` DIRTY/SOURCE 5 days
+- `INE027E07BC8` CLEAN/DEFAULT 1 day
 - `INE039A09MD2` CLEAN/DEFAULT 1 day
 - `INE03K307223` CLEAN/DEFAULT 2 days
 - `INE049A08022` CLEAN/DEFAULT 1 day
@@ -156,7 +159,7 @@ Days with c, w above 0 and a ≥ 1.0: 119; clean votes 23, dirty votes 55, no vo
 
 | rules | days | compared | median abs gap bp | within 25 bp |
 |---|---|---|---|---|
-| version 2, decided basis | 798 | 695 | 63.09 | 25.0% |
+| version 2, decided basis | 798 | 694 | 63.17 | 24.9% |
 | version 1 price convention | 798 | 689 | 70.47 | 23.4% |
 
 ## 6. Decisions per step, and bonds beyond 25 bp on (c)
@@ -169,8 +172,8 @@ Days with c, w above 0 and a ≥ 1.0: 119; clean votes 23, dirty votes 55, no vo
 | step 3 DIRTY/SOURCE | 8 |
 | step 4 CLEAN/INFERRED | 1 |
 | step 4 DIRTY/INFERRED | 1 |
-| step 5 DIRTY/INFERRED | 19 |
-| step 6 CLEAN/DEFAULT | 496 |
+| step 5 DIRTY/INFERRED | 7 |
+| step 6 CLEAN/DEFAULT | 508 |
 
 Bonds of (c) with a version 2 gap above 25 bp:
 
@@ -221,31 +224,36 @@ Bonds of (c) with a version 2 gap above 25 bp:
 
 ## 7. Range step (plan Q3 (B), step 5 of the rule since D-2a4)
 
-The rule's step 5 decides 19 bonds `DIRTY`/`INFERRED` (the bonds below that no earlier step decided). Would decide `DIRTY`: 21 bonds. Bonds meeting the price conditions that a `SOURCE` `CLEAN` decision contradicts (so excluded by the no-opposing-vote condition): 0.
+The rule's step 5 decides 7 bonds `DIRTY`/`INFERRED` (the bonds below that no earlier step decided). Would decide `DIRTY`: 9 bonds. Bonds meeting the price conditions that a `SOURCE` `CLEAN` decision contradicts (so excluded by the no-opposing-vote condition): 0.
 
 | ISIN | latest building day | a | decision | XIRR on CLEAN | XIRR on DIRTY |
 |---|---|---|---|---|---|
 | `INE027E07AL1` | 2026-12-17 | 6.1240 | DIRTY/INFERRED | -0.0837 | 0.0901 |
-| `INE027E07BC8` | 2026-12-04 | 8.2710 | DIRTY/INFERRED | -0.7771 | 0.2041 |
-| `INE039A09OA4` | 2026-11-17 | 8.1302 | DIRTY/INFERRED | -0.5773 | 0.1762 |
-| `INE039A09OM9` | 2026-10-30 | 7.2019 | DIRTY/INFERRED | -0.1624 | 0.0173 |
 | `INE04VS07370` | 2026-12-08 | 7.0788 | DIRTY/SOURCE | -0.1268 | 0.1037 |
 | `INE121A07RO8` | 2026-11-09 | 7.6850 | DIRTY/INFERRED | -0.4759 | 0.0750 |
-| `INE148I07LC2` | 2026-10-23 | 7.4250 | DIRTY/INFERRED | -0.1878 | 0.1434 |
-| `INE148I07RN6` | 2026-12-08 | 9.4120 | DIRTY/INFERRED | -0.7796 | 0.1817 |
-| `INE148I07VW9` | 2026-10-14 | 7.7200 | DIRTY/INFERRED | -0.2023 | 0.1301 |
 | `INE148I07WE5` | 2026-12-07 | 6.9800 | DIRTY/INFERRED | -0.1282 | 0.0956 |
 | `INE248U07EW8` | 2026-12-04 | 8.5040 | DIRTY/SOURCE | -0.4184 | 0.1227 |
-| `INE413U07277` | 2026-10-23 | 8.4660 | DIRTY/INFERRED | -0.2636 | 0.2107 |
-| `INE477L07AO7` | 2026-12-04 | 8.1030 | DIRTY/INFERRED | -0.5623 | 0.1692 |
 | `INE530L07954` | 2026-11-05 | 7.9120 | DIRTY/INFERRED | -0.2654 | 0.1241 |
-| `INE530L07AF1` | 2026-12-08 | 6.5070 | DIRTY/INFERRED | -0.0667 | 0.1288 |
-| `INE532F07GO8` | 2026-12-14 | 8.4590 | DIRTY/INFERRED | -0.4737 | 0.0409 |
-| `INE549K07BS4` | 2026-12-17 | 7.6510 | DIRTY/INFERRED | -0.3498 | 0.1384 |
-| `INE549K07EE8` | 2026-12-17 | 2.4590 | DIRTY/INFERRED | -0.0615 | -0.0338 |
 | `INE549K07FC9` | 2026-12-18 | 8.8850 | DIRTY/INFERRED | -0.7361 | 0.1056 |
 | `INE549K08210` | 2026-11-23 | 6.5410 | DIRTY/INFERRED | -0.0862 | 0.1128 |
 | `INE859C07220` | 2026-12-11 | 1.4913 | DIRTY/INFERRED | -0.0519 | 0.0947 |
+
+Meeting the price conditions but excluded because the XIRR on DIRTY is more than 0.03 from the coupon rate, or the bond has none (D-2a5): 12.
+
+| ISIN | latest building day | XIRR on DIRTY | coupon rate |
+|---|---|---|---|
+| `INE027E07BC8` | 2026-12-04 | 0.2041 | 0.0865 |
+| `INE039A09OA4` | 2026-11-17 | 0.1762 | 0.0875 |
+| `INE039A09OM9` | 2026-10-30 | 0.0173 | 0.1070 |
+| `INE148I07LC2` | 2026-10-23 | 0.1434 | 0.0925 |
+| `INE148I07RN6` | 2026-12-08 | 0.1817 | 0.0990 |
+| `INE148I07VW9` | 2026-10-14 | 0.1301 | 0.0965 |
+| `INE413U07277` | 2026-10-23 | 0.2107 | 0.10 |
+| `INE477L07AO7` | 2026-12-04 | 0.1692 | 0.0850 |
+| `INE530L07AF1` | 2026-12-08 | 0.1288 | 0.095 |
+| `INE532F07GO8` | 2026-12-14 | 0.0409 | 0.0950 |
+| `INE549K07BS4` | 2026-12-17 | 0.1384 | 0.0870 |
+| `INE549K07EE8` | 2026-12-17 | -0.0338 | 0.0965 |
 
 ## 8. The AC-5 bond, `INE027E07AL1`
 

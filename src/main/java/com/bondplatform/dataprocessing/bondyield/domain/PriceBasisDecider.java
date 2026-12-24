@@ -61,6 +61,9 @@ public final class PriceBasisDecider {
   static final BigDecimal CLEAN_LOW = new BigDecimal("-0.3");
   static final BigDecimal CLEAN_HIGH = new BigDecimal("0.3");
 
+  /** The widest gap between the XIRR on {@code DIRTY} and the coupon rate for step 5, inclusive. */
+  static final BigDecimal RANGE_COUPON_GAP = new BigDecimal("0.03");
+
   /** A noisy day has at most this many trades and bonds traded. */
   private static final BigInteger NOISY_AT_MOST = BigInteger.ONE;
 
@@ -153,11 +156,17 @@ public final class PriceBasisDecider {
   /**
    * The range step's price conditions on the latest building day (LLD section 26.4, step 5): {@code
    * a ≥ 1.0} per ₹100, the XIRR of the close on {@code CLEAN} is {@code OUT_OF_RANGE} and on {@code
-   * DIRTY} is shown, each as {@link BondYieldCalculator#calculate} gives it.
+   * DIRTY} is shown, each as {@link BondYieldCalculator#calculate} gives it, and the XIRR on {@code
+   * DIRTY} is within {@link #RANGE_COUPON_GAP} of the coupon rate, edges included; a bond without a
+   * coupon rate, or with a rate of 0, is not decided by this step.
    */
   boolean outOfRangeOnlyClean(YieldInputs inputs, Point latest) {
     BigDecimal accrued = latest.accrued();
-    if (accrued == null || accrued.compareTo(MINIMUM_ACCRUED) < 0) {
+    BigDecimal coupon = inputs.couponRate();
+    if (coupon == null
+        || coupon.signum() == 0
+        || accrued == null
+        || accrued.compareTo(MINIMUM_ACCRUED) < 0) {
       return false;
     }
     BasisEvidenceDay day = latest.day();
@@ -172,7 +181,11 @@ public final class PriceBasisDecider {
             null);
     YieldFigure onClean = calculator.calculate(prices, inputs, RANGE_CLEAN).xirr();
     YieldFigure onDirty = calculator.calculate(prices, inputs, RANGE_DIRTY).xirr();
-    return onClean.reason() == YieldReason.OUT_OF_RANGE && onDirty.reason() == null;
+    BigDecimal dirty = onDirty.value();
+    return onClean.reason() == YieldReason.OUT_OF_RANGE
+        && onDirty.reason() == null
+        && dirty != null
+        && dirty.subtract(coupon).abs().compareTo(RANGE_COUPON_GAP) <= 0;
   }
 
   /**

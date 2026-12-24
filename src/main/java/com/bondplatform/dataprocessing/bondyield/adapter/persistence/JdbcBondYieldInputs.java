@@ -59,23 +59,28 @@ public class JdbcBondYieldInputs implements BondYieldInputs {
               .computeIfAbsent(row.getString("isin"), isin -> new ArrayList<>())
               .add(cashFlowOf(row));
         });
-    Map<String, LocalDate[]> dates = new HashMap<>();
+    Map<String, YieldInputs> securities = new HashMap<>();
     jdbc.query(
         BondYieldSql.SECURITY_DATES,
         parameters,
         row -> {
-          dates.put(
-              row.getString("isin"),
-              new LocalDate[] {
-                row.getObject("allotment_date", LocalDate.class),
-                row.getObject("redemption_date", LocalDate.class)
-              });
+          String isin = row.getString("isin");
+          BigDecimal percent = row.getBigDecimal("coupon_rate_value");
+          securities.put(
+              isin,
+              new YieldInputs(
+                  flows.getOrDefault(isin, List.of()),
+                  row.getObject("allotment_date", LocalDate.class),
+                  row.getObject("redemption_date", LocalDate.class),
+                  percent == null ? null : percent.movePointLeft(2)));
         });
     Map<Isin, YieldInputs> inputs = new LinkedHashMap<>();
     for (Isin isin : isins) {
-      LocalDate[] known = dates.getOrDefault(isin.value(), new LocalDate[2]);
       inputs.put(
-          isin, new YieldInputs(flows.getOrDefault(isin.value(), List.of()), known[0], known[1]));
+          isin,
+          securities.getOrDefault(
+              isin.value(),
+              new YieldInputs(flows.getOrDefault(isin.value(), List.of()), null, null)));
     }
     return inputs;
   }
