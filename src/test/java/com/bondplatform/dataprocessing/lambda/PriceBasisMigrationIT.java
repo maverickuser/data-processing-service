@@ -70,7 +70,7 @@ class PriceBasisMigrationIT extends PostgresIntegrationTest {
     List<String> rowsBefore = rowVersions();
 
     String applied =
-        new MigrationHandler(() -> migrationTo("17"), MigrationHandler::catalogOf)
+        new MigrationHandler(() -> migrationTo("18"), MigrationHandler::catalogOf)
             .handleRequest(Map.of(), new FixedLambdaContext());
 
     assertThat(applied).isEqualTo("applied migrations=2 schemaVersion=18");
@@ -96,7 +96,7 @@ class PriceBasisMigrationIT extends PostgresIntegrationTest {
       // A reader of the yield table, as a long running query would be: ALTER TABLE must wait.
       statement.execute("SELECT count(*) FROM securities_data.security_yields");
       MigrationHandler handler =
-          new MigrationHandler(() -> migrationTo("17"), MigrationHandler::catalogOf);
+          new MigrationHandler(() -> migrationTo("18"), MigrationHandler::catalogOf);
 
       assertThatThrownBy(() -> handler.handleRequest(Map.of(), new FixedLambdaContext()))
           .isInstanceOf(FlywayException.class)
@@ -115,7 +115,7 @@ class PriceBasisMigrationIT extends PostgresIntegrationTest {
                 .single())
         .isZero();
     assertThat(
-            new MigrationHandler(() -> migrationTo("17"), MigrationHandler::catalogOf)
+            new MigrationHandler(() -> migrationTo("18"), MigrationHandler::catalogOf)
                 .handleRequest(Map.of(), new FixedLambdaContext()))
         .as("rerun once the lock is free")
         .isEqualTo("applied migrations=2 schemaVersion=18");

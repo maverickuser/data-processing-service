@@ -63,7 +63,13 @@ class DataGenerationMigrationIT extends PostgresIntegrationTest {
     List<String> before = shape(database);
 
     String applied =
-        new MigrationHandler(flyway, MigrationHandler::catalogOf)
+        new MigrationHandler(
+                () ->
+                    Flyway.configure(applicationFlyway.getConfiguration().getClassLoader())
+                        .configuration(flyway.get().getConfiguration())
+                        .target("18")
+                        .load(),
+                MigrationHandler::catalogOf)
             .handleRequest(Map.of(), new FixedLambdaContext());
 
     assertThat(applied).isEqualTo("applied migrations=1 schemaVersion=18");
