@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.admission.SubmissionEvents;
 import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
+import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYields;
 import com.bondplatform.dataprocessing.job.application.JobRunRepository;
 import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
 import com.bondplatform.dataprocessing.job.domain.JobOutcome;
@@ -19,9 +20,11 @@ import com.bondplatform.dataprocessing.publication.domain.SecurityEntry;
 import com.bondplatform.dataprocessing.publication.domain.SecurityScalars;
 import com.bondplatform.dataprocessing.publication.domain.SecurityValue;
 import com.bondplatform.dataprocessing.publication.domain.SourceReference;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
+import com.bondplatform.dataprocessing.shared.domain.Percent;
 import com.bondplatform.dataprocessing.shared.domain.TradeDate;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -40,7 +43,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -49,6 +55,7 @@ import org.springframework.transaction.support.TransactionOperations;
  * 2026 and redeemed 15 Jan 2028, so a summary of 5 Oct 2026 at par has a yield once its cash flows
  * are stored.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class BondYieldWritePathIT extends PostgresIntegrationTest {
 
   private static final String ALPHA = "INE001A07AB1";
@@ -64,6 +71,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
   @Autowired private PublishSecurityDetails nsdl;
   @Autowired private SummaryYieldRecorder recorder;
   @Autowired private SecurityYieldRecomputer recomputer;
+  @Autowired private RecomputeStoredYields recomputeStored;
 
   @AfterEach
   void removeTheInjectedFailure() {
@@ -98,7 +106,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(2);
+    assertThat(alpha.get("calculation_version")).isEqualTo(3);
     assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
     assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
@@ -369,6 +377,154 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
             transactions.execute(status -> recomputer.recomputeFor(Isin.of(ALPHA), now)));
     assertThat(joined.total()).isZero();
     assertThat(recomputed.total()).isZero();
+  }
+
+  // I-YLD-14 (decision 0031, calculation version 3): promotion, scaling and low total on the write
+  // path, counted on the log lines and never stored
+  private static final String PROMOTED = "INE003C07EF3";
+  private static final String SCALED = "INE004D07GH4";
+  private static final String LOW = "INE005E07IJ5";
+  private static final String OUTSIDE = "INE006F07KL6";
+
+  @Test
+  void versionThreeRulesComputeAndAreCountedOnTheYieldLines(CapturedOutput output) {
+    String[] quarters = {"2026-11-15", "2027-02-15", "2027-05-15", "2027-08-15", "2027-11-15"};
+    List<String[]> partials = new ArrayList<>();
+    List<String[]> outside = new ArrayList<>();
+    for (int i = 0; i < quarters.length; i++) {
+      partials.add(new String[] {"Interest", quarters[i], "10.00"});
+      partials.add(new String[] {"Partial Redemption", quarters[i], "200.00"});
+      outside.add(new String[] {"Interest", quarters[i], "10.00"});
+      outside.add(new String[] {"Partial Redemption", quarters[i], i == 4 ? "199.90" : "200.00"});
+    }
+    publishNsdl("run_p", PROMOTED, "2026-08-15", "2027-11-15", null, partials);
+    publishNsdl("run_x", OUTSIDE, "2026-08-15", "2027-11-15", null, outside);
+    publishNsdl(
+        "run_k",
+        SCALED,
+        "2026-05-15",
+        "2027-05-15",
+        "10",
+        List.of(
+            new String[] {"Interest", "2026-08-15", "2500.00"},
+            new String[] {"Interest", "2026-11-15", "2500.00"},
+            new String[] {"Interest", "2027-02-15", "2500.00"},
+            new String[] {"Interest", "2027-05-15", "2500.00"},
+            new String[] {"Full Redemption", "2027-05-15", "100000.00"}));
+    publishNsdl(
+        "run_l",
+        LOW,
+        "2026-08-15",
+        "2026-11-15",
+        null,
+        List.of(
+            new String[] {"Interest", "2026-11-15", "25.00"},
+            new String[] {"Full Redemption", "2026-11-15", "8.74"}));
+    long storedFlows = cashFlowCount();
+    ClaimedJob job = startBhavcopy("run_v3", DAY1);
+    PublishedSummaries published =
+        bhavcopy.publish(
+            job,
+            List.of(
+                faced(job, PROMOTED, DAY1, "990.00", "1000.00"),
+                faced(job, SCALED, DAY1, "1000.00", "1000.00"),
+                faced(job, LOW, DAY1, "1000.00", "1000.00"),
+                faced(job, OUTSIDE, DAY1, "990.00", "1000.00")),
+            List.of(),
+            outcome());
+
+    YieldCounts counts = published.yields().counts();
+    assertThat(counts.byOutcome())
+        .containsExactly(
+            Map.entry("AVAILABLE", 2),
+            Map.entry("INCONSISTENT_SCHEDULE", 1),
+            Map.entry("MISSING_FUTURE_AMOUNTS", 1));
+    assertThat(yieldRow(PROMOTED, DAY1).get("xirr_reason")).isNull();
+    assertThat(yieldRow(SCALED, DAY1).get("xirr_reason")).isNull();
+    assertThat((BigDecimal) yieldRow(SCALED, DAY1).get("accrued_interest"))
+        .isEqualByComparingTo("14.13");
+    assertThat(yieldRow(LOW, DAY1)).containsEntry("xirr_reason", "MISSING_FUTURE_AMOUNTS");
+    assertThat(yieldRow(OUTSIDE, DAY1)).containsEntry("xirr_reason", "INCONSISTENT_SCHEDULE");
+    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(3);
+    assertThat(cashFlowCount()).isEqualTo(storedFlows);
+    String recorded =
+        output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
+    assertThat(recorded)
+        .contains("partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1")
+        .doesNotContain(PROMOTED, SCALED, "8.74", "2500", "990.00");
+    Object promotedXirr = yieldRow(PROMOTED, DAY1).get("xirr");
+    Object scaledXirr = yieldRow(SCALED, DAY1).get("xirr");
+
+    recomputeStored.run(null);
+
+    assertThat(yieldRow(PROMOTED, DAY1).get("xirr")).isEqualTo(promotedXirr);
+    assertThat(yieldRow(SCALED, DAY1).get("xirr")).isEqualTo(scaledXirr);
+    String batch =
+        output
+            .getOut()
+            .lines()
+            .filter(line -> line.contains("Yield recompute batch"))
+            .toList()
+            .getLast();
+    assertThat(batch).contains("partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
+    assertThat(cashFlowCount()).isEqualTo(storedFlows);
+  }
+
+  private void publishNsdl(
+      String run,
+      String isin,
+      String allotment,
+      String redemption,
+      @org.jspecify.annotations.Nullable String couponRate,
+      List<String[]> flows) {
+    ClaimedJob job = start(SubmissionEvents.nsdl(run, isin));
+    SourceReference source =
+        new SourceReference(job.job().id(), isin + "_cash-flow.json", "$.cashFlow");
+    Map<String, SecurityScalars.Field> fields = new LinkedHashMap<>();
+    fields.put(
+        "allotmentDate",
+        new SecurityScalars.Field(new SecurityValue.Date(LocalDate.parse(allotment)), source));
+    fields.put(
+        "redemptionDate",
+        new SecurityScalars.Field(new SecurityValue.Date(LocalDate.parse(redemption)), source));
+    if (couponRate != null) {
+      fields.put(
+          "couponRate",
+          new SecurityScalars.Field(
+              new SecurityValue.Percentage(Percent.parse(couponRate)), source));
+    }
+    List<SecurityEntry<CashFlow>> entries = new ArrayList<>();
+    for (String[] flow : flows) {
+      entries.add(flow(isin, source, flow[0], flow[1], flow[2]));
+    }
+    nsdl.publish(
+        job,
+        new SecurityDetails(
+            Isin.of(isin),
+            new SecurityScalars(fields),
+            new SecurityCollections(entries, List.of(), List.of(), List.of())),
+        FILES,
+        JobStatus.COMPLETED,
+        0);
+  }
+
+  private static DailyMarketSummary faced(
+      ClaimedJob job, String isin, String tradeDate, String close, String face) {
+    return new DailyMarketSummary(
+        Isin.of(isin),
+        TradeDate.parseIso(tradeDate),
+        ExchangeName.of("BSE"),
+        "973812",
+        null,
+        null,
+        null,
+        new BigDecimal(close),
+        new BigInteger("10"),
+        BigInteger.ONE,
+        new BigDecimal(close).multiply(BigDecimal.TEN),
+        new BigDecimal(face),
+        null,
+        new SourceReference(job.job().id(), "BSE_fgroup.csv", "2"));
   }
 
   private static void await(CountDownLatch latch) {

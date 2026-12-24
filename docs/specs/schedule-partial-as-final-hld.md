@@ -49,7 +49,7 @@ flowchart TD
   L --> R[ResolvedPayments.of: latest per event, clusters, FinalRedemption.of per bond]
   R --> K[Kept payments after settlement S]
   K --> SC{Kept FULL, R mod face = 0, k > 5, paise of each redemption divisible by k, abs of i x m - k x face x c within 5 percent?}
-  SC -- yes --> SA[Divide kept amounts by k, scaledAmounts]
+  SC -- yes --> SA[Divide every resolved payment by k (scaledBy), scaledAmounts]
   SC -- no --> F
   SA --> F{Kept FULL_REDEMPTION?}
   F -- yes --> V2[Version 2 checks unchanged]

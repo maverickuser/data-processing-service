@@ -65,7 +65,7 @@ class PriceBasisRunReuseTest {
     assertThat(ranged.sourceCleanDays() + ranged.sourceDirtyDays()).isZero();
     bonds++;
 
-    assertThat(bonds).isEqualTo(66 + 5 + 1);
+    assertThat(bonds).isEqualTo(85 + 5 + 1);
     assertThat(reused).as("days that reused their run's computation").isPositive();
   }
 
@@ -122,10 +122,10 @@ class PriceBasisRunReuseTest {
 
     assertThat(timeline.couponDatesAfter(before)).isEqualTo(timeline.couponDatesAfter(after));
     assertThat(passed(timeline, before)).isNotEqualTo(passed(timeline, after));
-    assertThat(timeline.accruedAt(after).orElseThrow().signum())
+    assertThat(timeline.accruedAt(after, null).orElseThrow().signum())
         .as("ex-interest after the record date")
         .isNegative();
-    assertThat(timeline.accruedAt(before).orElseThrow().signum()).isPositive();
+    assertThat(timeline.accruedAt(before, null).orElseThrow().signum()).isPositive();
   }
 
   @Test
@@ -213,8 +213,8 @@ class PriceBasisRunReuseTest {
               settlement,
               timeline.buildsAt(settlement, day.faceValue()),
               timeline.cumulativeAt(settlement),
-              timeline.periodOf(settlement).orElse(null),
-              timeline.accruedAt(settlement).orElse(null)));
+              timeline.periodOf(settlement, day.faceValue()).orElse(null),
+              timeline.accruedAt(settlement, day.faceValue()).orElse(null)));
     }
     return assessed;
   }
@@ -301,6 +301,63 @@ class PriceBasisRunReuseTest {
       List<JsonNode> bonds = new ArrayList<>();
       JsonMapper.builder().build().readTree(in).forEach(bonds::add);
       return bonds;
+    }
+  }
+
+  /**
+   * U-YLD-30 and U-YLD-34 (decision 0031): a partial-only bond builds exactly on the days whose
+   * face value confirms its final partial, and an issue-level bond over a history whose face value
+   * steps down (1,000 proves k = 100, 400 proves k = 250, 333.33 proves nothing) accrues on each
+   * day's own face; the run reuse equals the per-day methods on both.
+   */
+  @Test
+  void promotedAndScaledBondsReuseTheirRunsOverMixedFaceValues() {
+    YieldInputs partialOnly =
+        new YieldInputs(
+            List.of(
+                flow("Interest", "2026-07-15", null, "10"),
+                flow("Interest", "2026-10-15", null, "10"),
+                flow("Partial Redemption", "2026-10-15", null, "500"),
+                flow("Interest", "2027-01-15", null, "5"),
+                flow("Partial Redemption", "2027-01-15", null, "500")),
+            date("2026-01-15"),
+            date("2027-01-15"),
+            null);
+    YieldInputs issueLevel =
+        new YieldInputs(
+            List.of(
+                flow("Interest", "2026-07-15", null, "2500"),
+                flow("Interest", "2026-10-15", null, "2500"),
+                flow("Interest", "2027-01-15", null, "2500"),
+                flow("Full Redemption", "2027-01-15", null, "100000")),
+            date("2026-04-15"),
+            date("2027-01-15"),
+            new BigDecimal("0.10"));
+    String[] faces = {"1000.00", "1000.00", "400.00", "333.33", "500.00"};
+    List<BasisEvidenceDay> days = new ArrayList<>();
+    int i = 0;
+    for (LocalDate trade = date("2026-08-03"); trade.isBefore(date("2027-01-10")); ) {
+      if (weekday(trade)) {
+        days.add(day(trade, faces[(i++ / 10) % faces.length]));
+      }
+      trade = trade.plusDays(1);
+    }
+    assertEquivalent(partialOnly, days);
+    assertEquivalent(issueLevel, days);
+    AccrualTimeline promoted = AccrualTimeline.of(partialOnly);
+    AccrualTimeline scaled = AccrualTimeline.of(issueLevel);
+    for (BasisEvidenceDay day : days) {
+      LocalDate settlement = SettlementDate.of(day.tradeDate());
+      BigDecimal face = Objects.requireNonNull(day.faceValue());
+      boolean before = settlement.isBefore(date("2026-10-15"));
+      boolean confirms =
+          face.compareTo(before ? new BigDecimal("1000") : new BigDecimal("500")) == 0;
+      assertThat(promoted.buildsAt(settlement, face))
+          .as("%s %s", settlement, face)
+          .isEqualTo(confirms);
+      assertThat(scaled.buildsAt(settlement, face))
+          .as("%s %s", settlement, face)
+          .isEqualTo(face.compareTo(new BigDecimal("333.33")) != 0);
     }
   }
 }

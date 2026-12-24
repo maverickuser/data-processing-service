@@ -20,6 +20,8 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,7 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link DeciderHistoriesTest}) go through {@link BondYieldCalculator} on the fixture's basis. A
  * bond with a recorded reason has it for every figure; any other has its XIRR within 1e-6 of
  * QuantLib and pyxirr and its street yield within 1e-9 of the hand value and within 1e-6 of
- * QuantLib, except the bonds recorded as differing (LLD section 24.11).
+ * QuantLib, except the bonds recorded as differing (LLD section 24.11). Since calculation version 3
+ * (decision 0031) the fixtures carry their stored coupon rate and 19 more bonds of the read API
+ * (promotion, scaling and low total, {@code version3/bonds.json}).
  */
 class RealBondsTest {
   private static final BigDecimal XIRR_TOLERANCE = new BigDecimal("1E-6");
@@ -86,7 +90,12 @@ class RealBondsTest {
               null,
               RECORDED));
     }
-    return new YieldInputs(flows, date(text(bond, "allotment")), date(text(bond, "redemption")));
+    String rate = text(bond, "couponRate");
+    return new YieldInputs(
+        flows,
+        date(text(bond, "allotment")),
+        date(text(bond, "redemption")),
+        rate == null ? null : new BigDecimal(rate));
   }
 
   static YieldPrices pricesOf(JsonNode bond) {
@@ -128,7 +137,7 @@ class RealBondsTest {
   static void assertComputed(JsonNode bond, BondYieldRecord stored) {
     String isin = bond.get("isin").asString();
     PriceBasisDecision decision = decisionOf(bond);
-    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(2);
+    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(3);
     assertThat(stored.priceBasis()).as("%s basis", isin).isEqualTo(decision.basis());
     assertThat(stored.priceBasisSource()).as("%s source", isin).isEqualTo(decision.source());
     assertThat(stored.accruedInterest())
@@ -154,6 +163,12 @@ class RealBondsTest {
         .as("%s against pyxirr", isin)
         .isLessThan(XIRR_TOLERANCE);
     assertStreetYield(isin, stored, bond.get("street"));
+    // U-YLD-31: the version 3 flags follow the generator's rules
+    assertThat(stored.partialAsFinal())
+        .as("%s partialAsFinal", isin)
+        .isEqualTo(bond.has("partialAsFinal"));
+    assertThat(stored.scaledAmounts()).as("%s scaledAmounts", isin).isEqualTo(bond.has("scaledBy"));
+    assertThat(stored.lowRedemptionTotal()).as("%s lowRedemptionTotal", isin).isFalse();
     assertThat(stored.vwapYield())
         .as("%s has no volume", isin)
         .isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
@@ -178,8 +193,8 @@ class RealBondsTest {
       assertComputed(bond, stored);
       computed++;
     }
-    assertThat(refused).isEqualTo(9);
-    assertThat(computed).isEqualTo(57);
+    assertThat(refused).isEqualTo(16);
+    assertThat(computed).isEqualTo(69);
   }
 
   private static void assertStreetYield(String isin, BondYieldRecord stored, JsonNode street) {
@@ -219,6 +234,93 @@ class RealBondsTest {
         .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
     assertThat(record(records, "INE540P07418").xirr().reason())
         .isEqualTo(YieldReason.NO_CASH_FLOWS);
+  }
+
+  /**
+   * U-YLD-06 extended by decision 0031 (calculation version 3): the stored schedules of the bonds
+   * the promotion, the scaling and the low total name, each on its latest stored BSE day.
+   */
+  @Test
+  void theVersionThreeBondsGiveTheRecordedOutcomes() throws IOException {
+    Map<String, BondYieldRecord> records = calculateAll(bonds());
+
+    // AC-1, AC-2, AC-3: partial-only schedules reaching the face value compute, promoted
+    for (String isin :
+        List.of("INE148I07WM8", "INE148I07TG6", "INE148I07TQ5", "INE0NES07287", "INE148I07QX7")) {
+      assertThat(record(records, isin).xirr().reason()).as(isin).isNull();
+      assertThat(record(records, isin).partialAsFinal()).as(isin).isTrue();
+    }
+    // AC-3: the last partial 86 days from the redemption date; AC-2: 99,472.19 on 88,889; a stale
+    // face value against kept totals of 25,000.03
+    for (String isin : List.of("INE148I07NV8", "INE939X07267", "INE06WU07064")) {
+      assertThat(record(records, isin).xirr())
+          .as(isin)
+          .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
+      assertThat(record(records, isin).partialAsFinal()).as(isin).isFalse();
+    }
+    // AC-B1: proven issue-level amounts compute on one bond; the calibration's three as well
+    for (String isin :
+        List.of(
+            "INE540P07475",
+            "INE658F08458",
+            "INE848E07567",
+            "INE134E07562",
+            "INE540P07400",
+            "INE658F08433",
+            "INE658F08490")) {
+      assertThat(record(records, isin).xirr().reason()).as(isin).isNull();
+      assertThat(record(records, isin).scaledAmounts()).as(isin).isTrue();
+    }
+    // AC-B2, AC-B3: per-bond interest, no coupon, no whole factor: refused as in version 2
+    for (String isin :
+        List.of("INE039A09OX6", "INE549K07IV3", "INE530B08110", "INE538L07528", "INE526R07017")) {
+      assertThat(record(records, isin).xirr())
+          .as(isin)
+          .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
+      assertThat(record(records, isin).scaledAmounts()).as(isin).isFalse();
+    }
+    // AC-A1: the final "Full Redemption" holds only the last coupon
+    for (String isin : List.of("INE05F407EK1", "INE0IID07801")) {
+      assertThat(record(records, isin).xirr())
+          .as(isin)
+          .isEqualTo(YieldFigure.absent(YieldReason.MISSING_FUTURE_AMOUNTS));
+      assertThat(record(records, isin).lowRedemptionTotal()).as(isin).isTrue();
+    }
+    // R equal to face is not a low total (it is refused for its near-duplicate tie, as before)
+    assertThat(record(records, "INE296Q07100").lowRedemptionTotal()).isFalse();
+    assertThat(record(records, "INE296Q07100").xirr().reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"2027-12-20", "2027-12-31", "2028-01-04"})
+  void issueLevelBondWithRepaidOrExInterestPrincipalIsNotScaled(String settlement)
+      throws IOException {
+    // PR #177 review R1 and R7: INE540P07475's stored flows with a stale face of 5,00,000; the
+    // third partial (record 16 Dec, due 31 Dec) is ex-interest, due on settlement, then repaid.
+    // Without the guard k = R / face counts the wrong total and doubles every cash flow.
+    JsonNode bond =
+        bonds().stream()
+            .filter(node -> "INE540P07475".equals(text(node, "isin")))
+            .findFirst()
+            .orElseThrow();
+    LocalDate day = LocalDate.parse(settlement);
+    YieldPrices prices =
+        new YieldPrices(
+            Isin.of("INE540P07475"),
+            day,
+            "BSE",
+            new BigDecimal("100"),
+            new BigDecimal("500000"),
+            null,
+            null);
+
+    YieldCashFlows result = YieldCashFlows.build(inputsOf(bond), prices, day);
+
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(result.scaled()).isFalse();
+    assertThat(AccrualTimeline.of(inputsOf(bond)).buildsAt(day, new BigDecimal("500000")))
+        .isFalse();
   }
 
   @Test

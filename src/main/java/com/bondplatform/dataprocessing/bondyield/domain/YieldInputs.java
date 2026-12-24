@@ -7,10 +7,11 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One bond's stored inputs to its yield (LLD section 24.1). Neither {@code original_face_value}
- * (NSDL's issue price) nor the coupon rate is an input to the yield: {@link BondYieldCalculator}
- * never reads {@code couponRate}; only the range step of {@link PriceBasisDecider} does (LLD
- * section 26.4 step 5, the owner's D-2a5 decision of 2026-12-24).
+ * One bond's stored inputs to its yield (LLD section 24.1). {@code original_face_value} (NSDL's
+ * issue price) is not an input. No figure is computed from the coupon rate: it is read by the range
+ * step of {@link PriceBasisDecider} (LLD section 26.4 step 5, the owner's D-2a5 decision of
+ * 2026-12-24) and, since calculation version 3, by {@link BondYieldCalculator} for the coupon
+ * cross-check of the issue-level scaling (section 24.3, step 5.0; decision 0031).
  *
  * @param cashFlows the bond's {@code SCHEDULE} cash flows as stored, in any order
  * @param allotmentDate the {@code allotment_date}, the start of the first accrual period, or {@code

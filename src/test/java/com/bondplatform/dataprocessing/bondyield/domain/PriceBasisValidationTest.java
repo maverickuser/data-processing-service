@@ -148,7 +148,8 @@ class PriceBasisValidationTest {
     LocalDate settlement = SettlementDate.of(evidence.tradeDate());
     boolean builds =
         timeline.hasCouponDate() && timeline.buildsAt(settlement, evidence.faceValue());
-    Optional<BigDecimal> accrued = builds ? timeline.accruedAt(settlement) : Optional.empty();
+    Optional<BigDecimal> accrued =
+        builds ? timeline.accruedAt(settlement, evidence.faceValue()) : Optional.empty();
     BigDecimal close = null;
     BigDecimal perHundred = null;
     BigDecimal ratio = null;
@@ -157,7 +158,10 @@ class PriceBasisValidationTest {
     if (builds) {
       PriceBasisDecider.Point point =
           PriceBasisDecider.Point.of(
-              evidence, settlement, timeline.periodOf(settlement).orElse(null), accrued.get());
+              evidence,
+              settlement,
+              timeline.periodOf(settlement, evidence.faceValue()).orElse(null),
+              accrued.get());
       close = point.close();
       perHundred = point.accrued();
       vote = point.vote();

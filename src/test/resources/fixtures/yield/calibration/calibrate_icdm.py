@@ -112,17 +112,37 @@ def periods_back(s, d, step):
     return k + (hi - s).days / (hi - lo).days
 
 
+def redemption_kind(event):
+    """FULL, PARTIAL or None, as PaymentKind reads an event type."""
+    if event == "Partial Redemption":
+        return "PARTIAL"
+    return "FULL" if event in FULL else None
+
+
+def final_redemption(flows):
+    """(due date, kind) of the latest full redemption, else the latest partial one, else
+    (None, None) (LLD 24.3 step 2a)."""
+    for kind in ("FULL", "PARTIAL"):
+        dates = [x[2] for x in flows if redemption_kind(x[0]) == kind]
+        if dates:
+            return max(dates), kind
+    return None, None
+
+
 def resolve(flows):
     """LLD 24.3 step 2 over all payments: clusters of one kind under 15 days apart keep the entry
-    recorded last. One NSDL file has one recording time, so a cluster here is a tie."""
-    fulls = [x[2] for x in flows if x[0] in FULL]
-    latest_full = max(fulls) if fulls else None
+    recorded last. One NSDL file has one recording time, so a cluster here is a tie. A payment
+    not of the final redemption's kind due on its date never joins a cluster (a short final
+    period); the final redemption is the latest full redemption, otherwise the latest partial
+    one (calculation version 3, decision 0031, LLD 24.3 step 2a)."""
+    final_date, final_kind = final_redemption(flows)
     out, tie = [], False
     for kind in sorted({x[0] for x in flows}):
         same = sorted((x for x in flows if x[0] == kind), key=lambda x: x[2])
         cluster = []
         for x in same:
-            joins = cluster and (x[2] - cluster[-1][2]).days < 15 and x[2] != latest_full
+            exempt = x[2] == final_date and redemption_kind(x[0]) != final_kind
+            joins = cluster and (x[2] - cluster[-1][2]).days < 15 and not exempt
             if joins:
                 cluster.append(x)
             else:

@@ -32,6 +32,12 @@ import org.jspecify.annotations.Nullable;
  * @param priceBasis the basis the close was read on (since version 2), or {@code null} on a version
  *     1 record
  * @param priceBasisSource what decided that basis, {@code null} exactly when the basis is
+ * @param partialAsFinal whether the cash flows were built on a promoted partial final redemption
+ *     (version 3, LLD section 24.3 step 5.3); counted for the logs, never stored or sent
+ * @param scaledAmounts whether they were built on issue-level amounts scaled to one bond (step
+ *     5.0); counted for the logs, never stored or sent
+ * @param lowRedemptionTotal whether the figures are {@code MISSING_FUTURE_AMOUNTS} for a redemption
+ *     total below half the face value (step 5.5); counted for the logs, never stored or sent
  */
 public record BondYieldRecord(
     Isin isin,
@@ -48,7 +54,10 @@ public record BondYieldRecord(
     YieldFigure streetYield,
     YieldFigure vwapYield,
     @Nullable PriceBasis priceBasis,
-    @Nullable PriceBasisSource priceBasisSource) {
+    @Nullable PriceBasisSource priceBasisSource,
+    boolean partialAsFinal,
+    boolean scaledAmounts,
+    boolean lowRedemptionTotal) {
 
   private static final int PAISE_SCALE = 2;
 
@@ -85,8 +94,50 @@ public record BondYieldRecord(
   }
 
   /**
+   * Creates a record built on none of the version 3 rules; every flag is false.
+   *
+   * @throws IllegalArgumentException as the canonical constructor
+   */
+  public BondYieldRecord(
+      Isin isin,
+      LocalDate tradeDate,
+      String exchangeName,
+      int calculationVersion,
+      LocalDate settlementDate,
+      @Nullable BigDecimal cleanPrice,
+      @Nullable BigDecimal accruedInterest,
+      @Nullable BigDecimal dirtyPrice,
+      @Nullable BigDecimal vwapPrice,
+      @Nullable StreetCompounding streetYieldCompounding,
+      YieldFigure xirr,
+      YieldFigure streetYield,
+      YieldFigure vwapYield,
+      @Nullable PriceBasis priceBasis,
+      @Nullable PriceBasisSource priceBasisSource) {
+    this(
+        isin,
+        tradeDate,
+        exchangeName,
+        calculationVersion,
+        settlementDate,
+        cleanPrice,
+        accruedInterest,
+        dirtyPrice,
+        vwapPrice,
+        streetYieldCompounding,
+        xirr,
+        streetYield,
+        vwapYield,
+        priceBasis,
+        priceBasisSource,
+        false,
+        false,
+        false);
+  }
+
+  /**
    * Builds the record of a summary whose calculation failed: every figure is {@code
-   * CALCULATION_ERROR} and nothing else is stored.
+   * CALCULATION_ERROR}, nothing else is stored and every version 3 flag is false.
    *
    * @param prices the summary
    * @param settlementDate the settlement date of its trade

@@ -1,7 +1,6 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
 import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
-import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
 import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -10,8 +9,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -150,26 +147,27 @@ public class RecomputeStoredYields {
     return false;
   }
 
-  /** The totals of one batch, local to one {@link #run}. */
+  /**
+   * The totals of one batch, local to one {@link #run}: the outcomes, the reviews and the version 3
+   * rule counts of its bonds summed.
+   */
   private static final class Batch {
     private @Nullable Isin last;
     private int isins;
-    private final Map<String, Integer> outcomes = new TreeMap<>();
-    private PriceBasisCounts basis = PriceBasisCounts.none();
+    private YieldCounts counts = YieldCounts.none();
 
     Batch(@Nullable Isin start) {
       this.last = start;
     }
 
-    void add(Isin isin, YieldCounts counts) {
+    void add(Isin isin, YieldCounts bond) {
       last = isin;
       isins++;
-      counts.byOutcome().forEach((outcome, count) -> outcomes.merge(outcome, count, Integer::sum));
-      basis = basis.plus(counts.basis());
+      counts = counts.plus(bond);
     }
 
     YieldCounts counts() {
-      return new YieldCounts(outcomes, basis);
+      return counts;
     }
   }
 }

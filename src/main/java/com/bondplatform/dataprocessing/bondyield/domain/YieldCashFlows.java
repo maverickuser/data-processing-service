@@ -23,15 +23,24 @@ import org.jspecify.annotations.Nullable;
  * @param cumulative whether the bond is a zero-coupon bond or cumulative at settlement (LLD section
  *     24.3, step 3, decision 0029)
  * @param accrued the accrued interest at settlement in paise, 0 for a cumulative bond
+ * @param partialAsFinal whether the cash flows were built on a promoted partial final redemption
+ *     (section 24.3, step 5.3; decision 0031); false with a reason
+ * @param scaled whether they were built on issue-level amounts scaled to one bond (step 5.0); false
+ *     with a reason
+ * @param lowRedemptionTotal whether the reason is the {@code MISSING_FUTURE_AMOUNTS} of a
+ *     redemption total below half the face value (step 5.5)
  */
 public record YieldCashFlows(
     @Nullable YieldReason reason,
     List<CashFlow> cashFlows,
     List<LocalDate> couponDates,
     boolean cumulative,
-    BigDecimal accrued) {
+    BigDecimal accrued,
+    boolean partialAsFinal,
+    boolean scaled,
+    boolean lowRedemptionTotal) {
 
-  /** The kept redemptions total from half to five times the summary's face value. */
+  /** Below half the face value the redemption total is low; above five times it is refused. */
   private static final BigDecimal HALF = new BigDecimal("0.5");
 
   private static final BigDecimal FIVE = new BigDecimal("5");
@@ -52,6 +61,16 @@ public record YieldCashFlows(
   public YieldCashFlows {
     cashFlows = List.copyOf(cashFlows);
     couponDates = List.copyOf(couponDates);
+  }
+
+  /** Cash flows, or a reason, built on none of the version 3 rules. */
+  public YieldCashFlows(
+      @Nullable YieldReason reason,
+      List<CashFlow> cashFlows,
+      List<LocalDate> couponDates,
+      boolean cumulative,
+      BigDecimal accrued) {
+    this(reason, cashFlows, couponDates, cumulative, accrued, false, false, false);
   }
 
   /**
@@ -89,24 +108,44 @@ public record YieldCashFlows(
     if (resolved.payments().isEmpty()) {
       return refused(YieldReason.NO_CASH_FLOWS);
     }
-    List<StoredCashFlow> kept = resolved.keptAfter(settlement);
     LocalDate redemptionDate = inputs.redemptionDate();
-    boolean allExSeller = kept.isEmpty() && !resolved.dueAfter(settlement).isEmpty();
+    boolean allExSeller =
+        resolved.keptAfter(settlement).isEmpty() && !resolved.dueAfter(settlement).isEmpty();
     if ((redemptionDate != null && !redemptionDate.isAfter(settlement)) || allExSeller) {
       return refused(YieldReason.MATURED);
     }
-    List<StoredCashFlow> coupons = resolved.coupons();
-    boolean cumulative =
-        coupons.isEmpty() || AccrualTimeline.of(inputs, resolved).cumulativeAt(settlement);
+    AccrualTimeline timeline = AccrualTimeline.of(inputs, resolved);
+    boolean cumulative = resolved.coupons().isEmpty() || timeline.cumulativeAt(settlement);
+    Optional<IssueLevelScale> scale = timeline.scaleAt(settlement, prices.faceValue());
+    ResolvedPayments day = scale.map(resolved::scaledBy).orElse(resolved);
+    List<StoredCashFlow> kept = day.keptAfter(settlement);
+    List<StoredCashFlow> coupons = day.coupons();
     Optional<AccruedInterest> period =
         AccruedInterest.periodAround(coupons, kept, inputs.allotmentDate());
-    if (resolved.tied()
-        || !datesAndKindsAreConsistent(kept, redemptionDate)
+    @Nullable LocalDate promoted = promotedFinal(day, kept, prices.faceValue());
+    if (day.tied()
+        || !datesAndKindsAreConsistent(kept, redemptionDate, promoted)
         || (!cumulative && period.isEmpty() && keptHasCoupon(coupons, kept))) {
       return refused(YieldReason.INCONSISTENT_SCHEDULE);
     }
     if (kept.stream().anyMatch(flow -> flow.amount() == null)) {
       return refused(YieldReason.MISSING_FUTURE_AMOUNTS);
+    }
+    if (redemptionTotalIsLow(kept, prices.faceValue())) {
+      // principal already repaid or ex-interest: the total is published, not missing; version 2
+      // refused it as inconsistent, and so does version 3 (PR #177 review R4 and R8)
+      if (AccrualTimeline.hasRepaidOrExInterestRedemption(day, settlement)) {
+        return refused(YieldReason.INCONSISTENT_SCHEDULE);
+      }
+      return new YieldCashFlows(
+          YieldReason.MISSING_FUTURE_AMOUNTS,
+          List.of(),
+          List.of(),
+          false,
+          BigDecimal.ZERO,
+          false,
+          false,
+          true);
     }
     if (!amountsAreConsistent(kept, prices.faceValue())) {
       return refused(YieldReason.INCONSISTENT_SCHEDULE);
@@ -117,25 +156,71 @@ public record YieldCashFlows(
             : period.map(found -> found.at(settlement)).orElse(BigDecimal.ZERO);
     List<LocalDate> couponDates =
         coupons.stream().map(coupon -> Objects.requireNonNull(coupon.dueDate())).toList();
-    return new YieldCashFlows(null, cashFlows(kept), couponDates, cumulative, accrued);
+    return new YieldCashFlows(
+        null,
+        cashFlows(kept),
+        couponDates,
+        cumulative,
+        accrued,
+        promoted != null,
+        scale.isPresent(),
+        false);
   }
 
   private static YieldCashFlows refused(YieldReason reason) {
     return new YieldCashFlows(reason, List.of(), List.of(), false, BigDecimal.ZERO);
   }
 
+  /**
+   * The due date of the partial final redemption step 5.3 promotes for this summary: with no kept
+   * full redemption, the step 2a final redemption when it is a partial one confirmed against the
+   * face value (conditions (a) to (d)); otherwise {@code null}.
+   */
+  private static @Nullable LocalDate promotedFinal(
+      ResolvedPayments day, List<StoredCashFlow> kept, @Nullable BigDecimal faceValue) {
+    FinalRedemption last = day.finalRedemption();
+    return last != null && last.partialConfirmedBy(kept, faceValue, day.exemptionFinalRedemption())
+        ? last.dueDate()
+        : null;
+  }
+
+  /**
+   * Whether every kept amount being known, the kept redemption total is below half the face value
+   * (step 5.5, decision 0031), with no negative amount, which stays {@code INCONSISTENT_SCHEDULE}.
+   */
+  private static boolean redemptionTotalIsLow(
+      List<StoredCashFlow> kept, @Nullable BigDecimal faceValue) {
+    return faceValue != null
+        && faceValue.signum() > 0
+        && kept.stream().allMatch(flow -> Objects.requireNonNull(flow.amount()).signum() >= 0)
+        && redeemed(kept).compareTo(faceValue.multiply(HALF)) < 0;
+  }
+
+  /** The kept redemption total {@code R}: every kept partial and full redemption amount. */
+  private static BigDecimal redeemed(List<StoredCashFlow> kept) {
+    return ResolvedPayments.total(ofKind(kept, PaymentKind.PARTIAL_REDEMPTION))
+        .add(ResolvedPayments.total(ofKind(kept, PaymentKind.FULL_REDEMPTION)));
+  }
+
   private static boolean keptHasCoupon(List<StoredCashFlow> coupons, List<StoredCashFlow> kept) {
     return coupons.stream().anyMatch(kept::contains);
   }
 
-  /** The date and kind checks of step 5.3, apart from a tie and the accrual start. */
+  /**
+   * The date and kind checks of step 5.3, apart from a tie and the accrual start: a kept final
+   * redemption (the last kept full redemption, or the promoted partial one), no kept payment after
+   * it, and it within 14 days of the redemption date.
+   */
   private static boolean datesAndKindsAreConsistent(
-      List<StoredCashFlow> kept, @Nullable LocalDate redemptionDate) {
+      List<StoredCashFlow> kept, @Nullable LocalDate redemptionDate, @Nullable LocalDate promoted) {
     List<StoredCashFlow> fullRedemptions = ofKind(kept, PaymentKind.FULL_REDEMPTION);
-    if (kept.isEmpty() || fullRedemptions.isEmpty()) {
+    if (kept.isEmpty() || (fullRedemptions.isEmpty() && promoted == null)) {
       return false;
     }
-    LocalDate lastFull = Objects.requireNonNull(fullRedemptions.getLast().dueDate());
+    LocalDate lastFull =
+        fullRedemptions.isEmpty()
+            ? Objects.requireNonNull(promoted)
+            : Objects.requireNonNull(fullRedemptions.getLast().dueDate());
     boolean afterLastFull =
         kept.stream().anyMatch(flow -> Objects.requireNonNull(flow.dueDate()).isAfter(lastFull));
     boolean farFromRedemption =
@@ -145,7 +230,10 @@ public record YieldCashFlows(
     return !afterLastFull && !farFromRedemption;
   }
 
-  /** The amount checks of step 5.5; every kept amount is known. */
+  /**
+   * The amount checks of step 5.5 after the low total; every kept amount is known: no negative
+   * amount, {@code R} at most five times the face value, and the several-full-redemption rules.
+   */
   private static boolean amountsAreConsistent(
       List<StoredCashFlow> kept, @Nullable BigDecimal faceValue) {
     if (kept.stream().anyMatch(flow -> Objects.requireNonNull(flow.amount()).signum() < 0)) {
@@ -153,12 +241,8 @@ public record YieldCashFlows(
     }
     @Nullable BigDecimal face = faceValue != null && faceValue.signum() > 0 ? faceValue : null;
     List<StoredCashFlow> fulls = ofKind(kept, PaymentKind.FULL_REDEMPTION);
-    BigDecimal redeemed =
-        ResolvedPayments.total(ofKind(kept, PaymentKind.PARTIAL_REDEMPTION))
-            .add(ResolvedPayments.total(fulls));
-    if (face != null
-        && (redeemed.compareTo(face.multiply(HALF)) < 0
-            || redeemed.compareTo(face.multiply(FIVE)) > 0)) {
+    BigDecimal redeemed = redeemed(kept);
+    if (face != null && redeemed.compareTo(face.multiply(FIVE)) > 0) {
       return false;
     }
     return fulls.size() < 2 || (face != null && instalmentsAreConsistent(fulls, redeemed, face));

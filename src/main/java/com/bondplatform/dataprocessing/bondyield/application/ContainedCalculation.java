@@ -73,20 +73,25 @@ public class ContainedCalculation {
 
   /**
    * Counts the records by headline outcome: {@code AVAILABLE} when the XIRR has no reason, else its
-   * reason.
+   * reason; and how many carry each version 3 flag ({@code partialAsFinal}, {@code scaledAmounts},
+   * {@code lowRedemptionTotal}, LLD section 24.9).
    *
    * @param records the records written
    * @return the counts
    */
   public static YieldCounts countsOf(List<BondYieldRecord> records) {
     return YieldCounts.of(
-        records.stream()
-            .map(
-                record -> {
-                  YieldReason reason = record.xirr().reason();
-                  return reason == null ? YieldCounts.AVAILABLE : reason.name();
-                })
-            .toList());
+            records.stream()
+                .map(
+                    record -> {
+                      YieldReason reason = record.xirr().reason();
+                      return reason == null ? YieldCounts.AVAILABLE : reason.name();
+                    })
+                .toList())
+        .withRules(
+            (int) records.stream().filter(BondYieldRecord::partialAsFinal).count(),
+            (int) records.stream().filter(BondYieldRecord::scaledAmounts).count(),
+            (int) records.stream().filter(BondYieldRecord::lowRedemptionTotal).count());
   }
 
   /** Logs one bond's failures; never the message, a price, an amount or a yield. */

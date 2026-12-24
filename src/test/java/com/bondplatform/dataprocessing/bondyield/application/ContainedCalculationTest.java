@@ -255,4 +255,31 @@ class ContainedCalculationTest {
     assertThat(defaults.get(0).priceBasisSource())
         .isEqualTo(PriceBasisDecision.cleanDefault().source());
   }
+
+  @Test
+  void countsOfCountsTheVersionThreeFlags() {
+    // U-YLD-31, U-YLD-34: the counts beside the outcomes, never among them
+    ContainedCalculation real =
+        new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+    List<BondYieldRecord> records =
+        real.calculate(
+            List.of(
+                prices(GOOD, "2026-10-01", "99.00"),
+                prices(BAD, "2026-10-01", "99.00"),
+                prices("INE000000003", "2026-10-01", "99.00")),
+            Map.of(
+                Isin.of(GOOD), YieldApplicationFixtures.partialOnlyBond(),
+                Isin.of(BAD), YieldApplicationFixtures.lowTotalBond(),
+                Isin.of("INE000000003"), bond()),
+            Map.of());
+
+    YieldCounts counts = ContainedCalculation.countsOf(records);
+    assertThat(counts.partialAsFinal()).isEqualTo(1);
+    assertThat(counts.scaledAmounts()).isZero();
+    assertThat(counts.lowRedemptionTotal()).isEqualTo(1);
+    assertThat(counts.byOutcome())
+        .containsEntry("AVAILABLE", 2)
+        .containsEntry("MISSING_FUTURE_AMOUNTS", 1);
+    assertThat(ContainedCalculation.countsOf(List.of()).partialAsFinal()).isZero();
+  }
 }

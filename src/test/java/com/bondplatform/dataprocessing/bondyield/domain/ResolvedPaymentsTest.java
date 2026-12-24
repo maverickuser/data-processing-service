@@ -86,4 +86,59 @@ class ResolvedPaymentsTest {
         .isEqualTo(new BigDecimal("166.6666666666666666666667"));
     assertThat(scaled.payments().getLast().amount()).isEqualTo(new BigDecimal("500.00"));
   }
+
+  // U-YLD-27, D-1b part: the step 2 exemption keyed on the final redemption (decision 0031)
+
+  @Test
+  void theFinalInterestOnPartialFinalDateStaysItsOwnCluster() {
+    ResolvedPayments payments =
+        ResolvedPayments.of(
+            List.of(
+                interest("2027-01-10", "9"),
+                interest("2027-01-15", "10"),
+                partial("2026-10-15", "500"),
+                partial("2027-01-15", "500")));
+
+    assertThat(payments.tied()).isFalse();
+    assertThat(payments.coupons()).hasSize(2);
+  }
+
+  @Test
+  void movedPartialFinalRedemptionsStaleEntryIsStillResolved() {
+    ResolvedPayments payments =
+        ResolvedPayments.of(
+            List.of(
+                partial("2027-01-15", "500"),
+                YieldFixtures.flow(
+                    "Partial Redemption",
+                    "2027-01-20",
+                    null,
+                    "500",
+                    YieldFixtures.RECORDED.plusSeconds(60))));
+
+    assertThat(payments.tied()).isFalse();
+    assertThat(payments.payments()).hasSize(1);
+    assertThat(payments.payments().getFirst().dueDate()).isEqualTo(date("2027-01-20"));
+  }
+
+  @Test
+  void bondWithFullRedemptionClustersAsInVersionTwo() {
+    // the coupon on the full redemption's date is exempt; a later partial does not move the
+    // final redemption; two full redemptions five days apart recorded together are a tie
+    ResolvedPayments exempt =
+        ResolvedPayments.of(
+            List.of(
+                interest("2027-01-10", "9"),
+                interest("2027-01-15", "10"),
+                full("2027-01-15", "1000"),
+                partial("2027-01-20", "1")));
+    ResolvedPayments tie =
+        ResolvedPayments.of(List.of(full("2027-01-10", "500"), full("2027-01-15", "500")));
+
+    assertThat(exempt.tied()).isFalse();
+    assertThat(exempt.coupons()).hasSize(2);
+    assertThat(Objects.requireNonNull(exempt.finalRedemption()).kind())
+        .isEqualTo(PaymentKind.FULL_REDEMPTION);
+    assertThat(tie.tied()).isTrue();
+  }
 }

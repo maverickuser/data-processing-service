@@ -48,7 +48,7 @@ class AccrualTimelineTest {
             "2025-01-01", "2027-02-15", interest("2027-02-15", "3000"), full("2027-02-15", "1000"));
 
     assertThat(timeline.cumulativeAt(SETTLEMENT)).isTrue();
-    assertThat(timeline.accruedAt(SETTLEMENT)).contains(BigDecimal.ZERO);
+    assertThat(timeline.accruedAt(SETTLEMENT, null)).contains(BigDecimal.ZERO);
   }
 
   @Test
@@ -219,7 +219,7 @@ class AccrualTimelineTest {
               full("2027-03-01", "1000"));
 
       assertThat(timeline.cumulativeAt(date(schedule[0]).plusDays(1))).as(schedule[0]).isFalse();
-      assertThat(timeline.accruedAt(date(schedule[0]).plusDays(1)))
+      assertThat(timeline.accruedAt(date(schedule[0]).plusDays(1), null))
           .as(schedule[0])
           .hasValueSatisfying(accrued -> assertThat(accrued.signum()).isPositive());
     }
@@ -237,7 +237,7 @@ class AccrualTimelineTest {
             full("2027-02-15", "5500"));
 
     assertThat(timeline.cumulativeAt(date("2026-12-18"))).isTrue();
-    assertThat(timeline.accruedAt(date("2026-12-18"))).contains(BigDecimal.ZERO);
+    assertThat(timeline.accruedAt(date("2026-12-18"), null)).contains(BigDecimal.ZERO);
   }
 
   @Test
@@ -261,7 +261,7 @@ class AccrualTimelineTest {
             "2025-01-01", "2026-03-01", interest("2026-03-01", "100"), full("2026-03-01", "1000"));
 
     assertThat(zeroCoupon.cumulativeAt(SETTLEMENT)).isFalse();
-    assertThat(zeroCoupon.accruedAt(SETTLEMENT)).isEmpty();
+    assertThat(zeroCoupon.accruedAt(SETTLEMENT, null)).isEmpty();
     assertThat(settled.cumulativeAt(SETTLEMENT)).isFalse();
   }
 
@@ -299,7 +299,7 @@ class AccrualTimelineTest {
     assertThat(noInterestAmount.cumulativeAt(SETTLEMENT)).isFalse();
     assertThat(noRedemptionAmount.cumulativeAt(SETTLEMENT)).isFalse();
     assertThat(noRedemption.cumulativeAt(SETTLEMENT)).isFalse();
-    assertThat(noInterestAmount.accruedAt(SETTLEMENT)).isEmpty();
+    assertThat(noInterestAmount.accruedAt(SETTLEMENT, null)).isEmpty();
   }
 
   @Test
@@ -314,7 +314,7 @@ class AccrualTimelineTest {
 
     assertThat(timeline.cumulativeAt(date("2027-02-25"))).isTrue();
     assertThat(withRecordDate.cumulativeAt(date("2027-02-25"))).isTrue();
-    assertThat(withRecordDate.accruedAt(date("2027-02-25"))).contains(BigDecimal.ZERO);
+    assertThat(withRecordDate.accruedAt(date("2027-02-25"), null)).contains(BigDecimal.ZERO);
   }
 
   @Test
@@ -329,8 +329,8 @@ class AccrualTimelineTest {
             full("2028-01-01", "1000"));
 
     // 2026-10-02 is 93 days into the 184 days from 2026-07-01 to 2027-01-01
-    assertThat(timeline.accruedAt(SETTLEMENT)).contains(new BigDecimal("25.27"));
-    assertThat(timeline.periodOf(SETTLEMENT)).contains(date("2027-01-01"));
+    assertThat(timeline.accruedAt(SETTLEMENT, null)).contains(new BigDecimal("25.27"));
+    assertThat(timeline.periodOf(SETTLEMENT, null)).contains(date("2027-01-01"));
     assertThat(timeline.cumulativeAt(SETTLEMENT)).isFalse();
   }
 
@@ -344,8 +344,8 @@ class AccrualTimelineTest {
             interest("2027-09-01", "50"),
             full("2027-09-01", "1000"));
 
-    assertThat(timeline.accruedAt(SETTLEMENT)).contains(new BigDecimal("8.56"));
-    assertThat(timeline.periodOf(SETTLEMENT)).contains(date("2027-03-01"));
+    assertThat(timeline.accruedAt(SETTLEMENT, null)).contains(new BigDecimal("8.56"));
+    assertThat(timeline.periodOf(SETTLEMENT, null)).contains(date("2027-03-01"));
   }
 
   @Test
@@ -363,8 +363,8 @@ class AccrualTimelineTest {
 
     // the 2026-10-05 coupon is ex-interest at 2026-10-02: the next kept one is 2027-01-01, whose
     // period restarts from 2026-10-05, three days after settlement
-    assertThat(timeline.periodOf(SETTLEMENT)).contains(date("2027-01-01"));
-    assertThat(timeline.accruedAt(SETTLEMENT))
+    assertThat(timeline.periodOf(SETTLEMENT, null)).contains(date("2027-01-01"));
+    assertThat(timeline.accruedAt(SETTLEMENT, null))
         .hasValueSatisfying(a -> assertThat(a.signum()).isNegative());
   }
 
@@ -380,7 +380,7 @@ class AccrualTimelineTest {
                 interest("2027-07-01", "50"),
                 full("2027-07-01", "1000")));
 
-    assertThat(timeline.periodOf(SETTLEMENT)).contains(date("2027-01-01"));
+    assertThat(timeline.periodOf(SETTLEMENT, null)).contains(date("2027-01-01"));
   }
 
   @Test
@@ -391,9 +391,9 @@ class AccrualTimelineTest {
         timeline(
             "2025-01-01", "2026-03-01", interest("2026-03-01", "50"), full("2026-03-01", "1000"));
 
-    assertThat(noStart.periodOf(SETTLEMENT)).isEmpty();
-    assertThat(noStart.accruedAt(SETTLEMENT)).isEmpty();
-    assertThat(matured.periodOf(SETTLEMENT)).isEmpty();
+    assertThat(noStart.periodOf(SETTLEMENT, null)).isEmpty();
+    assertThat(noStart.accruedAt(SETTLEMENT, null)).isEmpty();
+    assertThat(matured.periodOf(SETTLEMENT, null)).isEmpty();
   }
 
   @Test
@@ -453,7 +453,7 @@ class AccrualTimelineTest {
             .as("%s builds at %s", bond.get("isin").asString(), settlement)
             .isEqualTo(accrued != null);
         if (accrued != null) {
-          assertThat(timeline.accruedAt(settlement).orElse(BigDecimal.ZERO))
+          assertThat(timeline.accruedAt(settlement, face).orElse(BigDecimal.ZERO))
               .as("%s accrued at %s", bond.get("isin").asString(), settlement)
               .isEqualByComparingTo(accrued);
           compared++;
@@ -500,8 +500,82 @@ class AccrualTimelineTest {
 
   @Test
   void theOptionalOfNoCouponsIsEmpty() {
-    Optional<BigDecimal> none = AccrualTimeline.of(inputs(null, null)).accruedAt(SETTLEMENT);
+    Optional<BigDecimal> none = AccrualTimeline.of(inputs(null, null)).accruedAt(SETTLEMENT, null);
 
     assertThat(none).isEmpty();
+  }
+
+  // U-YLD-30 and U-YLD-34 (decision 0031): one shared final redemption, and the per-day methods
+  // on a scaled bond's day face value
+
+  /** A 10% quarterly bond listed for 100 bonds of 1,000 (k = 100 on a face value of 1,000). */
+  private static YieldInputs issueLevel() {
+    return new YieldInputs(
+        List.of(
+            interest("2026-07-15", "2500"),
+            interest("2026-10-15", "2500"),
+            interest("2027-01-15", "2500"),
+            full("2027-01-15", "100000")),
+        date("2026-04-15"),
+        date("2027-01-15"),
+        new BigDecimal("0.10"));
+  }
+
+  @Test
+  void onScaledBondThePerDayMethodsAgreeWithTheBuildForTheDaysFaceValue() {
+    YieldInputs inputs = issueLevel();
+    AccrualTimeline timeline = AccrualTimeline.of(inputs);
+    for (String face : new String[] {"1000", "400", "333.33"}) {
+      BigDecimal faceValue = new BigDecimal(face);
+      YieldCashFlows built =
+          YieldCashFlows.build(
+              inputs,
+              new YieldPrices(
+                  Isin.of("INE000000001"),
+                  date("2026-10-01"),
+                  "BSE",
+                  BigDecimal.ONE,
+                  faceValue,
+                  null,
+                  null),
+              SETTLEMENT);
+      assertThat(timeline.buildsAt(SETTLEMENT, faceValue))
+          .as(face)
+          .isEqualTo(built.reason() == null);
+      if (built.reason() == null) {
+        assertThat(built.scaled()).as(face).isTrue();
+        assertThat(timeline.accruedAt(SETTLEMENT, faceValue)).as(face).contains(built.accrued());
+        assertThat(timeline.cumulativeAt(SETTLEMENT)).isEqualTo(built.cumulative());
+        assertThat(timeline.periodOf(SETTLEMENT, faceValue)).contains(date("2026-10-15"));
+      }
+    }
+    // k = 100: 25 a quarter accrues 21.47; k = 250: 10 a quarter accrues 8.59; unscaled 2,147.83
+    assertThat(timeline.accruedAt(SETTLEMENT, new BigDecimal("1000")))
+        .contains(new BigDecimal("21.47"));
+    assertThat(timeline.accruedAt(SETTLEMENT, new BigDecimal("400")))
+        .contains(new BigDecimal("8.59"));
+    assertThat(timeline.buildsAt(SETTLEMENT, new BigDecimal("333.33"))).isFalse();
+    assertThat(timeline.accruedAt(SETTLEMENT, null)).contains(new BigDecimal("2146.74"));
+  }
+
+  @Test
+  void partialOnlyBondsCumulativeTestKeysOnTheStepTwoaFinalRedemption() {
+    AccrualTimeline cumulative =
+        AccrualTimeline.of(
+            new YieldInputs(
+                List.of(
+                    partial("2027-04-15", "500"),
+                    interest("2027-10-15", "300"),
+                    partial("2027-10-15", "500")),
+                date("2024-10-15"),
+                date("2027-10-15"),
+                null));
+    AccrualTimeline noRedemption =
+        AccrualTimeline.of(
+            inputs(date("2024-10-15").toString(), null, interest("2027-10-15", "300")));
+
+    assertThat(cumulative.cumulativeAt(SETTLEMENT)).isTrue();
+    assertThat(cumulative.accruedAt(SETTLEMENT, new BigDecimal("1000"))).contains(BigDecimal.ZERO);
+    assertThat(noRedemption.cumulativeAt(SETTLEMENT)).isFalse();
   }
 }

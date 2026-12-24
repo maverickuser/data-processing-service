@@ -23,9 +23,9 @@ import org.jspecify.annotations.Nullable;
  * @param tied whether two payments of one cluster share the latest recording time, so none can be
  *     told to be the current one
  * @param finalRedemption {@link FinalRedemption#of} over the resolved payments (step 2a), or {@code
- *     null}; not yet read (decision 0031)
+ *     null}: the final redemption every later rule reads (decision 0031)
  * @param exemptionFinalRedemption {@link FinalRedemption#of} over the step 1 payments, or {@code
- *     null}; not yet read (decision 0031)
+ *     null}: the one the cluster exemption of step 2 reads, and condition (d) of step 5.3
  */
 record ResolvedPayments(
     List<StoredCashFlow> payments,
@@ -45,7 +45,7 @@ record ResolvedPayments(
    */
   static ResolvedPayments of(List<StoredCashFlow> flows) {
     List<StoredCashFlow> latest = CashFlowScheduler.latestPerEvent(flows);
-    LocalDate lastFullRedemption = lastFullRedemption(latest);
+    @Nullable FinalRedemption exemption = FinalRedemption.of(latest).orElse(null);
     Map<PaymentKind, List<StoredCashFlow>> byKind = new EnumMap<>(PaymentKind.class);
     for (StoredCashFlow flow : latest) {
       byKind.computeIfAbsent(PaymentKind.of(flow.eventType()), kind -> new ArrayList<>()).add(flow);
@@ -53,8 +53,7 @@ record ResolvedPayments(
     List<StoredCashFlow> resolved = new ArrayList<>();
     boolean tied = false;
     for (Map.Entry<PaymentKind, List<StoredCashFlow>> entry : byKind.entrySet()) {
-      List<List<StoredCashFlow>> clusters =
-          clusters(entry.getKey(), entry.getValue(), lastFullRedemption);
+      List<List<StoredCashFlow>> clusters = clusters(entry.getKey(), entry.getValue(), exemption);
       for (List<StoredCashFlow> cluster : clusters) {
         StoredCashFlow newest = cluster.getFirst();
         for (StoredCashFlow flow : cluster) {
@@ -107,31 +106,20 @@ record ResolvedPayments(
   }
 
   /**
-   * Returns the due date of the latest full redemption among payments.
-   *
-   * @param flows payments, each with a due date
-   * @return that date, or {@link LocalDate#MIN} when there is none
-   */
-  static LocalDate lastFullRedemption(List<StoredCashFlow> flows) {
-    return flows.stream()
-        .filter(flow -> PaymentKind.of(flow.eventType()) == PaymentKind.FULL_REDEMPTION)
-        .map(flow -> Objects.requireNonNull(flow.dueDate()))
-        .max(LocalDate::compareTo)
-        .orElse(LocalDate.MIN);
-  }
-
-  /**
    * Groups payments of one kind, in date order, into clusters whose neighbours are due fewer than
-   * 15 days apart. A payment that is not itself a full redemption and is due on the date of the
-   * bond's latest full redemption starts a cluster of its own: it is a short final period.
+   * 15 days apart. A payment that is not of the final redemption's kind and is due on its date (the
+   * final redemption over the step 1 payments) starts a cluster of its own: it is a short final
+   * period (decision 0012). A payment of the final redemption's kind is not exempt, so a moved
+   * final redemption's stale entry is still resolved.
    */
   private static List<List<StoredCashFlow>> clusters(
-      PaymentKind kind, List<StoredCashFlow> sorted, LocalDate lastFullRedemption) {
+      PaymentKind kind, List<StoredCashFlow> sorted, @Nullable FinalRedemption exemption) {
     List<List<StoredCashFlow>> clusters = new ArrayList<>();
     @Nullable LocalDate previous = null;
     for (StoredCashFlow flow : sorted) {
       LocalDate due = Objects.requireNonNull(flow.dueDate());
-      boolean finalPeriod = kind != PaymentKind.FULL_REDEMPTION && due.equals(lastFullRedemption);
+      boolean finalPeriod =
+          exemption != null && kind != exemption.kind() && due.equals(exemption.dueDate());
       boolean joins =
           previous != null
               && !finalPeriod

@@ -19,14 +19,15 @@ import org.jspecify.annotations.Nullable;
  * Computes the three yield figures of one daily market summary (LLD sections 24.3 to 24.6): the
  * headline XIRR at the close price, the street yield at the coupon frequency, and the XIRR at the
  * volume-weighted price, each read on the bond's price basis (section 24.4, decision 0028) and
- * solved on the dirty price. Every data condition is a reason, never a yield of 0. An {@link
- * ArithmeticException} in one figure's solve gives that figure {@code NOT_CONVERGED} and leaves the
- * others; any other exception is a defect, which the application layer contains per bond.
- * Stateless.
+ * solved on the dirty price. The record's version 3 flags come from the close's build, or the
+ * VWAP's when the close built nothing (LLD section 24.1). Every data condition is a reason, never a
+ * yield of 0. An {@link ArithmeticException} in one figure's solve gives that figure {@code
+ * NOT_CONVERGED} and leaves the others; any other exception is a defect, which the application
+ * layer contains per bond. Stateless.
  */
 public final class BondYieldCalculator {
   /** The version of the calculation, stored with every record (LLD section 22.1). */
-  public static final int VERSION = 2;
+  public static final int VERSION = 3;
 
   private static final int PAISE_SCALE = 2;
 
@@ -68,6 +69,7 @@ public final class BondYieldCalculator {
     boolean clean = decision.basis() == PriceBasis.CLEAN;
     BigDecimal dirty = clean ? plus(close, accrued) : close;
     BigDecimal cleanPrice = clean ? close : cleanOf(close, accrued);
+    YieldCashFlows built = flows.reason() == YieldReason.NO_PRICE ? vwapFlows : flows;
     Optional<StreetPeriods> street =
         flows.reason() == null
             ? StreetPeriods.of(flows, settlement, inputs.allotmentDate(), inputs.redemptionDate())
@@ -87,7 +89,10 @@ public final class BondYieldCalculator {
         streetYield(flows, street, dirty),
         vwapYield(vwapFlows, settlement, vwap, clean),
         decision.basis(),
-        decision.source());
+        decision.source(),
+        built.partialAsFinal(),
+        built.scaled(),
+        built.lowRedemptionTotal());
   }
 
   /** The close plus the accrued interest, or {@code null} without either. */
