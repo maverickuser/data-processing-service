@@ -1,7 +1,7 @@
 # 0020 — Store a yield for every BSE summary when it is published
 
 Date: 2026-12-20
-Status: accepted (G2 approved 2026-12-21; [design](../specs/bond-yield-hld.md))
+Status: accepted (G2 approved 2026-12-21; [design](../specs/bond-yield-hld.md)). Revised in part by [0032](0032-too-close-to-maturity.md) (the reason `TOO_CLOSE_TO_MATURITY`, stored with its value)
 
 ## Context
 

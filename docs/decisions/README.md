@@ -37,6 +37,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0029 — Yield calculation version 2: price basis, cumulative rule and validation](0029-yield-calculation-version-2.md)
 - [0030 — A yield-range step for the price basis, and a relaxed validation target](0030-price-basis-range-step-and-validation-target.md)
 - [0031 — Yield calculation version 3: partial redemption as final, issue-level amounts scaled, low redemption total](0031-partial-redemption-as-final.md)
+- [0032 — Too close to maturity: no yield within 91 days of the final redemption](0032-too-close-to-maturity.md)
 
 ## Template
 
