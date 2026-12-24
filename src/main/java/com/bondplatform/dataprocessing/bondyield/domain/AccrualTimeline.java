@@ -98,7 +98,9 @@ public final class AccrualTimeline {
 
   /**
    * Returns the issue-level scale of a settlement date and face value (LLD section 24.3, step 5.0),
-   * or empty when the kept payments are not proven issue-level. Never throws.
+   * or empty when the kept payments are not proven issue-level or a redemption due after settlement
+   * is ex-interest (the seller's share is outside the kept total, so {@code k} would be wrong).
+   * Never throws.
    *
    * @param settlement the settlement date
    * @param faceValue the summary's face value, or {@code null}
@@ -106,7 +108,10 @@ public final class AccrualTimeline {
    */
   Optional<IssueLevelScale> scaleAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
     List<StoredCashFlow> kept = resolved.keptAfter(settlement);
-    if (faceValue == null || faceValue.signum() <= 0 || !redeemsAboveBand(kept, faceValue)) {
+    if (faceValue == null
+        || faceValue.signum() <= 0
+        || hasExInterestRedemption(resolved, settlement)
+        || !redeemsAboveBand(kept, faceValue)) {
       return Optional.empty();
     }
     List<LocalDate> dates =
@@ -134,6 +139,19 @@ public final class AccrualTimeline {
       }
     }
     return total.compareTo(faceValue.multiply(BAND_LIMIT)) > 0;
+  }
+
+  /**
+   * Whether a redemption due after settlement is ex-interest: its record date is on or before
+   * settlement, so the seller keeps it (LLD section 24.3, steps 5.0 and 5.5).
+   */
+  static boolean hasExInterestRedemption(ResolvedPayments payments, LocalDate settlement) {
+    List<StoredCashFlow> kept = payments.keptAfter(settlement);
+    return payments.dueAfter(settlement).stream()
+        .filter(flow -> !kept.contains(flow))
+        .map(flow -> PaymentKind.of(flow.eventType()))
+        .anyMatch(
+            kind -> kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION);
   }
 
   /** The resolved payments of a day: scaled to one bond when step 5.0 proves them issue-level. */

@@ -1016,6 +1016,50 @@ class YieldCashFlowsTest {
   }
 
   @Test
+  void issueLevelScheduleWithExInterestPartialRedemptionIsNotScaled() {
+    // PR #177 review R1 (INE540P07475 on 2027-12-20): half the issue is redeemed on 15 Oct, record
+    // date 30 Sep, so it is ex-interest on 2 Oct; the kept full of 50,000 would give k = 50 against
+    // an unreduced face of 1,000 and double every cash flow. The coupon matches k = 50 exactly.
+    YieldInputs inputs =
+        new YieldInputs(
+            List.of(
+                interest("2026-07-15", "2500"),
+                interest("2026-10-15", "2500"),
+                interest("2027-01-15", "1250"),
+                flow("Partial Redemption", "2026-10-15", "2026-09-30", "50000", RECORDED),
+                full("2027-01-15", "50000")),
+            date("2026-04-15"),
+            date("2027-01-15"),
+            new BigDecimal("0.10"));
+
+    YieldCashFlows result = build(inputs, "1000");
+
+    assertThat(result.reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(result.scaled()).isFalse();
+    assertThat(result.cashFlows()).isEmpty();
+  }
+
+  @Test
+  void lowRedemptionTotalWithExInterestRedemptionIsNotMissingFutureAmounts() {
+    // PR #177 review R2: the seller keeps the partial of 600 (record date before settlement), so
+    // the low kept total is published, not missing; the band (no lower bound) passes it, as in
+    // version 2, and the buyer's flows are the 15 Oct coupon and the final 8.74
+    YieldCashFlows result =
+        build(
+            "2027-01-15",
+            interest("2026-07-15", "25"),
+            interest("2026-10-15", "25"),
+            flow("Partial Redemption", "2026-12-15", "2026-09-30", "600", RECORDED),
+            full("2027-01-15", "8.74"));
+
+    assertThat(result.reason()).isNull();
+    assertThat(result.lowRedemptionTotal()).isFalse();
+    assertThat(result.cashFlows())
+        .extracting(CashFlow::dueDate)
+        .containsExactly(date("2026-10-15"), date("2027-01-15"));
+  }
+
+  @Test
   void lowRedemptionTotalIsMissingFutureAmounts() {
     // U-YLD-33 (AC-A1): every kept amount known and R below half the face value
     YieldCashFlows low =

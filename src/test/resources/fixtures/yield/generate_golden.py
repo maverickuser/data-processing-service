@@ -444,6 +444,12 @@ def scale_amount(amount, k):
         return amount / k
 
 
+def ex_interest_redemption(cal, resolved, s):
+    """Whether a redemption due after S is ex-interest (record date on or before S): the
+    seller's share is outside the kept total (review R1 and R2 of D-1b)."""
+    return any(x[0] in cal.PRINCIPAL and x[2] > s and x[1] and x[1] <= s for x in resolved)
+
+
 def issue_level_factor(cal, kept, face, rate, coupons, cumulative):
     """LLD 24.3 step 5.0: the whole factor k when the kept payments are proven issue-level, else
     None. A kept full redemption, every kept redemption amount known, face above 0, a coupon bond
@@ -518,7 +524,8 @@ def version3(cal, b, s):
         return refused("MATURED")
     coupons = sorted({x[2] for x in resolved if x[0] == "Interest" and (x[3] is None or x[3] > 0)})
     cumulative = cumulative_at(cal, resolved, coupons, kept, s)
-    k = issue_level_factor(cal, kept, face, rate, coupons, cumulative)
+    k = None if ex_interest_redemption(cal, resolved, s) else issue_level_factor(
+        cal, kept, face, rate, coupons, cumulative)
     if k is not None:
         resolved = [(e, rec, due, scale_amount(amt, k)) for e, rec, due, amt in resolved]
         kept = [x for x in resolved if x[2] > s and not (x[1] and x[1] <= s)]
@@ -543,7 +550,7 @@ def version3(cal, b, s):
     if any(x[3] < 0 for x in kept):
         return refused("INCONSISTENT_SCHEDULE")
     total = sum((x[3] for x in kept if x[0] in cal.PRINCIPAL), Decimal(0))
-    if face is not None and face > 0 and total < face / 2:
+    if face is not None and face > 0 and total < face / 2 and not ex_interest_redemption(cal, resolved, s):
         return refused("MISSING_FUTURE_AMOUNTS")
     if face is not None and face > 0 and total > 5 * face:
         return refused("INCONSISTENT_SCHEDULE")

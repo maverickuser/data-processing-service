@@ -131,7 +131,8 @@ public record YieldCashFlows(
     if (kept.stream().anyMatch(flow -> flow.amount() == null)) {
       return refused(YieldReason.MISSING_FUTURE_AMOUNTS);
     }
-    if (redemptionTotalIsLow(kept, prices.faceValue())) {
+    if (!AccrualTimeline.hasExInterestRedemption(day, settlement)
+        && redemptionTotalIsLow(kept, prices.faceValue())) {
       return new YieldCashFlows(
           YieldReason.MISSING_FUTURE_AMOUNTS,
           List.of(),
