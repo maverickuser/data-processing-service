@@ -780,8 +780,26 @@ class PriceBasisDeciderTest {
     Point point = Point.of(latest, SettlementDate.of(RANGE_DAY), null, new BigDecimal("42.39"));
 
     assertThat(decider.outOfRangeOnlyClean(LAST_COUPON, point)).isFalse();
+    // The −1.2% is within 0.03 of 0, but a 0% coupon says nothing about a plausible yield.
     assertThat(decider.outOfRangeOnlyClean(withCoupon(LAST_COUPON, BigDecimal.ZERO), point))
+        .isFalse();
+    assertThat(decider.outOfRangeOnlyClean(withCoupon(LAST_COUPON, new BigDecimal("0.00")), point))
+        .isFalse();
+    assertThat(decider.outOfRangeOnlyClean(withCoupon(LAST_COUPON, new BigDecimal("0.01")), point))
         .isTrue();
+  }
+
+  @Test
+  void rangeStepTreatsZeroCouponRateAsNoCouponRate() {
+    // 1,049 on DIRTY for the 1,050 due in 28 days: about +1.2%, within [0, 0.03] of a 0 coupon.
+    List<BasisEvidenceDay> days = List.of(day(RANGE_DAY, "1049.00", "1000.00", 1, 1, null));
+
+    assertThat(decider.decide(withCoupon(LAST_COUPON, BigDecimal.ZERO), days))
+        .isEqualTo(cleanDefault(RANGE_DAY));
+    assertThat(decider.decide(withCoupon(LAST_COUPON, new BigDecimal("0.0000")), days))
+        .isEqualTo(cleanDefault(RANGE_DAY));
+    assertThat(decider.decide(withCoupon(LAST_COUPON, new BigDecimal("0.01")), days).basis())
+        .isEqualTo(PriceBasis.DIRTY);
   }
 
   @Test

@@ -158,12 +158,15 @@ public final class PriceBasisDecider {
    * a ≥ 1.0} per ₹100, the XIRR of the close on {@code CLEAN} is {@code OUT_OF_RANGE} and on {@code
    * DIRTY} is shown, each as {@link BondYieldCalculator#calculate} gives it, and the XIRR on {@code
    * DIRTY} is within {@link #RANGE_COUPON_GAP} of the coupon rate, edges included; a bond without a
-   * coupon rate is not decided by this step.
+   * coupon rate, or with a rate of 0, is not decided by this step.
    */
   boolean outOfRangeOnlyClean(YieldInputs inputs, Point latest) {
     BigDecimal accrued = latest.accrued();
     BigDecimal coupon = inputs.couponRate();
-    if (coupon == null || accrued == null || accrued.compareTo(MINIMUM_ACCRUED) < 0) {
+    if (coupon == null
+        || coupon.signum() == 0
+        || accrued == null
+        || accrued.compareTo(MINIMUM_ACCRUED) < 0) {
       return false;
     }
     BasisEvidenceDay day = latest.day();
