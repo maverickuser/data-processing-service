@@ -1,7 +1,7 @@
 # 0021 — How a bond's yield is computed
 
 Date: 2026-12-20
-Status: accepted (G2 approved 2026-12-21; [design](../specs/bond-yield-hld.md)). Its price convention (every `fgroup` close taken as clean) is revised by [0028](0028-bond-price-basis.md), and its "paid at maturity" rule by [0029](0029-yield-calculation-version-2.md)
+Status: accepted (G2 approved 2026-12-21; [design](../specs/bond-yield-hld.md)). Its price convention (every `fgroup` close taken as clean) is revised by [0028](0028-bond-price-basis.md), and its "paid at maturity" rule by [0029](0029-yield-calculation-version-2.md); its "no full redemption among the kept payments" reason is narrowed by [0031](0031-partial-redemption-as-final.md) (calculation version 3: a partial redemption that zeroes the outstanding face value is the final one), and its "amounts are per bond" and refusal of issue totals by 0031's proven issue-level scaling, with a redemption total below half the face value reported as `MISSING_FUTURE_AMOUNTS`
 
 ## Context
 
