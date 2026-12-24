@@ -31,6 +31,7 @@ class ScreenerYieldIT extends ScreenerHttpTest {
   private static final String LOW = isin('Y', 5);
   // Last traded two days before the anchor date, so its price date is not the anchor's
   private static final String EARLIER = isin('Y', 6);
+  private static final String DIRTY = isin('Y', 7);
 
   @Test
   void yieldsAreServedOnTheListAndTheDetailsAndSortedWithUnavailableLast() throws Exception {
@@ -101,6 +102,62 @@ class ScreenerYieldIT extends ScreenerHttpTest {
           .as(path)
           .isEmpty();
     }
+  }
+
+  /** Test case I-READ-13: the stored price basis is served, and is null for version 1 or none. */
+  @Test
+  void priceBasisIsServedFromTheStoredRecordAndNullForVersionOneOrNone() throws Exception {
+    seed();
+    security(DIRTY, "YIELD ISSUER " + DIRTY, "8", asOf().plusYears(3), null, null, null);
+    traded(DIRTY);
+    basisRecord(DIRTY, 3, "DIRTY", "SOURCE");
+    basisRecord(HIGH, 1, "DIRTY", "SOURCE");
+
+    JsonNode dirty = details(DIRTY);
+    assertThat(dirty.at("/yieldToMaturity/priceBasis").asString()).isEqualTo("DIRTY");
+    assertThat(dirty.at("/yieldToMaturity/priceBasisSource").asString()).isEqualTo("SOURCE");
+    assertThat(dirty.at("/yieldToMaturity/cleanPrice").toString()).isEqualTo("101.2500");
+    JsonNode versionOne = details(HIGH);
+    assertThat(versionOne.at("/yieldToMaturity/priceBasis").isNull()).isTrue();
+    assertThat(versionOne.at("/yieldToMaturity/priceBasisSource").isNull()).isTrue();
+    JsonNode none = details(NONE);
+    assertThat(none.at("/yieldToMaturity/priceBasis").isNull()).isTrue();
+    assertThat(none.at("/yieldToMaturity/priceBasisSource").isNull()).isTrue();
+    for (String isin : List.of(DIRTY, HIGH, NONE)) {
+      MockHttpServletResponse response = send(get(URI.create("/v1/screener/bonds/" + isin)));
+      assertThat(
+              ReadOpenApi.violations(
+                  "/v1/screener/bonds/{isin}",
+                  200,
+                  String.valueOf(response.getContentType()),
+                  response.getContentAsString()))
+          .as(isin)
+          .isEmpty();
+    }
+  }
+
+  private void basisRecord(String isin, int version, String basis, String source) {
+    jdbc.sql("DELETE FROM securities_data.security_yields WHERE isin = :isin")
+        .param("isin", isin)
+        .update();
+    jdbc.sql(
+            """
+            INSERT INTO securities_data.security_yields
+              (isin, trade_date, exchange_name, calculation_version, settlement_date,
+               clean_price, accrued_interest, dirty_price, vwap_price, street_yield_compounding,
+               xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield,
+               vwap_yield_reason, computed_at, price_basis, price_basis_source)
+            VALUES (:isin, :tradeDate, 'BSE', :version, :settlement, 101.2500, -1.50, 99.7500,
+                    100.00, 'HALF_YEARLY', 0.090000000000, NULL, 0.090000000000, NULL,
+                    0.085000000000, NULL, TIMESTAMPTZ '2026-06-15 12:00:00+00', :basis, :source)
+            """)
+        .param("isin", isin)
+        .param("tradeDate", asOf().minusDays(1))
+        .param("settlement", asOf())
+        .param("version", version)
+        .param("basis", basis)
+        .param("source", source)
+        .update();
   }
 
   private JsonNode details(String isin) throws Exception {

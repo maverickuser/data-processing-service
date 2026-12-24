@@ -1,6 +1,8 @@
 package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.domain.BondYield;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import java.math.BigDecimal;
@@ -23,6 +25,8 @@ import org.jspecify.annotations.Nullable;
  * @param dirtyPrice the clean price plus the accrued interest, or {@code null}
  * @param vwapPrice the volume-weighted price, or {@code null}
  * @param streetYieldCompounding how the street yield compounds, or {@code null}
+ * @param priceBasis how the close price is quoted, or {@code null}
+ * @param priceBasisSource how the basis was decided, or {@code null}
  * @param xirr the headline yield
  * @param streetYield the street yield
  * @param vwapYield the yield at the volume-weighted price
@@ -40,6 +44,8 @@ record BondYieldResponse(
     @Nullable BigDecimal dirtyPrice,
     @Nullable BigDecimal vwapPrice,
     @Nullable YieldCompounding streetYieldCompounding,
+    @Nullable PriceBasis priceBasis,
+    @Nullable PriceBasisSource priceBasisSource,
     YieldFigureResponse xirr,
     YieldFigureResponse streetYield,
     YieldFigureResponse vwapYield,
@@ -73,6 +79,8 @@ record BondYieldResponse(
         stored.dirtyPrice(),
         stored.vwapPrice(),
         stored.streetYieldCompounding(),
+        stored.priceBasis(),
+        stored.priceBasisSource(),
         xirr,
         YieldFigureResponse.of(stored.streetYield()),
         YieldFigureResponse.of(stored.vwapYield()),

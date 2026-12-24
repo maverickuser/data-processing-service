@@ -214,6 +214,8 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
                 new BigDecimal("99.7500"),
                 new BigDecimal("100.00"),
                 YieldCompounding.HALF_YEARLY,
+                null,
+                null,
                 YieldFigure.shown(new BigDecimal("0.081234567890")),
                 YieldFigure.outOfRange(new BigDecimal("0.600000000000")),
                 YieldFigure.absent(YieldReason.NO_PRICE),

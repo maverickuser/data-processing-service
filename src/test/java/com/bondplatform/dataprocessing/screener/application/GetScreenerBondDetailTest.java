@@ -20,6 +20,8 @@ import com.bondplatform.dataprocessing.screener.domain.Guarantor;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.OptionTerms;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.SharesListed;
@@ -73,6 +75,31 @@ class GetScreenerBondDetailTest {
           List.of());
 
   private final List<Isin> reads = new ArrayList<>();
+
+  /** Test case U-SCR-41: no price basis for a version 1 record or without a record. */
+  @Test
+  void versionOneRecordAndNoRecordCarryNoPriceBasis() {
+    BondYield v1 =
+        new BondYield(
+            1,
+            LocalDate.parse("2026-11-30"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            PriceBasis.DIRTY,
+            PriceBasisSource.SOURCE,
+            YieldFigure.absent(YieldReason.NO_PRICE),
+            YieldFigure.absent(YieldReason.NO_PRICE),
+            YieldFigure.absent(YieldReason.NO_PRICE),
+            Instant.parse("2026-11-27T12:00:00Z"));
+
+    assertThat(v1.priceBasis()).isNull();
+    assertThat(v1.priceBasisSource()).isNull();
+    assertThat(BondYield.notYetComputed().priceBasis()).isNull();
+    assertThat(BondYield.notYetComputed().priceBasisSource()).isNull();
+  }
 
   @Test
   void joinsTheCopysRowWithTheStoredDetailsAndWorksOutTheTables() {
@@ -251,6 +278,8 @@ class GetScreenerBondDetailTest {
             new BigDecimal("99.7500"),
             new BigDecimal("100.00"),
             YieldCompounding.YEARLY,
+            PriceBasis.DIRTY,
+            PriceBasisSource.SOURCE,
             YieldFigure.shown(new BigDecimal("0.081234567890")),
             YieldFigure.absent(YieldReason.IRREGULAR_SCHEDULE),
             YieldFigure.shown(new BigDecimal("0.080000000000")),
@@ -293,6 +322,8 @@ class GetScreenerBondDetailTest {
             null,
             null,
             null,
+            null,
+            null,
             error,
             error,
             error,
@@ -301,6 +332,8 @@ class GetScreenerBondDetailTest {
         new BondYield(
             1,
             LocalDate.parse("2026-11-30"),
+            null,
+            null,
             null,
             null,
             null,

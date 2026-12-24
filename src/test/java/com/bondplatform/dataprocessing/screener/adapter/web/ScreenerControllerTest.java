@@ -346,6 +346,8 @@ class ScreenerControllerTest {
             "dirtyPrice",
             "vwapPrice",
             "streetYieldCompounding",
+            "priceBasis",
+            "priceBasisSource",
             "xirr",
             "streetYield",
             "vwapYield",
