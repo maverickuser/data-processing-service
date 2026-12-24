@@ -1,0 +1,212 @@
+{
+  "feature": "schedule-partial-as-final",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/.feature-flow/worktrees/data-processing-service/docs--schedule-partial-as-final",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-24",
+    "G2": "2026-12-24",
+    "G3": "2026-12-24"
+  },
+  "stacks": [
+    {
+      "id": "S1",
+      "repo": "data-processing-service",
+      "order": [
+        "D-0",
+        "D-1a",
+        "D-1b"
+      ]
+    },
+    {
+      "id": "S2",
+      "repo": "data-processing-service",
+      "order": [
+        "R-RECOMPUTE",
+        "D-2"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "D-0",
+      "title": "Design documents: HLD, LLD 24/26.3-26.5, decision 0031, test IDs, plan",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S1",
+      "branch": "docs/schedule-partial-as-final",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/schedule-partial-as-final-hld.md",
+        "docs/specs/structured-file-processing-lld.md \u00a724, \u00a726.3-26.5",
+        "docs/decisions/0031-partial-redemption-as-final.md"
+      ],
+      "acceptance": [
+        "AC-8: decision 0031; LLD 24.3, HLD, decision 0021 text and testing strategy amended",
+        "AC-9: no OpenAPI change (documented)",
+        "simulated-isins.md committed (promoted 35, scaled 27, low total 23; snapshots 2026-12-22 and 2026-12-24), linked from R-RECOMPUTE and the amount-fixes addendum",
+        "G2 marked passed 2026-12-24 in 0031, HLD, plan and testing-strategy intro; Merge triggers table in the plan"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-1a",
+      "title": "Pure unwired types FinalRedemption and IssueLevelScale, ResolvedPayments.scaledBy (VERSION 2)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/schedule-final-redemption-types",
+      "depends_on": [
+        "D-0"
+      ],
+      "estimated_prod_lines": 190,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.3 steps 2, 2a, 3, 5.0",
+        "docs/decisions/0031-partial-redemption-as-final.md"
+      ],
+      "acceptance": [
+        "AC-6 (type): FinalRedemption.of is the one shared final-redemption rule; reads no face value",
+        "AC-2 (type): partialConfirmedBy(kept, faceValue, stepOneFinal): a running total at exactly face \u2212 t and face + t, with t = \u20b90.01 \u00d7 the number of kept partial redemptions, confirms; one paisa beyond either does not; exact BigDecimal on totals",
+        "AC-5 (type): a missing kept amount, face null or 0, early reach, a kept FULL_REDEMPTION or a differing step 1 final (condition (d)) do not confirm",
+        "AC-B1/AC-B3 (type): IssueLevelScale.of returns k only for whole k above 5 with exact redemptions and coupon within 5%; ResolvedPayments.scaledBy scales as one set, never throws",
+        "No behaviour change: nothing calls the new code; ResolvedPayments.of and its clusters unchanged; VERSION stays 2"
+      ],
+      "test_ids": [
+        "U-YLD-27 (D-1a part: FinalRedemptionTest)",
+        "U-YLD-32 (D-1a part: IssueLevelScaleTest, ResolvedPaymentsTest scaledBy cases)"
+      ],
+      "nfr": [
+        "reliability",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-1b",
+      "title": "Calculation version 3: wire promotion, scaling and low-total rules; counts; fixtures",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/schedule-partial-as-final",
+      "depends_on": [
+        "D-1a"
+      ],
+      "estimated_prod_lines": 340,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.3 steps 5.0, 5.3, 5.5, \u00a724.7, \u00a724.8, \u00a724.9, \u00a724.11, \u00a726.3, \u00a726.4",
+        "docs/engineering/testing-strategy.md U-YLD-28..34, I-YLD-14"
+      ],
+      "acceptance": [
+        "AC-1: partial-only schedule reaching face value computes (INE148I07WM8, INE0NES07287, INE148I07QX7)",
+        "AC-2: INE939X07267 stays INCONSISTENT_SCHEDULE",
+        "AC-3: 15-day check on promoted payment (INE148I07NV8 refused; INE148I07TG6, INE148I07TQ5 compute)",
+        "AC-4: kept payment after promoted one refused",
+        "AC-5: missing kept amount means no promotion",
+        "AC-6: ResolvedPayments (step 2 exemption) and AccrualTimeline use FinalRedemption; agreement on every settlement date",
+        "AC-7 / AC-S1: version 2 figures identical; fixtures byte-identical except couponRate and the three issue-level entries",
+        "AC-8: BondYieldCalculator.VERSION 3, RealBondsTest asserts 3",
+        "AC-10 / AC-S2: partialAsFinal, scaledAmounts, lowRedemptionTotal counts on yield log lines; RecomputeStoredYields.Batch sums them on the Yield recompute batch line",
+        "AC-A1 / AC-A2: total below 0.5 x face is MISSING_FUTURE_AMOUNTS after promotion and date/kind checks",
+        "AC-B1..AC-B3: scaled bonds compute; per-bond-interest, zero-coupon, non-whole k stay refused",
+        "AC-S3: tech-debt entry for per-bond amounts on the bond page",
+        "Failure mode: price basis building days change only for promoted and scaled bonds (U-YLD-34)",
+        "Failure mode: defect contained per summary by ContainedCalculation (CALCULATION_ERROR, existing alarm)",
+        "Performance: load.yml I-YLD-07 gates unchanged; result recorded in progress log",
+        "implementation-status.md updated",
+        "Failure mode (U-YLD-27, D-1b part): final partial moved earlier with a stale later entry is INCONSISTENT_SCHEDULE by condition (d); moved later is confirmed and keeps both coupons (decision 0012), recorded as a tech-debt entry",
+        "YieldInputs Javadoc corrected: calculator reads couponRate for the scaling cross-check",
+        "Size rule: if git diff --stat origin/main -- src/main exceeds about 430 lines, switch (no G3 reopen) to a VERSION 2 refactor PR (face-value AccrualTimeline parameters unscaled while unwired, record flags and counts false/0, ResolvedPayments fields with clusters unchanged) plus an activation PR (ResolvedPayments exemption switch, the three rules, VERSION 3); tasks.json, LLD 24.8 and HLD 8 updated; R-RECOMPUTE after the activation PR"
+      ],
+      "test_ids": [
+        "U-YLD-27 (D-1b part: ResolvedPayments exemption, moved-partial outcomes)",
+        "U-YLD-28",
+        "U-YLD-29",
+        "U-YLD-30",
+        "U-YLD-31",
+        "U-YLD-32 (D-1b part: YieldCashFlowsTest, PriceBasisDeciderTest)",
+        "U-YLD-33",
+        "U-YLD-34",
+        "I-YLD-14",
+        "U-YLD-02 (extended)",
+        "U-YLD-06 (extended)",
+        "U-YLD-13 (extended)",
+        "I-YLD-07 (load.yml rerun)"
+      ],
+      "nfr": [
+        "logging",
+        "reliability",
+        "performance",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "R-RECOMPUTE",
+      "title": "Owner: run Recompute yields on main after D-1b Deploy and Smoke (not 20:00-22:00 IST)",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S2",
+      "branch": "main",
+      "depends_on": [
+        "D-1b"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md \u00a724.8",
+        "docs/specs/schedule-partial-as-final-hld.md \u00a78"
+      ],
+      "acceptance": [
+        "Preconditions: D-1b Deploy and Smoke green; head of main is the deployed commit; no deploy pending; no merge to this repository during the run; after_isin empty; outside 20:00-22:00 IST; note any reprocess or refetch since the baseline (42-bond NSDL refetch finished 2026-12-24 ~15:10 IST)",
+        "Per-bond 'before' count of the public screener list (latest ytm.reason) just before the run",
+        "Record-level figures labelled as records: outcome counts, sums of partialAsFinal / scaledAmounts / lowRedemptionTotal over batch lines, BASIS_CHANGED count",
+        "Per-bond 'after' count once the screener copy has refreshed (up to an hour)",
+        "AC-11 / AC-S4 per bond, 'after' against the fresh 'before' count: INCONSISTENT_SCHEDULE falls by about 35 promoted (35-44), 23 to MISSING_FUTURE_AMOUNTS, 27 scaled; no CALCULATION_ERROR. v2 baseline (run 51549087296; screener 1,808 bonds, INCONSISTENT_SCHEDULE 165 at 14:35 IST) is context only",
+        "Every ISIN on Price basis changed lines is in simulated-isins.md promoted or scaled lists (or U-YLD-06); others reported before D-2"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "D-2",
+      "title": "Close: record recompute results, move plan and requirement to completed/, status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S2",
+      "branch": "docs/schedule-partial-as-final-close",
+      "depends_on": [
+        "R-RECOMPUTE"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/schedule-partial-as-final.md"
+      ],
+      "acceptance": [
+        "Recompute figures in progress log; plan, requirement folder (tasks.json, simulated-isins.md) moved to docs/plans/completed/; every link repointed (HLD, LLD, 0031, testing strategy, README, implementation-status.md); implementation-status.md updated"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    }
+  ]
+}

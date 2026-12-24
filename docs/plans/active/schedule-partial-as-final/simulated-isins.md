@@ -1,0 +1,119 @@
+# Simulated ISIN lists (schedule-partial-as-final)
+
+Exact-rule simulation of the three version 3 rules (decision 0031, LLD 24.3) over public bond page snapshots: 463 pages taken 2026-12-22, 166 of them replaced by pages taken 2026-12-24 (latest snapshot per ISIN wins). Approximate: page snapshots, the last trade's face value as the summary's face value, record dates ignored. Bonds whose version 2 reason was `INCONSISTENT_SCHEDULE` on the snapshot only. Used by R-RECOMPUTE to check the run's `Price basis changed` ISINs and by the amount-fixes addendum (AC-S4).
+
+## Promoted partial final redemption (35)
+
+- `INE02VP07065`
+- `INE08XP07480`
+- `INE0NES07204`
+- `INE0NES07287`
+- `INE0NES07303`
+- `INE148I07NG9`
+- `INE148I07OT0`
+- `INE148I07PV3`
+- `INE148I07QR9`
+- `INE148I07QT5`
+- `INE148I07QX7`
+- `INE148I07QZ2`
+- `INE148I07SN4`
+- `INE148I07SQ7`
+- `INE148I07TG6`
+- `INE148I07TN2`
+- `INE148I07TO0`
+- `INE148I07TQ5`
+- `INE148I07UN0`
+- `INE148I07UV3`
+- `INE148I07VA5`
+- `INE148I07VE7`
+- `INE148I07VO6`
+- `INE148I07WM8`
+- `INE148I07WP1`
+- `INE148I07XL8`
+- `INE148I07XY1`
+- `INE148I07YB7`
+- `INE244L07283`
+- `INE244L07416`
+- `INE296Q07167`
+- `INE296Q07175`
+- `INE296Q07183`
+- `INE532F07HM0`
+- `INE932X07056`
+
+## Issue-level amounts scaled (27)
+
+| ISIN | k |
+|---|---|
+| `INE134E07562` | 100 |
+| `INE134E07570` | 100 |
+| `INE134E07588` | 100 |
+| `INE530B08094` | 100 |
+| `INE530B08102` | 100 |
+| `INE540P07269` | 5,292 |
+| `INE540P07343` | 6,460 |
+| `INE540P07384` | 4,939 |
+| `INE540P07400` | 4,939 |
+| `INE540P07467` | 4,360 |
+| `INE540P07475` | 4,360 |
+| `INE540P07483` | 4,360 |
+| `INE540P07491` | 4,360 |
+| `INE540P07509` | 4,360 |
+| `INE540P07517` | 4,360 |
+| `INE658F08433` | 21,429 |
+| `INE658F08441` | 21,429 |
+| `INE658F08458` | 21,429 |
+| `INE658F08466` | 21,429 |
+| `INE658F08474` | 21,429 |
+| `INE658F08482` | 21,429 |
+| `INE658F08490` | 21,429 |
+| `INE848E07526` | 2,131,164 |
+| `INE848E07534` | 3,360,700 |
+| `INE848E07559` | 856,065 |
+| `INE848E07567` | 2,536,237 |
+| `INE964R07051` | 2,500 |
+
+## Low redemption total, to `MISSING_FUTURE_AMOUNTS` (23)
+
+- `INE01YL07391`
+- `INE03K307140`
+- `INE05F407DW8`
+- `INE05F407DY4`
+- `INE05F407DZ1`
+- `INE05F407EA2`
+- `INE05F407EI5`
+- `INE05F407EJ3`
+- `INE05F407EK1`
+- `INE05F407EL9`
+- `INE07HK07825`
+- `INE0IID07744`
+- `INE0IID07769`
+- `INE0IID07801`
+- `INE0IID07819`
+- `INE0IID07827`
+- `INE0LWH07153`
+- `INE180C07197`
+- `INE511C07706`
+- `INE519Q08178`
+- `INE519Q08186`
+- `INE549K07DN1`
+- `INE982X08091`
+
+## Redemption total above 5 x face, not scaled (stay `INCONSISTENT_SCHEDULE`) (12)
+
+- `INE039A09OH9`
+- `INE039A09OX6`
+- `INE0LWH07179`
+- `INE179P07548`
+- `INE321N07418`
+- `INE526R07017`
+- `INE530B08110`
+- `INE538L07528`
+- `INE549K07IV3`
+- `INE818W08115`
+- `INE818W08123`
+- `INE836B07857`
+
+## Version 2 `AVAILABLE` with whole k of 2 to 5 (2; none passes the proofs, so AC-B1 is narrowed to k above 5)
+
+- `INE01CYA7138` (k 2, proofs pass: no)
+- `INE01CYA7443` (k 2, proofs pass: no)

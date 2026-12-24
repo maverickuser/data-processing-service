@@ -1,7 +1,7 @@
 # 0029 — Yield calculation version 2: price basis, cumulative rule and validation
 
 Date: 2026-12-22
-Status: accepted (G2 approved 2026-12-22; [design](../specs/yield-price-basis-hld.md))
+Status: accepted (G2 approved 2026-12-22; [design](../specs/yield-price-basis-hld.md)). The cumulative rule's "final redemption" is the shared rule of [0031](0031-partial-redemption-as-final.md) since calculation version 3
 
 ## Context
 
