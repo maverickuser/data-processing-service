@@ -14,7 +14,10 @@ Reads, under every `<runs folder>`:
   "No Record Found" answer counts as no file).
 
 Writes one CSV, a row per record, its `kind` naming the columns it fills:
-- `B` (bond): isin, allotment, redemption;
+- `B` (bond): isin, allotment, redemption, coupon (percent): the rate `coupon_rate_value` would
+  hold under the precedence of LLD section 15.3 (decision 0004): the `COUP0N (%)` of the bond's
+  latest fgroup day with a non-zero plain decimal there, else NSDL's
+  `$.coupensVo.couponDetails.couponRate` read up to its first `%`; blank when neither gives one;
 - `F` (NSDL SCHEDULE cash flow, in file order `order`): isin, order, event, record_date, due_date,
   amount, new_face_value;
 - `D` (fgroup day): isin, date, close, face_value, volume, trades, turnover, and that day's icdm
@@ -26,13 +29,14 @@ import glob
 import io
 import json
 import os
+import re
 import sys
 import zipfile
 
 MAX_MEMBER_BYTES = 50 * 1024 * 1024
 COLUMNS = ["kind", "isin", "date", "close", "face_value", "volume", "trades", "turnover", "wap", "way",
            "ltp", "order", "event", "record_date", "due_date", "amount", "new_face_value", "allotment",
-           "redemption"]
+           "redemption", "coupon"]
 
 
 def iso(stamp):
@@ -51,6 +55,15 @@ def dashed(text):
 
 def number(value):
     return "" if value in (None, "-", "") else str(value).strip()
+
+
+def percent(value):
+    """A rate in percent read up to its first '%' ('9.05% p.a.' is '9.05'); blank unless a plain
+    non-negative decimal or when zero (the bhavcopy writes zero for no coupon)."""
+    text = "" if value is None else str(value).split("%")[0].strip()
+    if not re.fullmatch(r"\d+(\.\d+)?", text) or not text.strip("0."):
+        return ""
+    return text
 
 
 def files(roots, pattern):
@@ -117,13 +130,15 @@ def main(out, roots):
             if isin.startswith("IN") and len(isin) == 12:
                 rows[isin] = row
         reported[stamp] = rows
-    days, bonds = [], set()
+    days, bonds, bse_coupon = [], set(), {}
     for stamp, (_, text) in sorted(fgroup.items(), key=lambda item: iso(item[0])):
         for row in csv.DictReader(io.StringIO(text)):
             isin = (row.get("ISIN No.") or "").strip()
             if isin not in coupons or isin not in instruments:
                 continue
             bonds.add(isin)
+            if percent(row.get("COUP0N (%)")):
+                bse_coupon[isin] = percent(row.get("COUP0N (%)"))
             icdm_row = reported.get(stamp, {}).get(isin, {})
             days.append({"kind": "D", "isin": isin, "date": iso(stamp),
                          "close": number(row.get("Close Price")),
@@ -140,7 +155,9 @@ def main(out, roots):
         for isin in sorted(bonds):
             instrument = instruments[isin]["instrumentsVo"]["instruments"]
             writer.writerow({"kind": "B", "isin": isin, "allotment": dashed(instrument.get("allotmentDate")),
-                             "redemption": dashed(instrument.get("redemptionDate"))})
+                             "redemption": dashed(instrument.get("redemptionDate")),
+                             "coupon": bse_coupon.get(isin) or percent(((coupons[isin].get("coupensVo") or {}).get("couponDetails")
+                                                or {}).get("couponRate"))})
             schedule = ((coupons[isin].get("coupensVo") or {}).get("cashFlowScheduleDetails") or {})
             for order, flow in enumerate(schedule.get("cashFlowSchedule") or []):
                 writer.writerow({"kind": "F", "isin": isin, "order": order, "event": flow.get("cashFlowsEvent") or "",

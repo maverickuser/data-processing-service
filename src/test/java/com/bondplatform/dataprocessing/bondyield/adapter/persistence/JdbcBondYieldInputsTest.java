@@ -77,6 +77,21 @@ class JdbcBondYieldInputsTest {
     assertThat(second.cashFlows()).isEmpty();
     assertThat(second.allotmentDate()).isNull();
     assertThat(second.redemptionDate()).isNull();
+    assertThat(first.couponRate()).as("no coupon_rate_value").isNull();
+    assertThat(second.couponRate()).isNull();
+  }
+
+  @Test
+  void readsTheStoredCouponPercentAsAnExactDecimal() throws SQLException {
+    ResultSet dates = datesRow("INE000000002", "2021-01-01", "2031-01-01");
+    when(dates.getBigDecimal("coupon_rate_value")).thenReturn(new BigDecimal("9.4500"));
+    feed(BondYieldSql.SECURITY_DATES, dates);
+
+    YieldInputs second = Objects.requireNonNull(inputs.inputsFor(List.of(SECOND)).get(SECOND));
+
+    assertThat(second.couponRate()).isEqualTo(new BigDecimal("0.094500"));
+    assertThat(second.cashFlows()).isEmpty();
+    assertThat(second.allotmentDate()).isEqualTo(LocalDate.of(2021, 1, 1));
   }
 
   @Test

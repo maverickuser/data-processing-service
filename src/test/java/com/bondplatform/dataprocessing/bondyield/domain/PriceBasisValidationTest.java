@@ -420,6 +420,7 @@ class PriceBasisValidationTest {
 
   private void rangeStep(StringBuilder out, List<Result> results) {
     List<String> wouldDecide = new ArrayList<>();
+    List<String> implausible = new ArrayList<>();
     int contradicted = 0;
     int decided = 0;
     for (Result result : results) {
@@ -441,7 +442,22 @@ class PriceBasisValidationTest {
                   new PriceBasisDecision(
                       PriceBasis.DIRTY, PriceBasisSource.INFERRED, null, 0, 0, 0, null, null))
               .xirr();
-      if (clean.reason() != YieldReason.OUT_OF_RANGE || dirty.reason() != null) {
+      BigDecimal coupon = result.bond().inputs().couponRate();
+      BigDecimal dirtyValue = dirty.value();
+      if (clean.reason() != YieldReason.OUT_OF_RANGE
+          || dirty.reason() != null
+          || coupon == null
+          || dirtyValue == null
+          || dirtyValue.subtract(coupon).abs().compareTo(PriceBasisDecider.RANGE_COUPON_GAP) > 0) {
+        if (clean.reason() == YieldReason.OUT_OF_RANGE && dirty.reason() == null) {
+          implausible.add(
+              "| `%s` | %s | %s | %s |"
+                  .formatted(
+                      result.bond().isin(),
+                      day.day().evidence().tradeDate(),
+                      scaled(dirtyValue),
+                      coupon == null ? "none" : coupon.toPlainString()));
+        }
         assertThat(result.step()).as("range step of " + result.bond().isin()).isNotEqualTo(5);
         continue;
       }
@@ -482,6 +498,14 @@ class PriceBasisValidationTest {
         .append("| ISIN | latest building day | a | decision | XIRR on CLEAN | XIRR on DIRTY |\n")
         .append("|---|---|---|---|---|---|\n");
     wouldDecide.forEach(line -> out.append(line).append('\n'));
+    out.append('\n')
+        .append(
+            ("Meeting the price conditions but excluded because the XIRR on DIRTY is more than %s "
+                    + "from the coupon rate, or the bond has none (D-2a5): %d.\n\n")
+                .formatted(PriceBasisDecider.RANGE_COUPON_GAP, implausible.size()))
+        .append("| ISIN | latest building day | XIRR on DIRTY | coupon rate |\n")
+        .append("|---|---|---|---|\n");
+    implausible.forEach(line -> out.append(line).append('\n'));
     out.append('\n');
   }
 
@@ -714,10 +738,16 @@ class PriceBasisValidationTest {
                   new YieldInputs(
                       flows.getOrDefault(isin, List.of()),
                       date(head.get("allotment")),
-                      date(head.get("redemption"))),
+                      date(head.get("redemption")),
+                      percentAsDecimal(head.get("coupon"))),
                   history));
         });
     return bonds;
+  }
+
+  /** The stored percent as {@code coupon_rate_value ÷ 100}, as the persistence adapter reads it. */
+  private static @Nullable BigDecimal percentAsDecimal(String value) {
+    return value.isEmpty() ? null : new BigDecimal(value).movePointLeft(2);
   }
 
   private static @Nullable String text(String value) {
