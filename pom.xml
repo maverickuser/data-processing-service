@@ -29,6 +29,9 @@
          runs only those, by setting the first property to `load` and the second to nothing. -->
     <integrationTestGroups></integrationTestGroups>
     <integrationTestExcludedGroups>load</integrationTestExcludedGroups>
+    <!-- Unit tests tagged `validation` run only by `make test-validation`, never by CI (LLD 26.10). -->
+    <unitTestGroups></unitTestGroups>
+    <unitTestExcludedGroups>validation</unitTestExcludedGroups>
 
     <jspecify.version>1.0.1</jspecify.version>
     <swagger-ui.version>5.33.1</swagger-ui.version>
@@ -372,6 +375,8 @@
             <aws.disableEc2Metadata>true</aws.disableEc2Metadata>
           </systemPropertyVariables>
           <skipTests>${skipUnitTests}</skipTests>
+          <groups>${unitTestGroups}</groups>
+          <excludedGroups>${unitTestExcludedGroups}</excludedGroups>
           <includes>
             <include>**/*Test.java</include>
           </includes>

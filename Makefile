@@ -5,7 +5,7 @@ TERRAFORM ?= terraform
 # Every Terraform directory, each checked on its own with its committed provider lock file
 INFRA_DIRS := infra/modules/network infra/bootstrap infra/persistent infra/application
 
-.PHONY: compile package check-package fmt lint build test-unit coverage-check test-integration test-load check-contracts check-docs check-infra
+.PHONY: compile package check-package fmt lint build test-unit coverage-check test-integration test-load check-contracts check-docs check-infra test-validation
 
 ## compile: compile main and test sources; Error Prone and NullAway findings fail it
 compile:
@@ -67,6 +67,11 @@ test-load:
 	  fi; \
 	  echo "test-load: $$short ran $$tests tests ($${skipped:-0} skipped)"; \
 	done
+
+## test-validation: the offline price basis validation (U-YLD-26, LLD 26.10) over the committed inputs.csv; writes
+## target/price-basis-validation.md and fails when the owner's target on population (c) is missed. Not part of test-unit or CI
+test-validation:
+	$(MVN) test -Dtest=PriceBasisValidationTest -DunitTestGroups=validation -DunitTestExcludedGroups= -Dsurefire.failIfNoSpecifiedTests=true
 
 ## check-contracts: the processing contracts are present and well formed; each OpenAPI document is equal in YAML and JSON, its schemas use only JSON Schema 2020-12 and OpenAPI 3.1 keywords, and it holds no null value except a schema's literal values, example payloads and x- extensions
 check-contracts:
