@@ -1,0 +1,377 @@
+{
+  "feature": "yield-near-maturity",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-24",
+    "G2": "2026-12-24",
+    "G3": "2026-12-24"
+  },
+  "external_preconditions": [
+    "N-0: schedule-partial-as-final D-0 merged (FinalRedemption, decision 0031)",
+    "N-1: read OpenAPI 1.10.0 merged (yield-price-basis D-4)",
+    "W-1: web resync to 1.10.0 merged (yield-price-basis W-1, after bond-page-data W-1)",
+    "N-2 branch: the PR that sets BondYieldCalculator.VERSION 3 merged (schedule-partial-as-final D-1b or its activation PR)",
+    "N-2 merge: schedule-partial-as-final D-2 merged (its version 3 recompute recorded)"
+  ],
+  "stacks": [
+    {
+      "id": "S-DPS-DESIGN",
+      "repo": "data-processing-service",
+      "order": [
+        "N-0"
+      ]
+    },
+    {
+      "id": "S-DPS-REASON",
+      "repo": "data-processing-service",
+      "order": [
+        "N-1"
+      ]
+    },
+    {
+      "id": "S-DPS-RULE",
+      "repo": "data-processing-service",
+      "order": [
+        "N-2"
+      ]
+    },
+    {
+      "id": "S-R-RECOMPUTE",
+      "repo": "data-processing-service",
+      "order": [
+        "R-RECOMPUTE"
+      ]
+    },
+    {
+      "id": "S-R-CHECK",
+      "repo": "data-processing-service",
+      "order": [
+        "R-CHECK"
+      ]
+    },
+    {
+      "id": "S-DPS-CLOSE",
+      "repo": "data-processing-service",
+      "order": [
+        "N-3"
+      ]
+    },
+    {
+      "id": "S-WEB-DESIGN",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-0"
+      ]
+    },
+    {
+      "id": "S-WEB",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-1"
+      ]
+    },
+    {
+      "id": "S-WEB-CLOSE",
+      "repo": "bond-screener-web",
+      "order": [
+        "W-2"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "N-0",
+      "title": "Design documents: HLD, LLD section 27 and edits, decision 0032, test IDs, plan",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S-DPS-DESIGN",
+      "branch": "docs/yield-near-maturity",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/yield-near-maturity-hld.md",
+        "docs/specs/structured-file-processing-lld.md section 27",
+        "docs/decisions/0032-too-close-to-maturity.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/174",
+      "reviewed_sha": null,
+      "notes": "Precondition: schedule-partial-as-final D-0 merged; rebase onto it and rewrite the version text in place (24.1 VERSION 4; 24.7 '4 since decision 0032; 3 since decision 0031; 2 since decision 0029; 1 before'; 26.5 likewise). No code. On the rebase, LLD 24.9 and 27.1 list the log fields in the order calculationError, tooCloseToMaturity, partialAsFinal, scaledAmounts, lowRedemptionTotal, durationMs. Runbook text: LLD 27.4 and 24.8 'Afterwards'."
+    },
+    {
+      "id": "N-1",
+      "title": "Reason value TOO_CLOSE_TO_MATURITY, YieldCounts.tooCloseToMaturity, migration V18, read OpenAPI 1.11.0 (nothing writes it)",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S-DPS-REASON",
+      "branch": "feat/too-close-to-maturity-reason",
+      "depends_on": [
+        "N-0"
+      ],
+      "estimated_prod_lines": 110,
+      "design_refs": [
+        "LLD 24.1",
+        "LLD 24.5",
+        "LLD 24.9",
+        "LLD 24.10",
+        "LLD 24.11",
+        "LLD 27.1",
+        "LLD 27.2",
+        "decision 0032"
+      ],
+      "acceptance": [
+        "AC-1 (read side: no value or percent sent for the reason; ytm.status UNAVAILABLE)",
+        "AC-5 (raw value column allowed with the reason: V18 CHECK)",
+        "AC-6 (sorts last)",
+        "AC-7 (log count field)",
+        "AC-8 (OpenAPI ScreenerYieldReason 1.11.0)",
+        "FM: migration lock timeout or wrong constraint name fails the deploy without applying"
+      ],
+      "test_ids": [
+        "U-SCR-42",
+        "U-YLD-13",
+        "U-YLD-14",
+        "I-DB-10",
+        "I-READ-14",
+        "I-SCR-22"
+      ],
+      "nfr": [
+        "logging",
+        "compatibility",
+        "reliability",
+        "performance"
+      ],
+      "status": "blocked",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Preconditions: yield-price-basis D-4 (OpenAPI 1.10.0) merged. Owner confirms before merge: V18 production row count of security_yields read (HLD 6.3, pending); quiet window: no NSDL, BSE or reported-trades job queued or processing, not between 20:00 IST and that day's bhavcopy processing, no recompute-yields or reprocess-sources run. The YieldFigure invariant is asserted under U-SCR-42 and the YieldCounts field under U-YLD-13 (catalogue text to be moved there), so U-YLD-36 and U-YLD-38 belong wholly to N-2. Whichever of N-1 and schedule-partial-as-final D-1b merges second updates the expected log lines. load.yml runs (db/migration). Updates implementation-status.md. Owner stop: the owner confirms the quiet window and the V18 row count before the merge.",
+      "blocked_reason": "read OpenAPI 1.10.0 (yield-price-basis D-4) not merged"
+    },
+    {
+      "id": "N-2",
+      "title": "MaturityProximityRule, ContainedCalculation, finalRedemptionDate, calculation version 4",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S-DPS-RULE",
+      "branch": "feat/too-close-to-maturity",
+      "depends_on": [
+        "N-1"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "LLD 24.1",
+        "LLD 24.7",
+        "LLD 24.9",
+        "LLD 26.4 step 5",
+        "LLD 27.3",
+        "LLD 27.4",
+        "decision 0032"
+      ],
+      "acceptance": [
+        "AC-1",
+        "AC-2",
+        "AC-3 (90/91/92 boundaries, settlement date, shared final redemption)",
+        "AC-4 (price-basis decisions unchanged)",
+        "AC-5 (raw value stored)",
+        "AC-7 (YieldComputation{Outcome=TOO_CLOSE_TO_MATURITY}, no alarm)",
+        "FM: rule defect contained as CALCULATION_ERROR per summary"
+      ],
+      "test_ids": [
+        "U-YLD-35",
+        "U-YLD-36",
+        "U-YLD-37",
+        "U-YLD-38",
+        "U-YLD-39",
+        "U-ARCH-05",
+        "I-YLD-15",
+        "I-YLD-07"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "reliability",
+        "performance",
+        "compatibility",
+        "config"
+      ],
+      "status": "blocked",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Branch from main after the PR that sets VERSION 3 merged (not stacked on N-1). Merge holds: N-1's Deploy and Smoke succeeded on its merge commit; W-1's Deploy and S-WEB-01 succeeded (a merge hold, not a DAG edge); schedule-partial-as-final D-2 merged with its version 3 recompute recorded; no Deploy running or pending; no recompute running; not between 20:00 and 22:00 IST. I-YLD-15 asserts the YieldComputation{Outcome=TOO_CLOSE_TO_MATURITY} metric dimension. Config: calculation version 4. Golden and real-bond fixtures go to calculationVersion 4; new fixtures INE08XP07449 and INE681R08125. Rollback: revert N-2 (back to version 3) and rerun the recompute. Updates implementation-status.md. Config: MaturityProximityRule.MINIMUM_DAYS = 91 (LLD 24.10).",
+      "blocked_reason": "the PR that sets VERSION 3 (schedule-partial-as-final D-1b or its activation PR) not merged"
+    },
+    {
+      "id": "R-RECOMPUTE",
+      "title": "Owner: Recompute yields on main to version 4",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-RECOMPUTE",
+      "branch": "owner-only/R-RECOMPUTE-no-branch",
+      "depends_on": [
+        "N-2"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "LLD 24.8",
+        "LLD 27.4"
+      ],
+      "acceptance": [
+        "AC-9 (part): the last batch answers done=true; a details sample shows calculationVersion 4; the TOO_CLOSE_TO_MATURITY record count is recorded (a record count, not bonds); CALCULATION_ERROR did not rise"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Owner only. After N-2 Deploy and Smoke green and no deploy pending; recompute-yields.yml on main with after_isin empty; not between 20:00 and 22:00 IST. Owner stop. Nothing merges to DPS main while it runs."
+    },
+    {
+      "id": "R-CHECK",
+      "title": "Owner: per-bond production check of AC-9",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R-CHECK",
+      "branch": "owner-only/R-CHECK-no-branch",
+      "depends_on": [
+        "R-RECOMPUTE"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "plan R-CHECK",
+        "LLD 27.4"
+      ],
+      "acceptance": [
+        "AC-9: each of about 94 analysed bonds plus screener rows under four months: latest BSE summary settling under 91 days answers reason TOO_CLOSE_TO_MATURITY with no value, sorts last with sort=ytm; exceptions recorded; site shows 'Too close to maturity' for INE08XP07449"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "The orchestrator runs the public reads (GET https://bonds.kagent.app/v1/screener/bonds/{isin}, list sort=ytm) at least 60 minutes after R-RECOMPUTE's last batch, records the start time, rechecks every exception against the bond's details, and brings the results to the owner; bond count and exceptions go in the plan."
+    },
+    {
+      "id": "N-3",
+      "title": "Close: move plan and requirement to completed, update status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S-DPS-CLOSE",
+      "branch": "docs/yield-near-maturity-close",
+      "depends_on": [
+        "R-CHECK",
+        "W-2"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "plan N-3"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Last task. Bond-yield precedent: record R-RECOMPUTE and R-CHECK results, fill the PR table with PRs and merge commits, move plan and requirement to docs/plans/completed/, repoint links, update implementation-status.md."
+    },
+    {
+      "id": "W-0",
+      "title": "Web design documents: LLD 4.2 and 5, decision 0020, test IDs, plan",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "S-WEB-DESIGN",
+      "branch": "docs/yield-near-maturity-web",
+      "depends_on": [
+        "N-0"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 4.2, 5",
+        "docs/decisions/0020-too-close-to-maturity-text.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/59",
+      "reviewed_sha": null
+    },
+    {
+      "id": "W-1",
+      "title": "Resync read OpenAPI 1.11.0 and add 'Too close to maturity' text",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "S-WEB",
+      "branch": "feat/too-close-to-maturity-text",
+      "depends_on": [
+        "W-0",
+        "N-1"
+      ],
+      "estimated_prod_lines": 30,
+      "design_refs": [
+        "bond-screener-web LLD 4.2",
+        "bond-screener-web LLD 5",
+        "decision 0020"
+      ],
+      "acceptance": [
+        "AC-8: short 'Too close to maturity'; long text without a day count; ships and deploys before N-2"
+      ],
+      "test_ids": [
+        "U-WEB-49",
+        "I-WEB-28",
+        "U-WEB-36",
+        "C-WEB-01",
+        "C-WEB-02"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "blocked",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Precondition: bond-page-data web resync and yield-price-basis W-1 (1.10.0) merged here. make check-contracts DPS_DIR=<checkout> as PR evidence. Deploy and S-WEB-01 must succeed before N-2 merges. Rollback only after the service reverted N-2 and recomputed.",
+      "blocked_reason": "web resync to 1.10.0 (yield-price-basis W-1, after bond-page-data W-1) not merged"
+    },
+    {
+      "id": "W-2",
+      "title": "Web close: move plan to completed, update status file",
+      "repo": "bond-screener-web",
+      "type": "docs",
+      "stack": "S-WEB-CLOSE",
+      "branch": "docs/yield-near-maturity-web-close",
+      "depends_on": [
+        "W-1",
+        "R-CHECK"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "web plan W-2"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "After R-CHECK, before N-3. Record the result, fill the PR table with merge commits, move the web plan to docs/plans/completed/, repoint lead links to data-processing-service docs/plans/completed/yield-near-maturity.md, update the status file."
+    }
+  ]
+}
