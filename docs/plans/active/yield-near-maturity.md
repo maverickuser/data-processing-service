@@ -1,6 +1,6 @@
 # Too close to maturity
 
-Status: design written 2026-12-24; G2 passed 2026-12-24 (branch `docs/yield-near-maturity` from `main` at `b255056`).
+Status: design written 2026-12-24; G2 passed 2026-12-24 (branch `docs/yield-near-maturity` rebased on `main` at `d83b7a3`, after decision 0031's D-0, #173); G3 passed 2026-12-24; N-0 is PR #174.
 
 Goal: a yield figure whose record settles fewer than 91 calendar days before the bond's final redemption shows the reason `TOO_CLOSE_TO_MATURITY` ("Too close to maturity") instead of a noisy number or "Unusual price", for all three figures, without changing any price-basis decision; calculation version 4, released after schedule-partial-as-final's version 3 with its own recompute.
 
@@ -56,7 +56,7 @@ Procedure:
 
 ## Task DAG
 
-Source: [tasks.json](yield-near-maturity/tasks.json), validated with `dag.py validate` (0 errors; the warnings are the two owner release tasks and single-task stacks, deliberate because each PR branches from `main`). Blocked on external preconditions (each task's `blocked_reason`): N-0 on schedule-partial-as-final D-0; N-1 on read OpenAPI 1.10.0 (yield-price-basis D-4); W-1 on the web resync to 1.10.0; N-2 on the PR that sets VERSION 3. W-1 deployed is a merge hold on N-2, not a graph edge.
+Source: [tasks.json](yield-near-maturity/tasks.json), validated with `dag.py validate` (0 errors; the warnings are the two owner release tasks and single-task stacks, deliberate because each PR branches from `main`). Blocked on external preconditions (each task's `blocked_reason`): N-1 on read OpenAPI 1.10.0 (yield-price-basis D-4); W-1 on the web resync to 1.10.0; N-2 on the PR that sets VERSION 3. W-1 deployed is a merge hold on N-2, not a graph edge.
 
 ```mermaid
 flowchart TD
@@ -98,7 +98,7 @@ flowchart TD
   N-1 --> W-1
   W-1 --> W-2
   R-CHECK --> W-2
-  class N-0,N-1,N-2,W-1 blocked
+  class N-1,N-2,W-1 blocked
   classDef merged fill:#d3f9d8,stroke:#2b8a3e
   classDef approved fill:#e7f5ff,stroke:#1971c2
   classDef pr_open fill:#fff9db,stroke:#e67700

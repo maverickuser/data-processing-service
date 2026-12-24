@@ -2,7 +2,7 @@
 
 Status: approved (G2 passed 2026-12-24) · Requirement: [requirement.md](../plans/active/yield-near-maturity/requirement.md) (G1 approved 2026-12-24) · Plan: [yield-near-maturity.md](../plans/active/yield-near-maturity.md) · Decision: [0032](../decisions/0032-too-close-to-maturity.md) · Web decision: bond-screener-web 0020
 
-This document is authoritative for the cross-repository design of the feature. Each repository's LLD is authoritative for its behaviour: this repository's [LLD](structured-file-processing-lld.md) sections 24.1, 24.5 ("Too close to maturity"), 24.6, 24.7, 24.9, 26.4 step 5 and section 27; bond-screener-web's LLD sections 4.2 ("Yield: wording") and 5.
+This document is authoritative for the cross-repository design of the feature. Each repository's LLD is authoritative for its behaviour: this repository's [LLD](structured-file-processing-lld.md) sections 20.6, 20.7, 22.1, 24.1, 24.5 ("Too close to maturity"), 24.6, 24.7, 24.9, 24.10, 26.4 step 5 and section 27; bond-screener-web's LLD sections 4.2 ("Yield: wording") and 5.
 
 ## 1. Problem and goals
 
@@ -21,7 +21,7 @@ Close to redemption, annualising the small gap between price and redemption valu
 
 ## 3. Context
 
-`BondYieldCalculator.calculate` (LLD 24.1, 24.5) builds a record from `YieldCashFlows` (24.3), solves each figure (24.6) and applies `YieldRange` in its private `solved` step. `ContainedCalculation` wraps it for every write path (bhavcopy, NSDL, reported trades, recompute; 24.7). `PriceBasisDecider` step 5 (26.4) calls `calculate` directly and reads the XIRR's `OUT_OF_RANGE` on `CLEAN` against a shown XIRR on `DIRTY`. The screener reads `security_yields` with its own SQL (20.9, 20.12) and sends a value only without a reason. V15's checks allow a value only with `OUT_OF_RANGE`. The parallel feature schedule-partial-as-final (decision 0031, in design) adds the shared `FinalRedemption` rule (24.3 step 2a) and sets calculation version 3.
+`BondYieldCalculator.calculate` (LLD 24.1, 24.5) builds a record from `YieldCashFlows` (24.3), solves each figure (24.6) and applies `YieldRange` in its private `solved` step. `ContainedCalculation` wraps it for every write path (bhavcopy, NSDL, reported trades, recompute; 24.7). `PriceBasisDecider` step 5 (26.4) calls `calculate` directly and reads the XIRR's `OUT_OF_RANGE` on `CLEAN` against a shown XIRR on `DIRTY`. The screener reads `security_yields` with its own SQL (20.9, 20.12) and sends a value only without a reason. V15's checks allow a value only with `OUT_OF_RANGE`. The parallel feature schedule-partial-as-final (decision 0031, accepted and on `main` since #173) adds the shared `FinalRedemption` rule (24.3 step 2a) and sets calculation version 3.
 
 ## 4. Design
 
@@ -132,7 +132,7 @@ Additive OpenAPI minor (1.11.0) and additive migration. Web before DPS's writing
 | Rule defect contained | U-YLD-36, U-YLD-38 | — | — |
 | Performance | — | I-YLD-07 (`load.yml`) | — |
 
-New IDs: this repository U-YLD-35 to U-YLD-39, U-SCR-42, I-YLD-15, I-DB-10, I-READ-14, I-SCR-22 ([testing strategy](../engineering/testing-strategy.md)); bond-screener-web U-WEB-49 and I-WEB-28.
+New IDs: this repository U-YLD-35 to U-YLD-39, U-ARCH-05, U-SCR-42, I-YLD-15, I-DB-10, I-READ-14, I-SCR-22 ([testing strategy](../engineering/testing-strategy.md)); bond-screener-web U-WEB-49 and I-WEB-28.
 
 ## 8. Rollout and merge order
 
@@ -159,7 +159,7 @@ No feature flag: the calculation version is the switch. Rollback: revert N-2, wh
 | V18 waits on the lock during a job | `lock_timeout` 10 s and the owner's quiet window; a timeout fails and is rerun |
 | Records between N-2's deploy and the recompute mix rules | The recompute follows Smoke; the read API sends `calculationVersion` |
 | Two full recomputes close together (version 3, then 4) | Each is resumable and idempotent, runs outside 20:00–22:00 IST; version 4 changes only near-maturity figures |
-| Text conflicts with the parallel LLD edits (24.1, 24.7, 24.9) | N-0 is rebased on schedule-partial-as-final's D-0 before merging |
+| Text conflicts with the parallel LLD edits (24.1, 24.7, 24.9) | Done: N-0 was rebased on schedule-partial-as-final's D-0 (#173) before merging |
 | A bond near redemption with a correct price loses a meaningful yield | Accepted by the owner at G1; the 91-day threshold is the 1-point swing of the same-price tolerance |
 | `OUT_OF_RANGE` audit information is overwritten near maturity | The raw value is kept; the range can be recomputed from it offline |
 

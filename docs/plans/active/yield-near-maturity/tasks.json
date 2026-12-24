@@ -110,11 +110,10 @@
       "nfr": [
         "runbook"
       ],
-      "status": "blocked",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/174",
       "reviewed_sha": null,
-      "notes": "Precondition: schedule-partial-as-final D-0 merged; rebase onto it and rewrite the version text in place (24.1 VERSION 4; 24.7 '4 since decision 0032; 3 since decision 0031; 2 since decision 0029; 1 before'; 26.5 likewise). No code. On the rebase, LLD 24.9 and 27.1 list the log fields in the order calculationError, tooCloseToMaturity, partialAsFinal, scaledAmounts, lowRedemptionTotal, durationMs. Runbook text: LLD 27.4 and 24.8 'Afterwards'.",
-      "blocked_reason": "schedule-partial-as-final D-0 (FinalRedemption, decision 0031) not merged"
+      "notes": "Precondition: schedule-partial-as-final D-0 merged; rebase onto it and rewrite the version text in place (24.1 VERSION 4; 24.7 '4 since decision 0032; 3 since decision 0031; 2 since decision 0029; 1 before'; 26.5 likewise). No code. On the rebase, LLD 24.9 and 27.1 list the log fields in the order calculationError, tooCloseToMaturity, partialAsFinal, scaledAmounts, lowRedemptionTotal, durationMs. Runbook text: LLD 27.4 and 24.8 'Afterwards'."
     },
     {
       "id": "N-1",
@@ -311,8 +310,8 @@
       "acceptance": [],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/59",
       "reviewed_sha": null
     },
     {
