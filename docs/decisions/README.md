@@ -35,6 +35,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0027 — Ingest BSE's reported trades (`icdm`) as a dataset](0027-bse-reported-trades-dataset.md)
 - [0028 — Decide each bond's price basis](0028-bond-price-basis.md)
 - [0029 — Yield calculation version 2: price basis, cumulative rule and validation](0029-yield-calculation-version-2.md)
+- [0030 — A yield-range step for the price basis, and a relaxed validation target](0030-price-basis-range-step-and-validation-target.md)
 
 ## Template
 

@@ -54,7 +54,8 @@ class PriceBasisDeciderTest {
           interest("2029-09-01", "50.00"),
           full("2029-09-01", "1000.00"));
 
-  private final PriceBasisDecider decider = new PriceBasisDecider();
+  private final PriceBasisDecider decider =
+      new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
 
   // ---- U-YLD-20: votes ----
 
@@ -596,6 +597,128 @@ class PriceBasisDeciderTest {
       assertThat(again).isEqualTo(first);
       assertThat(again.evidenceEquals(first)).isTrue();
     }
+  }
+
+  // ---- U-YLD-20 (extended, D-2a4): the range step ----
+
+  /** 10% half-yearly on 1,000, one coupon left: 1,050 due 2026-09-01. */
+  private static final YieldInputs LAST_COUPON =
+      inputs(
+          "2025-09-01",
+          "2026-09-01",
+          interest("2026-03-01", "50.00"),
+          interest("2026-09-01", "50.00"),
+          full("2026-09-01", "1000.00"));
+
+  /** Settles 2026-08-04: A = 50 × 156 ÷ 184 = 42.39, a = 4.24 per ₹100. */
+  private static final LocalDate RANGE_DAY = tradeDayBefore(date("2026-08-04"));
+
+  @Test
+  void rangeStepDecidesDirtyWhenOnlyTheDirtyXirrIsInRangeAndNoVoteOpposes() {
+    // On CLEAN the dirty price 1,082.39 is above the 1,050 due in 28 days: about −33%.
+    PriceBasisDecision decision =
+        decider.decide(LAST_COUPON, List.of(day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null)));
+
+    assertThat(decision.basis()).isEqualTo(PriceBasis.DIRTY);
+    assertThat(decision.source()).isEqualTo(PriceBasisSource.INFERRED);
+    assertThat(decision.evidenceThrough()).isEqualTo(RANGE_DAY);
+    assertThat(decision.inferredPoints()).isZero();
+  }
+
+  @Test
+  void rangeStepDecidesNothingWhenTheCleanXirrIsInRange() {
+    PriceBasisDecision decision =
+        decider.decide(LAST_COUPON, List.of(day(RANGE_DAY, "990.00", "1000.00", 1, 1, null)));
+
+    assertThat(decision).isEqualTo(cleanDefault(RANGE_DAY));
+  }
+
+  @Test
+  void rangeStepDecidesNothingWhenTheDirtyXirrIsOutOfRangeToo() {
+    PriceBasisDecision decision =
+        decider.decide(LAST_COUPON, List.of(day(RANGE_DAY, "1100.00", "1000.00", 1, 1, null)));
+
+    assertThat(decision).isEqualTo(cleanDefault(RANGE_DAY));
+  }
+
+  @Test
+  void rangeStepReadsOnlyTheLatestBuildingDay() {
+    LocalDate later = next(RANGE_DAY);
+    PriceBasisDecision decision =
+        decider.decide(
+            LAST_COUPON,
+            List.of(
+                day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null),
+                day(later, "990.00", "1000.00", 1, 1, null)));
+
+    assertThat(decision).isEqualTo(cleanDefault(later));
+  }
+
+  @Test
+  void rangeStepIsBlockedByOneOpposingCleanVoteButNotByOneDirtyVote() {
+    LocalDate earlier = tradeDayBefore(date("2026-07-01"));
+    BasisEvidenceDay cleanVote = day(earlier, "1000.00", "1000.00", 10, 3, "100.00");
+    BasisEvidenceDay dirtyVote = dirtyVote(LAST_COUPON, earlier);
+    BasisEvidenceDay latest = day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null);
+
+    PriceBasisDecision opposed = decider.decide(LAST_COUPON, List.of(cleanVote, latest));
+    PriceBasisDecision agreed = decider.decide(LAST_COUPON, List.of(dirtyVote, latest));
+
+    assertThat(opposed.basis()).isEqualTo(PriceBasis.CLEAN);
+    assertThat(opposed.source()).isEqualTo(PriceBasisSource.DEFAULT);
+    assertThat(opposed.sourceCleanDays()).isEqualTo(1);
+    assertThat(agreed.basis()).isEqualTo(PriceBasis.DIRTY);
+    assertThat(agreed.source()).isEqualTo(PriceBasisSource.INFERRED);
+    assertThat(agreed.sourceDirtyDays()).isEqualTo(1);
+  }
+
+  @Test
+  void rangeStepNeverOverridesSourceDecision() {
+    BasisEvidenceDay first =
+        day(tradeDayBefore(date("2026-07-01")), "1000.00", "1000.00", 10, 3, "100.00");
+    BasisEvidenceDay second =
+        day(tradeDayBefore(date("2026-07-02")), "1000.00", "1000.00", 10, 3, "100.00");
+    BasisEvidenceDay latest = day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null);
+
+    PriceBasisDecision decision = decider.decide(LAST_COUPON, List.of(first, second, latest));
+
+    assertThat(decision.basis()).isEqualTo(PriceBasis.CLEAN);
+    assertThat(decision.source()).isEqualTo(PriceBasisSource.SOURCE);
+  }
+
+  @Test
+  void rangeStepNeedsAccruedOfAtLeastOnePerHundredOnTheLatestDay() {
+    BasisEvidenceDay latest = day(RANGE_DAY, "1040.00", "1000.00", 1, 1, null);
+    LocalDate settlement = SettlementDate.of(RANGE_DAY);
+
+    assertThat(
+            decider.outOfRangeOnlyClean(
+                LAST_COUPON, Point.of(latest, settlement, null, new BigDecimal("10.00"))))
+        .isTrue();
+    assertThat(
+            decider.outOfRangeOnlyClean(
+                LAST_COUPON, Point.of(latest, settlement, null, new BigDecimal("9.9999"))))
+        .isFalse();
+  }
+
+  @Test
+  void rangeStepNeverDecidesCumulativeBond() {
+    YieldInputs cumulative =
+        inputs(
+            "2023-09-01",
+            "2026-09-01",
+            interest("2026-09-01", "331.00"),
+            full("2026-09-01", "1000.00"));
+
+    PriceBasisDecision decision =
+        decider.decide(cumulative, List.of(day(RANGE_DAY, "1300.00", "1000.00", 1, 1, null)));
+
+    assertThat(decision.basis()).isEqualTo(PriceBasis.ACCRETED);
+  }
+
+  private static PriceBasisDecision cleanDefault(LocalDate through) {
+    return new PriceBasisDecision(
+        PriceBasis.CLEAN, PriceBasisSource.DEFAULT, through, 0, 0, 0, null, null);
   }
 
   // ---- fixtures ----

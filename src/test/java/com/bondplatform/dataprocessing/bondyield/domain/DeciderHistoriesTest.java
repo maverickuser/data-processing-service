@@ -26,7 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class DeciderHistoriesTest {
 
-  private final PriceBasisDecider decider = new PriceBasisDecider();
+  private final PriceBasisDecider decider =
+      new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
 
   /** The decision each bond's whole history gives, as {@code basis/source clean:dirty points}. */
   private static final Map<String, String> DECIDED =

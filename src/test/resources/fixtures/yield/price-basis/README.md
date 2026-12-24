@@ -1,6 +1,6 @@
 # Price basis validation against BSE's yields (LLD 26.10, U-YLD-26, AC-8)
 
-An offline harness, not a CI gate. `PriceBasisValidationTest` (JUnit tag `validation`) reads `inputs.csv`, decides each bond with the real `PriceBasisDecider`, computes the version 2 XIRR with the real `BondYieldCalculator`, writes `target/price-basis-validation.md` and asserts the owner's target on population (c). Only `make test-validation` runs it; `make test-unit` and CI exclude the tag.
+An offline harness, not a CI gate. `PriceBasisValidationTest` (JUnit tag `validation`) reads `inputs.csv`, decides each bond with the real `PriceBasisDecider`, computes the version 2 XIRR with the real `BondYieldCalculator`, writes `target/price-basis-validation.md` and asserts the owner's target on population (c) (relaxed at R-VALIDATE on 2026-12-24: median at most 20 bp, at least 60% within 25 bp; first target median at most 10 bp, at least 80%) and that the decider's range step (26.4 step 5) decides exactly the bonds item 7 computes. Only `make test-validation` runs it; `make test-unit` and CI exclude the tag.
 
 ## Inputs
 
@@ -15,7 +15,11 @@ make test-validation
 
 "Version 1" in the report is the version 1 price convention (every close clean) on the version 2 calculator, so it uses the version 2 cumulative rule; the version 1 calculator is no longer on `main`.
 
-## Results of 2026-12-23 (copy of target/price-basis-validation.md)
+## Results of 2026-12-24, after D-2a4 (copy of target/price-basis-validation.md)
+
+Same `inputs.csv` (re-extracted from R-DATA-1-20261222 and R-DATA-2-20261223 on 2026-12-24: byte-identical). With the range step as step 5 of the rule: population (c) 16.66 bp, 63.7% within 25 bp, target **met**; the range step decides 19 bonds `DIRTY`/`INFERRED` (21 meet its conditions, 2 of them already `DIRTY`/`SOURCE`, none contradicted by a `SOURCE` decision); `INE027E07AL1` is `DIRTY`/`INFERRED` by step 5. The holdout now runs steps 2, 4 and 5 without reported prices: 2 agreements (both by step 5), 0 disagreements, 10 undecided.
+
+The first run (2026-12-23, before the range step) gave population (c) 16.62 bp, 63.5% within 25 bp (version 1 convention 17.58 bp, 62.1%), steps 1: 196, 2: 153, 3: 12, 4: 2, 5 (default): 515, holdout 0 agreements of 12, target missed against median at most 10 bp and 80%. Owner evidence at R-VALIDATE: best basis per day 8.71 bp / 81.3%; nearest-price basis 9.73 bp / 79.3%; the |a| ≥ 1 subset 24.07 bp / 54.8%; the XIRR at BSE's own weighted price matches BSE within 0.51 bp median, so the residual is mostly the `fgroup` close against BSE's weighted price, not the basis.
 
 # Price basis validation (U-YLD-26, LLD 26.10)
 
@@ -26,21 +30,20 @@ Gaps: |version 2 XIRR on the fgroup close − BSE's weighted average yield|, bp;
 
 | rules | days | compared | median abs gap bp | within 25 bp |
 |---|---|---|---|---|
-| version 2, decided basis | 199 | 192 | 16.62 | 63.5% |
+| version 2, decided basis | 199 | 193 | 16.66 | 63.7% |
 | version 1 price convention | 199 | 190 | 17.58 | 62.1% |
 
-Target: median ≤ 10 bp and at least 80% within 25 bp: **missed**.
+Target: median ≤ 20 bp and at least 60% within 25 bp: **met**.
 
 ## 2. Basis agreement on (c)
 
-Agreeing days 106 of 199 (53.3%).
+Agreeing days 107 of 199 (53.8%).
 
 - `INE01CYA7450` CLEAN/DEFAULT 3 days
 - `INE01YL07334` CLEAN/DEFAULT 1 day
 - `INE01YL07409` CLEAN/DEFAULT 2 days
 - `INE01ZK08620` CLEAN/DEFAULT 2 days
 - `INE020B07HS2` DIRTY/SOURCE 5 days
-- `INE027E07BC8` CLEAN/DEFAULT 1 day
 - `INE039A09MD2` CLEAN/DEFAULT 1 day
 - `INE03K307223` CLEAN/DEFAULT 2 days
 - `INE049A08022` CLEAN/DEFAULT 1 day
@@ -93,7 +96,7 @@ Agreeing days 106 of 199 (53.3%).
 
 ## 3. Inference holdout (reported prices withheld)
 
-SOURCE decisions 12: agreements 0, disagreements 0, undecided 12.
+SOURCE decisions 12: agreements 2, disagreements 0, undecided 10.
 
 | ISIN | decision clean:dirty | withheld | points | β | σβ | outcome |
 |---|---|---|---|---|---|---|
@@ -101,11 +104,11 @@ SOURCE decisions 12: agreements 0, disagreements 0, undecided 12.
 | `INE01HV07627` | CLEAN/SOURCE 5:0 | CLEAN/DEFAULT | 9 | -0.1479 | 0.2665 | undecided |
 | `INE01YL07466` | DIRTY/SOURCE 0:13 | CLEAN/DEFAULT | 0 | null | null | undecided |
 | `INE020B07HS2` | DIRTY/SOURCE 0:7 | CLEAN/DEFAULT | 39 | 0.8054 | 0.1268 | undecided |
-| `INE04VS07370` | DIRTY/SOURCE 0:2 | CLEAN/DEFAULT | 0 | null | null | undecided |
+| `INE04VS07370` | DIRTY/SOURCE 0:2 | DIRTY/INFERRED | 0 | null | null | agrees |
 | `INE180C07338` | DIRTY/SOURCE 0:5 | CLEAN/DEFAULT | 0 | null | null | undecided |
 | `INE229U07160` | CLEAN/SOURCE 3:0 | CLEAN/DEFAULT | 0 | null | null | undecided |
 | `INE229U07186` | CLEAN/SOURCE 2:0 | CLEAN/DEFAULT | 0 | null | null | undecided |
-| `INE248U07EW8` | DIRTY/SOURCE 0:3 | CLEAN/DEFAULT | 0 | null | null | undecided |
+| `INE248U07EW8` | DIRTY/SOURCE 0:3 | DIRTY/INFERRED | 0 | null | null | agrees |
 | `INE306N07LM5` | DIRTY/SOURCE 0:3 | CLEAN/DEFAULT | 0 | null | null | undecided |
 | `INE549K07GQ7` | CLEAN/SOURCE 2:0 | CLEAN/DEFAULT | 0 | null | null | undecided |
 | `INE549K07HJ0` | DIRTY/SOURCE 0:2 | CLEAN/DEFAULT | 0 | null | null | undecided |
@@ -153,7 +156,7 @@ Days with c, w above 0 and a ≥ 1.0: 119; clean votes 23, dirty votes 55, no vo
 
 | rules | days | compared | median abs gap bp | within 25 bp |
 |---|---|---|---|---|
-| version 2, decided basis | 798 | 694 | 63.17 | 24.9% |
+| version 2, decided basis | 798 | 695 | 63.09 | 25.0% |
 | version 1 price convention | 798 | 689 | 70.47 | 23.4% |
 
 ## 6. Decisions per step, and bonds beyond 25 bp on (c)
@@ -166,7 +169,8 @@ Days with c, w above 0 and a ≥ 1.0: 119; clean votes 23, dirty votes 55, no vo
 | step 3 DIRTY/SOURCE | 8 |
 | step 4 CLEAN/INFERRED | 1 |
 | step 4 DIRTY/INFERRED | 1 |
-| step 5 CLEAN/DEFAULT | 515 |
+| step 5 DIRTY/INFERRED | 19 |
+| step 6 CLEAN/DEFAULT | 496 |
 
 Bonds of (c) with a version 2 gap above 25 bp:
 
@@ -215,37 +219,37 @@ Bonds of (c) with a version 2 gap above 25 bp:
 | `INE964R07192` | CLEAN/DEFAULT | 1 / 6 | 30.24 |
 | `INE998Y07212` | CLEAN/DEFAULT | 1 / 1 | 30.43 |
 
-## 7. Range step (plan Q3 (B), not part of the rule)
+## 7. Range step (plan Q3 (B), step 5 of the rule since D-2a4)
 
-Would decide `DIRTY`: 21 bonds. Bonds meeting the price conditions that a `SOURCE` `CLEAN` decision contradicts (so excluded by the no-opposing-vote condition): 0.
+The rule's step 5 decides 19 bonds `DIRTY`/`INFERRED` (the bonds below that no earlier step decided). Would decide `DIRTY`: 21 bonds. Bonds meeting the price conditions that a `SOURCE` `CLEAN` decision contradicts (so excluded by the no-opposing-vote condition): 0.
 
 | ISIN | latest building day | a | decision | XIRR on CLEAN | XIRR on DIRTY |
 |---|---|---|---|---|---|
-| `INE027E07AL1` | 2026-12-17 | 6.1240 | CLEAN/DEFAULT | -0.0837 | 0.0901 |
-| `INE027E07BC8` | 2026-12-04 | 8.2710 | CLEAN/DEFAULT | -0.7771 | 0.2041 |
-| `INE039A09OA4` | 2026-11-17 | 8.1302 | CLEAN/DEFAULT | -0.5773 | 0.1762 |
-| `INE039A09OM9` | 2026-10-30 | 7.2019 | CLEAN/DEFAULT | -0.1624 | 0.0173 |
+| `INE027E07AL1` | 2026-12-17 | 6.1240 | DIRTY/INFERRED | -0.0837 | 0.0901 |
+| `INE027E07BC8` | 2026-12-04 | 8.2710 | DIRTY/INFERRED | -0.7771 | 0.2041 |
+| `INE039A09OA4` | 2026-11-17 | 8.1302 | DIRTY/INFERRED | -0.5773 | 0.1762 |
+| `INE039A09OM9` | 2026-10-30 | 7.2019 | DIRTY/INFERRED | -0.1624 | 0.0173 |
 | `INE04VS07370` | 2026-12-08 | 7.0788 | DIRTY/SOURCE | -0.1268 | 0.1037 |
-| `INE121A07RO8` | 2026-11-09 | 7.6850 | CLEAN/DEFAULT | -0.4759 | 0.0750 |
-| `INE148I07LC2` | 2026-10-23 | 7.4250 | CLEAN/DEFAULT | -0.1878 | 0.1434 |
-| `INE148I07RN6` | 2026-12-08 | 9.4120 | CLEAN/DEFAULT | -0.7796 | 0.1817 |
-| `INE148I07VW9` | 2026-10-14 | 7.7200 | CLEAN/DEFAULT | -0.2023 | 0.1301 |
-| `INE148I07WE5` | 2026-12-07 | 6.9800 | CLEAN/DEFAULT | -0.1282 | 0.0956 |
+| `INE121A07RO8` | 2026-11-09 | 7.6850 | DIRTY/INFERRED | -0.4759 | 0.0750 |
+| `INE148I07LC2` | 2026-10-23 | 7.4250 | DIRTY/INFERRED | -0.1878 | 0.1434 |
+| `INE148I07RN6` | 2026-12-08 | 9.4120 | DIRTY/INFERRED | -0.7796 | 0.1817 |
+| `INE148I07VW9` | 2026-10-14 | 7.7200 | DIRTY/INFERRED | -0.2023 | 0.1301 |
+| `INE148I07WE5` | 2026-12-07 | 6.9800 | DIRTY/INFERRED | -0.1282 | 0.0956 |
 | `INE248U07EW8` | 2026-12-04 | 8.5040 | DIRTY/SOURCE | -0.4184 | 0.1227 |
-| `INE413U07277` | 2026-10-23 | 8.4660 | CLEAN/DEFAULT | -0.2636 | 0.2107 |
-| `INE477L07AO7` | 2026-12-04 | 8.1030 | CLEAN/DEFAULT | -0.5623 | 0.1692 |
-| `INE530L07954` | 2026-11-05 | 7.9120 | CLEAN/DEFAULT | -0.2654 | 0.1241 |
-| `INE530L07AF1` | 2026-12-08 | 6.5070 | CLEAN/DEFAULT | -0.0667 | 0.1288 |
-| `INE532F07GO8` | 2026-12-14 | 8.4590 | CLEAN/DEFAULT | -0.4737 | 0.0409 |
-| `INE549K07BS4` | 2026-12-17 | 7.6510 | CLEAN/DEFAULT | -0.3498 | 0.1384 |
-| `INE549K07EE8` | 2026-12-17 | 2.4590 | CLEAN/DEFAULT | -0.0615 | -0.0338 |
-| `INE549K07FC9` | 2026-12-18 | 8.8850 | CLEAN/DEFAULT | -0.7361 | 0.1056 |
-| `INE549K08210` | 2026-11-23 | 6.5410 | CLEAN/DEFAULT | -0.0862 | 0.1128 |
-| `INE859C07220` | 2026-12-11 | 1.4913 | CLEAN/DEFAULT | -0.0519 | 0.0947 |
+| `INE413U07277` | 2026-10-23 | 8.4660 | DIRTY/INFERRED | -0.2636 | 0.2107 |
+| `INE477L07AO7` | 2026-12-04 | 8.1030 | DIRTY/INFERRED | -0.5623 | 0.1692 |
+| `INE530L07954` | 2026-11-05 | 7.9120 | DIRTY/INFERRED | -0.2654 | 0.1241 |
+| `INE530L07AF1` | 2026-12-08 | 6.5070 | DIRTY/INFERRED | -0.0667 | 0.1288 |
+| `INE532F07GO8` | 2026-12-14 | 8.4590 | DIRTY/INFERRED | -0.4737 | 0.0409 |
+| `INE549K07BS4` | 2026-12-17 | 7.6510 | DIRTY/INFERRED | -0.3498 | 0.1384 |
+| `INE549K07EE8` | 2026-12-17 | 2.4590 | DIRTY/INFERRED | -0.0615 | -0.0338 |
+| `INE549K07FC9` | 2026-12-18 | 8.8850 | DIRTY/INFERRED | -0.7361 | 0.1056 |
+| `INE549K08210` | 2026-11-23 | 6.5410 | DIRTY/INFERRED | -0.0862 | 0.1128 |
+| `INE859C07220` | 2026-12-11 | 1.4913 | DIRTY/INFERRED | -0.0519 | 0.0947 |
 
 ## 8. The AC-5 bond, `INE027E07AL1`
 
-Decision CLEAN/DEFAULT, step 5, clean:dirty votes 0:0, points 0, β null, σβ null, evidence through 2026-12-17.
+Decision DIRTY/INFERRED, step 5, clean:dirty votes 0:0, points 0, β null, σβ null, evidence through 2026-12-17.
 
 | trade date | builds | c | a | w (icdm) | r | vote | gap v2 bp |
 |---|---|---|---|---|---|---|---|

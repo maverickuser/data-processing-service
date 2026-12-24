@@ -58,7 +58,7 @@ class ReviewPriceBasesTest {
           bases,
           store,
           new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver())),
-          new PriceBasisDecider());
+          new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver())));
 
   @BeforeEach
   void seedTheBond() {
@@ -266,7 +266,11 @@ class ReviewPriceBasesTest {
             });
     ReviewPriceBases contained =
         new ReviewPriceBases(
-            inputs, bases, store, new ContainedCalculation(calculator), new PriceBasisDecider());
+            inputs,
+            bases,
+            store,
+            new ContainedCalculation(calculator),
+            new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver())));
 
     PriceBasisReview result = contained.review(List.of(BOND), inputs.inputs, Set.of(), NOW);
 

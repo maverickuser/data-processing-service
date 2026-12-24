@@ -3,6 +3,9 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
@@ -23,9 +26,9 @@ import org.jspecify.annotations.Nullable;
  * Decides how a bond's BSE close is quoted (LLD section 26.4) from its stored inputs only: no
  * coupon or no building day gives {@code CLEAN}/{@code DEFAULT}; a bond cumulative at its latest
  * building day is {@code ACCRETED}/{@code INFERRED}; then BSE's reported clean prices vote ({@code
- * SOURCE}); then the price path is fitted ({@code INFERRED}); otherwise {@code CLEAN}/{@code
- * DEFAULT}. The thresholds are the constants below (section 26.9). Pure and deterministic: the
- * order of the days does not matter.
+ * SOURCE}); then the price path is fitted ({@code INFERRED}); then the yield range ({@code
+ * DIRTY}/{@code INFERRED}); otherwise {@code CLEAN}/{@code DEFAULT}. The thresholds are the
+ * constants below (section 26.9). Pure and deterministic: the order of the days does not matter.
  */
 public final class PriceBasisDecider {
 
@@ -66,8 +69,26 @@ public final class PriceBasisDecider {
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
   private static final BigDecimal DAYS_IN_YEAR = BigDecimal.valueOf(365);
 
-  /** Creates the decider; it holds no state. */
-  public PriceBasisDecider() {}
+  /** The two bases the range step computes the XIRR on (step 5). */
+  private static final PriceBasisDecision RANGE_CLEAN = PriceBasisDecision.cleanDefault();
+
+  private static final PriceBasisDecision RANGE_DIRTY =
+      new PriceBasisDecision(
+          PriceBasis.DIRTY, PriceBasisSource.INFERRED, null, 0, 0, 0, null, null);
+
+  /** A placeholder summary key for the range step's XIRRs; the calculation does not read it. */
+  private static final Isin RANGE_PROBE = Isin.of("INE000000001");
+
+  private final BondYieldCalculator calculator;
+
+  /**
+   * Creates the decider; it holds no state.
+   *
+   * @param calculator the calculator whose XIRR the range step reads
+   */
+  public PriceBasisDecider(BondYieldCalculator calculator) {
+    this.calculator = calculator;
+  }
 
   /**
    * Decides one bond's price basis from its inputs and its BSE summaries. Only the days of the
@@ -121,9 +142,37 @@ public final class PriceBasisDecider {
             ? Optional.empty()
             : basisOf(fit.slope(), fit.slopeError())
                 .filter(basis -> (basis == PriceBasis.DIRTY ? clean : dirty) == 0);
-    return inferred.isPresent()
-        ? decision(inferred.get(), PriceBasisSource.INFERRED, through, clean, dirty, fit)
+    if (inferred.isPresent()) {
+      return decision(inferred.get(), PriceBasisSource.INFERRED, through, clean, dirty, fit);
+    }
+    return clean == 0 && outOfRangeOnlyClean(inputs, building.getLast())
+        ? decision(PriceBasis.DIRTY, PriceBasisSource.INFERRED, through, clean, dirty, fit)
         : decision(PriceBasis.CLEAN, PriceBasisSource.DEFAULT, through, clean, dirty, fit);
+  }
+
+  /**
+   * The range step's price conditions on the latest building day (LLD section 26.4, step 5): {@code
+   * a ≥ 1.0} per ₹100, the XIRR of the close on {@code CLEAN} is {@code OUT_OF_RANGE} and on {@code
+   * DIRTY} is shown, each as {@link BondYieldCalculator#calculate} gives it.
+   */
+  boolean outOfRangeOnlyClean(YieldInputs inputs, Point latest) {
+    BigDecimal accrued = latest.accrued();
+    if (accrued == null || accrued.compareTo(MINIMUM_ACCRUED) < 0) {
+      return false;
+    }
+    BasisEvidenceDay day = latest.day();
+    YieldPrices prices =
+        new YieldPrices(
+            RANGE_PROBE,
+            day.tradeDate(),
+            "BSE",
+            day.closePrice(),
+            day.faceValue(),
+            day.tradedVolume(),
+            null);
+    YieldFigure onClean = calculator.calculate(prices, inputs, RANGE_CLEAN).xirr();
+    YieldFigure onDirty = calculator.calculate(prices, inputs, RANGE_DIRTY).xirr();
+    return onClean.reason() == YieldReason.OUT_OF_RANGE && onDirty.reason() == null;
   }
 
   /**
