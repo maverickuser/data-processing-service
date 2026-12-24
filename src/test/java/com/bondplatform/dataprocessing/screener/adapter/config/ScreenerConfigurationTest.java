@@ -51,6 +51,7 @@ class ScreenerConfigurationTest {
         configuration.screenerWarmUp(
             configuration.screenerCopyHolder(
                 configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
+                () -> 0L,
                 clock,
                 new RecordedMetrics()));
 
@@ -72,6 +73,7 @@ class ScreenerConfigurationTest {
     var holder =
         configuration.screenerCopyHolder(
             configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
+            () -> 0L,
             clock,
             new RecordedMetrics());
 

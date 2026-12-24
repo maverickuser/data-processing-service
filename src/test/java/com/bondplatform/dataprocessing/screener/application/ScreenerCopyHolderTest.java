@@ -34,11 +34,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.KeyValuePair;
 import org.springframework.dao.DataAccessException;
@@ -65,9 +67,13 @@ class ScreenerCopyHolderTest {
   private final MovableClock clock = new MovableClock();
   private final FakeSource source = new FakeSource(clock);
   private final RecordedMetrics metrics = new RecordedMetrics();
+  private final FakeGenerations generations = new FakeGenerations();
   private final ScreenerCopyHolder holder =
       new ScreenerCopyHolder(
-          new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock), clock, metrics);
+          new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock),
+          generations,
+          clock,
+          metrics);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final Logger holderLogger = (Logger) LoggerFactory.getLogger(ScreenerCopyHolder.class);
 
@@ -191,6 +197,169 @@ class ScreenerCopyHolderTest {
     assertThat(source.loads).hasValue(4);
   }
 
+  @Test
+  void theGenerationIsReadOnFirstCallAndNotAgainUntilThirtySecondsAfterTheLastTry() {
+    assertThat(generations.reads).isZero();
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofSeconds(30)).minusMillis(1));
+    holder.current();
+    assertThat(generations.reads).isEqualTo(1);
+
+    clock.moveTo(START.plus(Duration.ofSeconds(30)));
+    holder.current();
+
+    assertThat(generations.reads).isEqualTo(2);
+  }
+
+  @Test
+  void unchangedGenerationNeverReloadsAndTheLifetimesStillHold() {
+    holder.current();
+    for (int minute = 1; minute <= 55; minute++) {
+      clock.moveTo(START.plus(Duration.ofMinutes(minute)));
+      assertThat(holder.current().refreshed()).isFalse();
+      assertThat(holder.currentForWarmUp().refreshed()).isFalse();
+    }
+    assertThat(source.loads).hasValue(1);
+    clock.moveTo(START.plus(Duration.ofMinutes(56)));
+    assertThat(holder.currentForWarmUp().refreshed()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void changedGenerationReloadsOnceForRequestAndForWarmUp(boolean warmUp) {
+    final HeldScreenerCopy first = holder.current();
+    generations.value = 1;
+    clock.moveTo(START.plus(Duration.ofSeconds(40)));
+
+    HeldScreenerCopy reloaded = warmUp ? holder.currentForWarmUp() : holder.current();
+    clock.moveTo(START.plus(Duration.ofSeconds(90)));
+    HeldScreenerCopy next = warmUp ? holder.currentForWarmUp() : holder.current();
+
+    assertThat(reloaded.refreshed()).isTrue();
+    assertThat(reloaded.copy()).isNotSameAs(first.copy());
+    assertThat(next.refreshed()).isFalse();
+    assertThat(source.loads).hasValue(2);
+    assertThat(fields(lastLoadedLine())).containsEntry("reason", "dataChanged");
+  }
+
+  @Test
+  void generationAdvancedDuringTheLoadCausesOneFurtherReload() {
+    source.next.add(
+        asOfDate -> {
+          generations.value = 1;
+          return source.load;
+        });
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofSeconds(40)));
+
+    assertThat(holder.current().refreshed()).isTrue();
+    clock.moveTo(START.plus(Duration.ofSeconds(90)));
+    assertThat(holder.current().refreshed()).isFalse();
+    assertThat(source.loads).hasValue(2);
+  }
+
+  @Test
+  void generationAdvancedBetweenReadAndAgeDueLoadCausesOneFurtherReload() {
+    holder.current();
+    clock.moveTo(START.plus(Duration.ofMinutes(60)).minusSeconds(1));
+    holder.current();
+    generations.value = 1;
+    clock.moveTo(START.plus(Duration.ofMinutes(60)).plusSeconds(1));
+    holder.current();
+    assertThat(fields(lastLoadedLine())).containsEntry("reason", "expired");
+
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+
+    assertThat(holder.current().refreshed()).isTrue();
+    clock.moveTo(START.plus(Duration.ofMinutes(62)));
+    assertThat(holder.current().refreshed()).isFalse();
+    assertThat(source.loads).hasValue(3);
+  }
+
+  @Test
+  void expiredCopyWithChangedGenerationIsRequiredAndReportsExpired() {
+    holder.current();
+    generations.value = 1;
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    source.failNextWith(new QueryTimeoutException("timeout"));
+
+    assertThatThrownBy(holder::current).isInstanceOf(ScreenerCopyUnavailableException.class);
+
+    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(fields(lastLoadedLine())).containsEntry("reason", "absent");
+  }
+
+  @Test
+  void failedReadServesTheHeldCopyLogsTheClassOnlyAndIsNotRetriedForThirtySeconds() {
+    final HeldScreenerCopy first = holder.current();
+    generations.failure = new QueryTimeoutException("password=secret");
+    clock.moveTo(START.plus(Duration.ofSeconds(40)));
+
+    assertThat(holder.current().copy()).isSameAs(first.copy());
+    clock.moveTo(START.plus(Duration.ofSeconds(69)));
+    holder.current();
+
+    assertThat(generations.reads).isEqualTo(2);
+    List<ILoggingEvent> warnings =
+        log.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+    assertThat(warnings).hasSize(1);
+    assertThat(warnings.get(0).getFormattedMessage())
+        .isEqualTo("Screener data generation read failed");
+    assertThat(warnings.get(0).getThrowableProxy()).isNull();
+    assertThat(fields(warnings.get(0)))
+        .containsExactlyEntriesOf(Map.of("exceptionClass", QueryTimeoutException.class.getName()));
+    clock.moveTo(START.plus(Duration.ofMinutes(61)));
+    assertThat(holder.current().refreshed()).as("an age-due copy still loads").isTrue();
+  }
+
+  @Test
+  void copyLoadedWithoutAnyValueReadIsReloadedOnceByTheFirstSuccessfulRead() {
+    generations.failure = new QueryTimeoutException("timeout");
+    holder.current();
+    generations.failure = null;
+    clock.moveTo(START.plus(Duration.ofSeconds(40)));
+
+    assertThat(holder.current().refreshed()).isTrue();
+    clock.moveTo(START.plus(Duration.ofSeconds(90)));
+    assertThat(holder.current().refreshed()).isFalse();
+    assertThat(source.loads).hasValue(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void failedDataChangedReloadServesTheHeldCopyAndIsTriedAfterTheNextRead(boolean warmUp) {
+    final HeldScreenerCopy first = holder.current();
+    generations.value = 1;
+    source.failNextWith(new QueryTimeoutException("timeout"));
+    clock.moveTo(START.plus(Duration.ofSeconds(40)));
+
+    HeldScreenerCopy served = warmUp ? holder.currentForWarmUp() : holder.current();
+    clock.moveTo(START.plus(Duration.ofSeconds(60)));
+    holder.current();
+
+    assertThat(served.refreshed()).isFalse();
+    assertThat(served.copy()).isSameAs(first.copy());
+    assertThat(source.loads).hasValue(2);
+    clock.moveTo(START.plus(Duration.ofSeconds(80)));
+    assertThat(holder.current().refreshed()).isTrue();
+    assertThat(holder.loadAttempts()).isEqualTo(3);
+  }
+
+  @Test
+  void programmingErrorInReadOrInDataChangedReloadPropagates() {
+    IllegalStateException bug = new IllegalStateException("bug");
+    generations.failure = bug;
+    assertThatThrownBy(holder::current).isSameAs(bug);
+    generations.failure = null;
+    clock.moveTo(START.plus(Duration.ofSeconds(30)));
+    holder.current();
+    generations.value = 1;
+    source.failNextWith(bug);
+    clock.moveTo(START.plus(Duration.ofSeconds(60)));
+
+    assertThatThrownBy(holder::current).isSameAs(bug);
+  }
+
   static Stream<DataAccessException> loadFailures() {
     return Stream.of(
         new QueryTimeoutException("canceling statement due to statement timeout"),
@@ -296,6 +465,7 @@ class ScreenerCopyHolderTest {
         .containsExactlyInAnyOrderEntriesOf(
             Map.of(
                 "trigger", "request",
+                "reason", "absent",
                 "rows", "0",
                 "durationMs", "1500",
                 "latestTradeDate", "2026-11-27"));
@@ -303,6 +473,7 @@ class ScreenerCopyHolderTest {
         .containsExactlyInAnyOrderEntriesOf(
             Map.of(
                 "trigger", "warmUp",
+                "reason", "expired",
                 "rows", "0",
                 "durationMs", "1500",
                 "latestTradeDate", "2026-11-27",
@@ -444,6 +615,24 @@ class ScreenerCopyHolderTest {
     while (thread.getState() != Thread.State.BLOCKED) {
       assertThat(System.nanoTime()).as("waiting thread blocked").isLessThan(deadline);
       Thread.sleep(1);
+    }
+  }
+
+  /** A counter a test sets, which can fail. */
+  private static final class FakeGenerations implements DataGenerationSource {
+
+    private long value;
+    private int reads;
+    private @Nullable RuntimeException failure;
+
+    @Override
+    public long current() {
+      reads++;
+      RuntimeException thrown = failure;
+      if (thrown != null) {
+        throw thrown;
+      }
+      return value;
     }
   }
 

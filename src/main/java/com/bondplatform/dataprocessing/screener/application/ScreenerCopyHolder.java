@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,10 @@ import org.springframework.dao.DataAccessException;
  * served and the next call loads again; a failed warm-up keeps a copy still within its hour, which
  * requests go on serving until it is due.
  *
+ * <p>A copy is also reloaded when the data generation changed (decision 0033). The counter is read
+ * at most once per {@link #GENERATION_CHECK_INTERVAL}. A failed read, or a failed reload made only
+ * because the counter changed, leaves the held copy in service.
+ *
  * <p>Lambda gives an environment one invocation at a time, so calls never overlap there. The
  * methods are still synchronized, so that concurrent callers (such as tests) never load twice or
  * see a half-replaced copy; uncontended, the lock costs nothing measurable.
@@ -40,17 +45,26 @@ public class ScreenerCopyHolder {
   /** How old a copy may be before the warm-up reloads it, five minutes before its hour ends. */
   public static final Duration WARM_UP_LIFETIME = Duration.ofMinutes(55);
 
+  /** How long the holder waits after a read of the data generation before the next one. */
+  static final Duration GENERATION_CHECK_INTERVAL = Duration.ofSeconds(30);
+
   private static final Logger LOG = LoggerFactory.getLogger(ScreenerCopyHolder.class);
 
   private final ScreenerCopyLoader loader;
+  private final DataGenerationSource generations;
   private final Clock clock;
   private final Metrics metrics;
   private @Nullable ScreenerCopy copy;
   private long loadAttempts;
+  private @Nullable Instant generationTriedAt;
+  private @Nullable Long lastGeneration;
+  private @Nullable Long copyGeneration;
 
   /** Creates an empty holder; nothing is loaded until the first call. */
-  public ScreenerCopyHolder(ScreenerCopyLoader loader, Clock clock, Metrics metrics) {
+  public ScreenerCopyHolder(
+      ScreenerCopyLoader loader, DataGenerationSource generations, Clock clock, Metrics metrics) {
     this.loader = loader;
+    this.generations = generations;
     this.clock = clock;
     this.metrics = metrics;
   }
@@ -66,9 +80,10 @@ public class ScreenerCopyHolder {
 
   /**
    * Returns the copy a request serves from, loading it first when there is none or it is older than
-   * {@link #REQUEST_LIFETIME}.
+   * {@link #REQUEST_LIFETIME}, or when the data generation changed.
    *
-   * @throws ScreenerCopyUnavailableException when the load fails; the stale copy is dropped
+   * @throws ScreenerCopyUnavailableException when a load the request needs fails; the stale copy is
+   *     dropped
    */
   public synchronized HeldScreenerCopy current() {
     return copyFor(Trigger.REQUEST);
@@ -76,10 +91,10 @@ public class ScreenerCopyHolder {
 
   /**
    * Returns the copy after the warm-up's check, loading it first when there is none or it is older
-   * than {@link #WARM_UP_LIFETIME}.
+   * than {@link #WARM_UP_LIFETIME}, or when the data generation changed.
    *
-   * @throws ScreenerCopyUnavailableException when the load fails; a copy within {@link
-   *     #REQUEST_LIFETIME} is kept, an older one dropped
+   * @throws ScreenerCopyUnavailableException when a load the warm-up needs fails; a copy within
+   *     {@link #REQUEST_LIFETIME} is kept, an older one dropped
    */
   public synchronized HeldScreenerCopy currentForWarmUp() {
     return copyFor(Trigger.WARM_UP);
@@ -87,17 +102,60 @@ public class ScreenerCopyHolder {
 
   private HeldScreenerCopy copyFor(Trigger trigger) {
     Instant now = clock.instant();
+    boolean generationRead = readGenerationIfDue(now);
     ScreenerCopy held = copy;
-    if (held != null && isWithin(held, now, trigger.lifetime)) {
+    boolean withinLifetime = held != null && isWithin(held, now, trigger.lifetime);
+    boolean changed = generationRead && !Objects.equals(lastGeneration, copyGeneration);
+    if (held != null && withinLifetime && !changed) {
       return new HeldScreenerCopy(held, false);
+    }
+    // Age wins over a changed generation: only a copy still within its lifetime is optional.
+    if (held != null && withinLifetime) {
+      try {
+        return reload(trigger, Reason.DATA_CHANGED, held);
+      } catch (ScreenerCopyUnavailableException e) {
+        // The load has logged the failure; the held copy goes on being served.
+        return new HeldScreenerCopy(held, false);
+      }
     }
     // A failed load keeps only a copy requests may still serve; a stale one is dropped.
     copy = held != null && isWithin(held, now, REQUEST_LIFETIME) ? held : null;
+    return reload(trigger, held == null ? Reason.ABSENT : Reason.EXPIRED, held);
+  }
+
+  /**
+   * Reads the data generation unless it was tried within the check interval, and returns whether
+   * this call read it. A failed read counts as a try.
+   */
+  private boolean readGenerationIfDue(Instant now) {
+    Instant triedAt = generationTriedAt;
+    if (triedAt != null
+        && Duration.between(triedAt, now).compareTo(GENERATION_CHECK_INTERVAL) < 0) {
+      return false;
+    }
+    generationTriedAt = now;
+    try {
+      lastGeneration = generations.current();
+      return true;
+    } catch (DataAccessException e) {
+      // The exception's message can quote the database, so only its type is logged.
+      LOG.atWarn()
+          .addKeyValue("exceptionClass", e.getClass().getName())
+          .log("Screener data generation read failed");
+      return false;
+    }
+  }
+
+  private HeldScreenerCopy reload(Trigger trigger, Reason reason, @Nullable ScreenerCopy replaced) {
+    // Read before the load: a counter advanced during it causes one further reload.
+    Long generationBeforeLoad = lastGeneration;
     loadAttempts++;
+    Instant startedAt = clock.instant();
     ScreenerCopy loaded = load(trigger);
     copy = loaded;
-    long durationMs = Duration.between(now, clock.instant()).toMillis();
-    logLoaded(trigger, loaded, durationMs, now, held);
+    copyGeneration = generationBeforeLoad;
+    long durationMs = Duration.between(startedAt, clock.instant()).toMillis();
+    logLoaded(trigger, reason, loaded, durationMs, startedAt, replaced);
     recordLoad(trigger, durationMs);
     return new HeldScreenerCopy(loaded, true);
   }
@@ -131,6 +189,7 @@ public class ScreenerCopyHolder {
 
   private void logLoaded(
       Trigger trigger,
+      Reason reason,
       ScreenerCopy loaded,
       long durationMs,
       Instant startedAt,
@@ -138,6 +197,7 @@ public class ScreenerCopyHolder {
     LoggingEventBuilder line =
         LOG.atInfo()
             .addKeyValue("trigger", trigger.wireName)
+            .addKeyValue("reason", reason.wireName)
             .addKeyValue("rows", loaded.rows().size())
             .addKeyValue("durationMs", durationMs);
     // Without any BSE summary the copy has no latest trade date; without an earlier copy, no age.
@@ -158,6 +218,19 @@ public class ScreenerCopyHolder {
 
   private static Duration ageAt(ScreenerCopy held, Instant now) {
     return Duration.between(held.loadedAt(), now);
+  }
+
+  /** Why a copy was loaded, as logged (LLD section 20.10). */
+  private enum Reason {
+    ABSENT("absent"),
+    EXPIRED("expired"),
+    DATA_CHANGED("dataChanged");
+
+    private final String wireName;
+
+    Reason(String wireName) {
+      this.wireName = wireName;
+    }
   }
 
   /** Why a copy is checked: each trigger has its own lifetime and log name (LLD section 20.10). */

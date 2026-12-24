@@ -30,6 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.UncategorizedSQLException;
 
 /** The one-off recompute run (U-YLD-11, and the recompute part of U-YLD-13). */
@@ -39,6 +40,8 @@ class RecomputeStoredYieldsTest {
   private static final String B = "INE000000002";
   private static final String C = "INE000000003";
 
+  private int advances;
+  private @Nullable RuntimeException advanceFailure;
   private final FakeInputs inputs = new FakeInputs();
   private final FakeStore store = new FakeStore();
   private final StepClock clock = new StepClock();
@@ -92,8 +95,18 @@ class RecomputeStoredYieldsTest {
     };
   }
 
+  private long advance() {
+    advances++;
+    RuntimeException failure = advanceFailure;
+    if (failure != null) {
+      throw failure;
+    }
+    return advances;
+  }
+
   private RecomputeStoredYields run(int batchSize, Duration budget) {
-    return new RecomputeStoredYields(inputs, recomputer(), metrics, clock, batchSize, budget);
+    return new RecomputeStoredYields(
+        inputs, recomputer(), this::advance, metrics, clock, batchSize, budget);
   }
 
   @Test
@@ -255,7 +268,10 @@ class RecomputeStoredYieldsTest {
   void productionConstructorUsesTheDesignBudgetAndBatchSize() {
     assertThat(RecomputeStoredYields.BATCH_SIZE).isEqualTo(500);
     assertThat(RecomputeStoredYields.TIME_BUDGET).isEqualTo(Duration.ofMinutes(12));
-    assertThat(new RecomputeStoredYields(inputs, recomputer(), metrics, clock).run(null).done())
+    assertThat(
+            new RecomputeStoredYields(inputs, recomputer(), this::advance, metrics, clock)
+                .run(null)
+                .done())
         .isTrue();
   }
 
@@ -301,5 +317,91 @@ class RecomputeStoredYieldsTest {
     assertThat(line)
         .contains("calculationError=0, partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1")
         .doesNotContain("50.00", "5.00");
+  }
+
+  // U-YLD-40
+  @Test
+  void runThatCommittedBondsAdvancesOnceAndLogsTheNewGeneration() {
+    run(2, Duration.ofMinutes(12)).run(null);
+
+    assertThat(advances).isEqualTo(1);
+    assertThat(messages("Screener data generation"))
+        .containsExactly("Screener data generation advanced, generation=1, isins=3");
+  }
+
+  @Test
+  void runOutOfBudgetOrStoppedByLockTimeoutAdvancesOnce() {
+    clock.stepSeconds = 400;
+    run(500, Duration.ofMinutes(12)).run(null);
+    assertThat(advances).isEqualTo(1);
+
+    clock.stepSeconds = 0;
+    failingIsin = Isin.of(B);
+    failOn = new UncategorizedSQLException("lock", "SELECT", new SQLException("t", "55P03"));
+    run(500, Duration.ofMinutes(12)).run(null);
+    assertThat(advances).isEqualTo(2);
+  }
+
+  @Test
+  void emptyRunOrLockTimeoutOnTheFirstBondDoesNotAdvance() {
+    failingIsin = Isin.of(A);
+    failOn = new UncategorizedSQLException("lock", "SELECT", new SQLException("t", "55P03"));
+    run(500, Duration.ofMinutes(12)).run(null);
+    run(500, Duration.ofMinutes(12)).run(Isin.of(C));
+
+    assertThat(advances).isZero();
+  }
+
+  @Test
+  void failureOnTheFirstBondDoesNotAdvance() {
+    failingIsin = Isin.of(A);
+    failOn = new IllegalStateException("db");
+
+    assertThatThrownBy(() -> run(500, Duration.ofMinutes(12)).run(null)).isSameAs(failOn);
+
+    assertThat(advances).isZero();
+  }
+
+  @Test
+  void failureAfterCommitsAdvancesOnceAndIsTheOneThrownAlsoWhenTheAdvanceFails() {
+    failingIsin = Isin.of(C);
+    failOn = new IllegalStateException("db");
+    assertThatThrownBy(() -> run(500, Duration.ofMinutes(12)).run(null)).isSameAs(failOn);
+    assertThat(advances).isEqualTo(1);
+
+    advanceFailure = new EmptyResultDataAccessException(1);
+    assertThatThrownBy(() -> run(500, Duration.ofMinutes(12)).run(null)).isSameAs(failOn);
+
+    assertThat(advances).isEqualTo(2);
+    assertThat(messages("Screener data generation not advanced"))
+        .containsExactly(
+            "Screener data generation not advanced, afterIsin=null, exceptionClass="
+                + EmptyResultDataAccessException.class.getName());
+  }
+
+  @Test
+  void failedAdvanceAfterSuccessfulBatchFailsTheRunAndRecordsTheMetricsOnce() {
+    advanceFailure = new EmptyResultDataAccessException(1);
+
+    assertThatThrownBy(() -> run(500, Duration.ofMinutes(12)).run(Isin.of(A)))
+        .isSameAs(advanceFailure);
+
+    assertThat(metricsSeen)
+        .filteredOn(line -> line.startsWith("YIELD_COMPUTATION_DURATION"))
+        .hasSize(1);
+    assertThat(messages("Screener data generation not advanced"))
+        .containsExactly(
+            "Screener data generation not advanced, afterIsin="
+                + A
+                + ", exceptionClass="
+                + EmptyResultDataAccessException.class.getName());
+    assertThat(messages("Yield recompute failed")).isEmpty();
+  }
+
+  private List<String> messages(String prefix) {
+    return log.list.stream()
+        .map(ILoggingEvent::getFormattedMessage)
+        .filter(message -> message.startsWith(prefix))
+        .toList();
   }
 }

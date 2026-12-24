@@ -43,9 +43,10 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
 
   // I-DB-01
   @Test
-  void schemaHoldsExactlyTheTenBusinessTables() {
+  void schemaHoldsExactlyTheElevenTables() {
     assertThat(schema.tables(SCHEMA))
         .containsExactly(
+            "screener_data_generation",
             "securities",
             "security_cash_flows",
             "security_collateral_assets",

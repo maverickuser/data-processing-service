@@ -57,6 +57,9 @@ public abstract class PostgresIntegrationTest {
             .query(String.class)
             .list();
     jdbc.sql("TRUNCATE " + String.join(", ", tables) + " RESTART IDENTITY CASCADE").update();
+    // The row its migration seeds, which the application never inserts (decision 0033).
+    jdbc.sql("INSERT INTO securities_data.screener_data_generation (generation) VALUES (0)")
+        .update();
   }
 
   /** Starts the container the first time a database test needs it. */

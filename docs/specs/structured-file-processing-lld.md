@@ -2689,7 +2689,7 @@ Implemented as `V16__store_bond_page_data.sql` (task D-1a, 2026-12-22); I-DB-08 
 - The table is new and empty, so its unique index is built in the same transaction, without `CONCURRENTLY`.
 - No index is added for the screener: the new columns of `securities` are read by statement 1's existing per-security read, and the short name by its latest-summary read (section 20.9).
 
-The data-generation migration (decision 0033) takes the next free number when its PR merges: section 27.2 plans V18 too, so whichever merges first takes it, and the other PR takes the following number and corrects the document. It is one transactional script, additive only; the previous release never reads the table:
+The data-generation migration (decision 0033) is `V18__create_screener_data_generation.sql`. Section 27.2 planned V18 too; its script takes the next free number instead, and the PR that adds it corrects that section. It is one transactional script, additive only; the previous release never reads the table:
 
 ```sql
 SET LOCAL lock_timeout = '10s';
@@ -3619,6 +3619,8 @@ Changes only; section 24.1 holds the contracts.
 No new package, port, adapter, dependency edge (`MaturityProximityRule` uses only `bondyield.domain` and `screener.domain` types), contract, Terraform or IAM change. The screener's reads (sections 20.9, 20.12) and `YieldFigureResponse` send a value only without a reason, `ScreenerSort` sorts any reason last and `ScreenerBond`'s page-token value is `null` with a reason, so none changes beyond the enum.
 
 ### 27.2 Data (migration V18)
+
+**Number.** V18 is taken by the data-generation migration (section 22.1, decision 0033), so this script takes the next free number; the file name and "V18" in this section, in section 22.1 and in decision 0032 are corrected by the task that adds it.
 
 `V18__allow_too_close_to_maturity.sql`, one ordinary transactional script (no `.conf`), additive (decision 0001): it widens checks and narrows nothing, so the previous release, which never writes the new value, keeps running against it. Replacing a check takes `security_yields`' `ACCESS EXCLUSIVE` lock and the new checks scan the table once (one `ALTER TABLE` statement), so the script waits at most 10 seconds for the lock, as V17 does:
 

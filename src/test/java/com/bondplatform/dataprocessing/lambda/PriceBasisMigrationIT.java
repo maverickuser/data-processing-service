@@ -73,7 +73,7 @@ class PriceBasisMigrationIT extends PostgresIntegrationTest {
         new MigrationHandler(masterFlyway(), MigrationHandler::catalogOf)
             .handleRequest(Map.of(), new FixedLambdaContext());
 
-    assertThat(applied).isEqualTo("applied migrations=1 schemaVersion=17");
+    assertThat(applied).isEqualTo("applied migrations=2 schemaVersion=18");
     assertThat(tableFiles()).as("no table was rewritten").isEqualTo(filesBefore);
     assertThat(rowVersions()).as("no row was rewritten").isEqualTo(rowsBefore);
     assertThat(
@@ -117,7 +117,7 @@ class PriceBasisMigrationIT extends PostgresIntegrationTest {
             new MigrationHandler(masterFlyway(), MigrationHandler::catalogOf)
                 .handleRequest(Map.of(), new FixedLambdaContext()))
         .as("rerun once the lock is free")
-        .isEqualTo("applied migrations=1 schemaVersion=17");
+        .isEqualTo("applied migrations=2 schemaVersion=18");
   }
 
   private long tableCount() {

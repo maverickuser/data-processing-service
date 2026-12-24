@@ -88,6 +88,7 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_reader data_processing.processing_runs SELECT
       processing_reader data_processing.source_files SELECT
       processing_reader data_processing.validation_issues SELECT
+      processing_reader securities_data.screener_data_generation SELECT
       processing_reader securities_data.securities SELECT
       processing_reader securities_data.security_cash_flows SELECT
       processing_reader securities_data.security_collateral_assets SELECT
@@ -156,6 +157,7 @@ class FunctionRolesIT extends PostgresIntegrationTest {
       processing_worker securities_data.security_yields INSERT
       processing_worker securities_data.security_yields SELECT
       processing_worker securities_data.security_yields UPDATE
+      processing_yield_recompute securities_data.screener_data_generation SELECT
       processing_yield_recompute securities_data.securities SELECT
       processing_yield_recompute securities_data.security_cash_flows SELECT
       processing_yield_recompute securities_data.security_daily_market_summaries SELECT
@@ -313,6 +315,28 @@ class FunctionRolesIT extends PostgresIntegrationTest {
                     .listOfRows())
         .rootCause()
         .hasMessageContaining("permission denied");
+  }
+
+  // I-YLD-16: only the recompute role can update the counter, and no role can insert or delete it
+  @Test
+  void onlyTheRecomputeRoleCanUpdateTheDataGenerationAndNoRoleCanInsertOrDeleteIt() {
+    String privilege =
+        "SELECT rolname FROM pg_roles WHERE rolname LIKE 'processing\\_%' AND"
+            + " has_any_column_privilege(rolname,"
+            + " 'securities_data.screener_data_generation', :privilege)";
+
+    assertThat(jdbc.sql(privilege).param("privilege", "UPDATE").query(String.class).list())
+        .containsExactly("processing_yield_recompute");
+    assertThat(jdbc.sql(privilege).param("privilege", "INSERT").query(String.class).list())
+        .isEmpty();
+    assertThat(
+            jdbc.sql(
+                    "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'processing\\_%' AND"
+                        + " has_table_privilege(rolname,"
+                        + " 'securities_data.screener_data_generation', 'DELETE, TRUNCATE')")
+                .query(Long.class)
+                .single())
+        .isZero();
   }
 
   // I-DB-08: the worker appends a guarantee once, with the guarantee writer's own statement; the

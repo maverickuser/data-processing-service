@@ -130,7 +130,10 @@ class ScreenerRequestObserverTest {
   private @Nullable RuntimeException loadFailure;
   private final ScreenerCopyHolder holder =
       new ScreenerCopyHolder(
-          new ScreenerCopyLoader(this::load, new ScreenerRowBuilder(), clock), clock, metrics);
+          new ScreenerCopyLoader(this::load, new ScreenerRowBuilder(), clock),
+          () -> 0L,
+          clock,
+          metrics);
   private final ListScreenerBonds listBonds = mock(ListScreenerBonds.class);
   private final GetScreenerFacets getFacets = mock(GetScreenerFacets.class);
   private final GetScreenerBondDetail getBondDetail = mock(GetScreenerBondDetail.class);

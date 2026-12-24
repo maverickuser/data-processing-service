@@ -19,6 +19,8 @@ Goal: after the manual yield recompute, the bond list shows the same yield as th
 
 | Task | PR | State |
 |---|---|---|
+| T1 (design) | [#178](https://github.com/maverickuser/data-processing-service/pull/178) | merged |
+| T2 (`feat/screener-refresh`) | - | in review |
 
 ## Task DAG
 
@@ -73,3 +75,7 @@ Merge one at a time, wait for Deploy and Smoke, never while a recompute or repro
 - The implementation PR updates `docs/plans/implementation-status.md` and the `AGENTS.md` repository map (the new `bondyield` port and adapter, and the data-generation check under `screener/`).
 - Rollback reverts code only and keeps the applied migration file (HLD section 8).
 - Never merge or deploy while a recompute or reprocess runs.
+
+## Progress log
+
+- 2026-12-24: T2 implemented on `feat/screener-refresh` with migration V18, stacked on the calculation version 3 branch (#177). yield-near-maturity N-1 takes the next free migration number.

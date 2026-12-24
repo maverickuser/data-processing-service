@@ -1,6 +1,6 @@
 # Screener refresh after a yield recompute — high-level design
 
-Status: proposed · Requirement: [requirement.md](../plans/active/screener-refresh/requirement.md) · Decision: [0033](../decisions/0033-reload-screener-copies-after-recompute.md)
+Status: proposed · Requirement: [requirement.md](../plans/completed/screener-refresh/requirement.md) · Decision: [0033](../decisions/0033-reload-screener-copies-after-recompute.md)
 
 ## 1. Problem and goals
 

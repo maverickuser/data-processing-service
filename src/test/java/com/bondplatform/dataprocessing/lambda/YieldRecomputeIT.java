@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcBondPriceBases;
 import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcBondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcBondYieldStore;
+import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcDataGenerationMarker;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
@@ -43,6 +44,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -289,6 +291,41 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
         .isZero();
   }
 
+  // I-YLD-16, AC-5
+  @Test
+  void anInvocationThatRecomputesAddsExactlyOneAndOnePastTheLastIsinAddsNothing() {
+    YieldRecomputeHandler handler =
+        handler(store(null, null), new StepClock(0), 500, Duration.ofMinutes(12));
+
+    handler.handleRequest(event(null), new FixedLambdaContext());
+    assertThat(generation()).isEqualTo(1);
+    handler.handleRequest(event("INE000000004"), new FixedLambdaContext());
+
+    assertThat(generation()).isEqualTo(1);
+  }
+
+  // I-YLD-16, failure injection: the counter row is missing
+  @Test
+  void missingCounterRowFailsTheInvocationAndKeepsTheBatch(CapturedOutput output) {
+    jdbc.sql("DELETE FROM securities_data.screener_data_generation").update();
+    YieldRecomputeHandler handler =
+        handler(store(null, null), new StepClock(0), 500, Duration.ofMinutes(12));
+
+    assertThatThrownBy(() -> handler.handleRequest(event(null), new FixedLambdaContext()))
+        .isInstanceOf(EmptyResultDataAccessException.class);
+
+    assertThat(yields()).isEqualTo(8);
+    JsonNode logged = JsonLines.log(output, "Screener data generation not advanced");
+    assertThat(logged.path("level").asString()).isEqualTo("WARN");
+    assertThat(logged.path("message").asString()).contains("afterIsin=null");
+  }
+
+  private long generation() {
+    return jdbc.sql("SELECT generation FROM securities_data.screener_data_generation")
+        .query(Long.class)
+        .single();
+  }
+
   private List<String> versioned() {
     return jdbc.sql(
             "SELECT calculation_version || ' ' || isin || ' ' || trade_date || ' '"
@@ -369,6 +406,7 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
         new RecomputeStoredYields(
             inputs,
             (RecomputeBondYields) proxy.getProxy(),
+            new JdbcDataGenerationMarker(new NamedParameterJdbcTemplate(dataSource)),
             new YieldMetrics(noMetrics),
             clock,
             batchSize,
