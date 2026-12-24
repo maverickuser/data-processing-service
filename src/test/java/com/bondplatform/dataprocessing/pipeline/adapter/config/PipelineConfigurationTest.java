@@ -53,6 +53,7 @@ class PipelineConfigurationTest {
                     mock(RejectedRecordStore.class),
                     mock(JobCompletion.class),
                     mock(PublishReportedTrades.class),
+                    mock(YieldMetrics.class),
                     TransactionOperations.withoutTransaction())
                 .dataset())
         .isEqualTo(PipelineConfiguration.BSE_ICDM_TRADES);

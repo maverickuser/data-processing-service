@@ -9,12 +9,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeBases;
 import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeInputs;
 import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeStore;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.lang.reflect.Method;
 import java.time.Clock;
@@ -35,11 +39,13 @@ class RecomputeBondYieldsTest {
 
   private final FakeInputs inputs = new FakeInputs();
   private final FakeStore store = new FakeStore();
+  private final FakeBases bases = new FakeBases();
   private final RecomputeBondYields recomputer =
       new RecomputeBondYields(
           inputs,
           store,
           new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver())),
+          YieldApplicationFixtures.review(inputs, bases, store),
           Clock.fixed(NOW.plusSeconds(3600), ZoneOffset.UTC));
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final Logger logger = (Logger) LoggerFactory.getLogger(RecomputeBondYields.class);
@@ -91,6 +97,7 @@ class RecomputeBondYieldsTest {
                     invocation -> {
                       throw new IllegalStateException("defect");
                     })),
+            YieldApplicationFixtures.review(inputs, bases, store),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     YieldCounts counts = failing.recomputeFor(Isin.of(ISIN), NOW);
@@ -166,5 +173,87 @@ class RecomputeBondYieldsTest {
     Method method = RecomputeBondYields.class.getMethod("recomputeAll", Isin.class, Instant.class);
     assertThat(method.getAnnotation(Transactional.class).propagation())
         .isEqualTo(Propagation.REQUIRED);
+  }
+
+  /** Two dirty votes in the bond's window: the review decides {@code DIRTY}, {@code SOURCE}. */
+  private void dirtyEvidence() {
+    inputs.evidence.put(
+        Isin.of(ISIN),
+        java.util.List.of(
+            YieldApplicationFixtures.evidenceDay("2026-10-01", "97.85"),
+            YieldApplicationFixtures.evidenceDay("2026-10-02", "97.77")));
+  }
+
+  private void storedCleanDefault() {
+    bases.stored.put(
+        Isin.of(ISIN),
+        new PriceBasisDecision(
+            PriceBasis.CLEAN,
+            PriceBasisSource.DEFAULT,
+            LocalDate.parse("2026-10-02"),
+            0,
+            0,
+            0,
+            null,
+            null));
+  }
+
+  // U-YLD-24: the NSDL recompute reviews the bond and computes its window on the decision in force
+  @Test
+  void nsdlRecomputeComputesTheWindowOnTheDecisionInForceAndLogsItsCounts() {
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    dirtyEvidence();
+
+    YieldCounts counts = recomputer.recomputeFor(Isin.of(ISIN), NOW);
+
+    assertThat(bases.upserts).hasSize(1);
+    assertThat(store.written)
+        .singleElement()
+        .satisfies(r -> assertThat(r.priceBasis()).isEqualTo(PriceBasis.DIRTY));
+    assertThat(counts.basis().byChange()).containsExactly(java.util.Map.entry("NEW", 1));
+    // U-YLD-25: the decision fields, counts only
+    assertThat(log.list.get(0).getFormattedMessage())
+        .contains("basisClean=0, basisDirty=1", "sourceReported=1", "basisNew=1")
+        .doesNotContain("97.85", "100.00");
+  }
+
+  // U-YLD-24: on a basis change the review recomputed every summary, so the window is not again
+  @Test
+  void nsdlRecomputeOnBasisChangeWritesEverySummaryOnce() {
+    inputs.summaries.add(prices(ISIN, "2024-01-01", "100.00"));
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    dirtyEvidence();
+    storedCleanDefault();
+
+    YieldCounts counts = recomputer.recomputeFor(Isin.of(ISIN), NOW);
+
+    assertThat(store.calls).containsExactly("upsert");
+    assertThat(store.written)
+        .extracting(r -> r.tradeDate().toString())
+        .containsExactly("2024-01-01", "2026-10-01");
+    assertThat(counts.total()).isEqualTo(2);
+    assertThat(counts.basis().recomputedSummaries()).isEqualTo(2);
+    assertThat(counts.basis().byChange()).containsExactly(java.util.Map.entry("BASIS_CHANGED", 1));
+  }
+
+  // U-YLD-24: the full recompute reviews once and recomputes once, every date on the new basis
+  @Test
+  void recomputeAllReviewsOnceAndComputesEveryDateOnceOnTheDecisionInForce() {
+    inputs.summaries.add(prices(ISIN, "2024-01-01", "100.00"));
+    inputs.summaries.add(prices(ISIN, "2026-10-01", "100.00"));
+    dirtyEvidence();
+    storedCleanDefault();
+
+    YieldCounts counts = recomputer.recomputeAll(Isin.of(ISIN), NOW);
+
+    assertThat(bases.reads).hasSize(1);
+    assertThat(store.calls).containsExactly("limit", "lock " + ISIN, "upsert");
+    assertThat(store.written)
+        .extracting(r -> r.tradeDate().toString())
+        .containsExactly("2024-01-01", "2026-10-01");
+    assertThat(store.written)
+        .allSatisfy(r -> assertThat(r.priceBasis()).isEqualTo(PriceBasis.DIRTY));
+    assertThat(counts.basis().byChange()).containsExactly(java.util.Map.entry("BASIS_CHANGED", 1));
+    assertThat(counts.basis().recomputedSummaries()).isZero();
   }
 }

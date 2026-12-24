@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
 import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
+import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
 import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -115,12 +116,14 @@ public class RecomputeStoredYields {
   }
 
   private RecomputeProgress finish(Batch batch, boolean done, Instant started) {
-    YieldCounts counts = new YieldCounts(batch.outcomes);
+    YieldCounts counts = batch.counts();
     LOG.info(
-        "Yield recompute batch, isins={}, summaries={}, {}, nextIsin={}, done={}, durationMs={}",
+        "Yield recompute batch, isins={}, summaries={}, {}, {}, nextIsin={}, done={},"
+            + " durationMs={}",
         batch.isins,
         counts.total(),
         counts.logFields(),
+        counts.basis().logFields(),
         batch.last,
         done,
         millisSince(started));
@@ -130,8 +133,7 @@ public class RecomputeStoredYields {
 
   private void record(Batch batch, Instant started) {
     metrics.record(
-        YieldMetrics.Trigger.RECOMPUTE,
-        new YieldWrite(new YieldCounts(batch.outcomes), millisSince(started)));
+        YieldMetrics.Trigger.RECOMPUTE, new YieldWrite(batch.counts(), millisSince(started)));
   }
 
   private long millisSince(Instant started) {
@@ -153,6 +155,7 @@ public class RecomputeStoredYields {
     private @Nullable Isin last;
     private int isins;
     private final Map<String, Integer> outcomes = new TreeMap<>();
+    private PriceBasisCounts basis = PriceBasisCounts.none();
 
     Batch(@Nullable Isin start) {
       this.last = start;
@@ -162,6 +165,11 @@ public class RecomputeStoredYields {
       last = isin;
       isins++;
       counts.byOutcome().forEach((outcome, count) -> outcomes.merge(outcome, count, Integer::sum));
+      basis = basis.plus(counts.basis());
+    }
+
+    YieldCounts counts() {
+      return new YieldCounts(outcomes, basis);
     }
   }
 }

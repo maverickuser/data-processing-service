@@ -21,6 +21,8 @@ import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts.Decision;
 import com.bondplatform.dataprocessing.publication.domain.ReportedTradeSummary;
 import com.bondplatform.dataprocessing.publication.domain.SourceReference;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
@@ -58,7 +60,8 @@ class PublishReportedTradesTest {
     PriceBasisCounts review =
         new PriceBasisCounts(Map.of(new Decision("CLEAN", "DEFAULT"), 2), Map.of("NEW", 2), 0);
     when(trades.lockTracked(any())).thenReturn(List.of(ALPHA, BETA));
-    when(reviewer.reviewFor(List.of(ALPHA, BETA), STORED)).thenReturn(review);
+    when(reviewer.reviewFor(List.of(ALPHA, BETA), STORED))
+        .thenReturn(new YieldWrite(YieldCounts.none().withBasis(review), 0));
 
     PublishedReportedTrades published =
         publish.publish(job, List.of(row(BETA), row(UNTRACKED), row(ALPHA)), OUTCOME);
@@ -77,13 +80,16 @@ class PublishReportedTradesTest {
     assertThat(upserted.getValue())
         .extracting(ReportedTradeSummary::isin)
         .containsExactly(BETA, ALPHA);
-    assertThat(published).isEqualTo(new PublishedReportedTrades(2, 1, review, 0));
+    assertThat(published)
+        .isEqualTo(
+            new PublishedReportedTrades(
+                2, 1, new YieldWrite(YieldCounts.none().withBasis(review), 0), 0));
   }
 
   @Test
   void fileWithoutTrackedIsinsStoresNothingAndStillCompletes() {
     when(trades.lockTracked(any())).thenReturn(List.of());
-    when(reviewer.reviewFor(List.of(), STORED)).thenReturn(PriceBasisCounts.none());
+    when(reviewer.reviewFor(List.of(), STORED)).thenReturn(YieldWrite.NONE);
 
     PublishedReportedTrades published = publish.publish(job, List.of(row(UNTRACKED)), OUTCOME);
 

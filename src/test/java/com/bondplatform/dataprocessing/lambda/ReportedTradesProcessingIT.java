@@ -111,6 +111,9 @@ class ReportedTradesProcessingIT extends PostgresIntegrationTest {
                 + " ON securities_data.security_reported_trade_summaries")
         .update();
     jdbc.sql("DROP FUNCTION IF EXISTS securities_data.fail_reported_trade_write()").update();
+    jdbc.sql("DROP TRIGGER IF EXISTS fail_decision_write ON securities_data.security_price_bases")
+        .update();
+    jdbc.sql("DROP FUNCTION IF EXISTS securities_data.fail_decision_write()").update();
   }
 
   // I-CSV-11, U-YLD-25 (log line and Dataset dimension)
@@ -231,6 +234,53 @@ class ReportedTradesProcessingIT extends PostgresIntegrationTest {
                 .query(Long.class)
                 .single())
         .isEqualTo(2);
+  }
+
+  // I-CSV-11, failure injection on security_price_bases: reported trades and decisions roll back
+  // together; U-YLD-25: the review's YieldPriceBasis metric is recorded as icdm after commit
+  @Test
+  void decisionStoreFailureRollsBackTheReportedTradesAndTheRetryStoresBoth(CapturedOutput output) {
+    jdbc.sql(
+            "INSERT INTO securities_data.security_daily_market_summaries (isin, trade_date,"
+                + " exchange_name, close_price, face_value, source_request_id, source_file,"
+                + " source_location, created_at, updated_at) VALUES ('INE090A08UF5',"
+                + " DATE '2026-09-30', 'BSE', 98, 1000, gen_random_uuid(), 'b.csv', '2', now(),"
+                + " now())")
+        .update();
+    jdbc.sql(
+            "CREATE FUNCTION securities_data.fail_decision_write() RETURNS trigger"
+                + " LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$")
+        .update();
+    jdbc.sql(
+            "CREATE TRIGGER fail_decision_write BEFORE INSERT OR UPDATE ON"
+                + " securities_data.security_price_bases FOR EACH ROW EXECUTE"
+                + " FUNCTION securities_data.fail_decision_write()")
+        .update();
+    JobId job = submit("run_icdm_6", IcdmContract.fixture(), "BSE_icdm01102026.csv", true);
+
+    pump.until(() -> "RETRY_PENDING".equals(statusOf(job)));
+    assertThat(count("securities_data.security_reported_trade_summaries")).isZero();
+    assertThat(count("securities_data.security_price_bases")).isZero();
+    assertThat(count("securities_data.security_yields")).isZero();
+    removeTheInjectedFailure();
+    pump.until(() -> "COMPLETED".equals(statusOf(job)));
+
+    assertThat(count("securities_data.security_reported_trade_summaries")).isEqualTo(4);
+    assertThat(
+            jdbc.sql("SELECT isin FROM securities_data.security_price_bases")
+                .query(String.class)
+                .list())
+        .containsExactly("INE090A08UF5");
+    assertThat(JsonLines.log(output, "Reported trades published").path("message").asString())
+        .contains("basisClean=1", "basisNew=1");
+    assertThat(JsonLines.metric(output, "YieldPriceBasis"))
+        .anySatisfy(
+            line -> {
+              assertThat(line.path("Trigger").asString()).isEqualTo("icdm");
+              assertThat(line.path("Basis").asString()).isEqualTo("CLEAN");
+              assertThat(line.path("Source").asString()).isEqualTo("DEFAULT");
+            })
+        .anySatisfy(line -> assertThat(line.path("Change").asString()).isEqualTo("NEW"));
   }
 
   private JobId process(String runId, byte[] content, String fileName, boolean stored) {

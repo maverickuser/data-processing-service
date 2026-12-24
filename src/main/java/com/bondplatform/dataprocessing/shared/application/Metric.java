@@ -44,6 +44,15 @@ public enum Metric {
   YIELD_COMPUTATION_DURATION("YieldComputationDuration", "Milliseconds", List.of("Trigger")),
 
   /**
+   * One per price basis and source pair in force after a write's review, by what wrote it (LLD
+   * section 26.8).
+   */
+  YIELD_PRICE_BASIS("YieldPriceBasis", "Count", List.of("Trigger", "Basis", "Source")),
+
+  /** The same metric by change alone: the reviewed decisions per change (LLD section 26.8). */
+  YIELD_PRICE_BASIS_CHANGE("YieldPriceBasis", "Count", List.of("Change")),
+
+  /**
    * One per ordering group a reprocess run committed, by dataset and the group's outcome, and by
    * outcome alone (LLD section 25.6).
    */

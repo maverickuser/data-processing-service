@@ -1,8 +1,14 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
+import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
+import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
 import com.bondplatform.dataprocessing.publication.domain.SourceReference;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
@@ -17,6 +23,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,6 +32,28 @@ import org.jspecify.annotations.Nullable;
 
 /** Builders and in-memory ports the yield application tests share. */
 final class YieldApplicationFixtures {
+
+  /** A review on the real decider and calculator, against the given in-memory ports. */
+  static ReviewPriceBases review(FakeInputs inputs, FakeBases bases, BondYieldStore store) {
+    BondYieldCalculator calculator = new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+    return new ReviewPriceBases(
+        inputs,
+        bases,
+        store,
+        new ContainedCalculation(calculator),
+        new PriceBasisDecider(calculator));
+  }
+
+  /** One evidence day of a close of 100 per 100 of face value, with three trades. */
+  static BasisEvidenceDay evidenceDay(String date, @Nullable String reported) {
+    return new BasisEvidenceDay(
+        LocalDate.parse(date),
+        new BigDecimal("100.00"),
+        new BigDecimal("100"),
+        BigInteger.valueOf(1000),
+        BigInteger.valueOf(3),
+        reported == null ? null : new BigDecimal(reported));
+  }
 
   static final Instant NOW = Instant.parse("2026-10-05T10:00:00Z");
 
@@ -169,6 +198,41 @@ final class YieldApplicationFixtures {
     public void limitLockWait(Duration timeout) {
       calls.add("limit");
       lockWait = timeout;
+    }
+  }
+
+  /** An in-memory decision store that records what it was asked. */
+  static final class FakeBases implements BondPriceBases {
+    final Map<Isin, PriceBasisDecision> stored = new HashMap<>();
+    final List<Collection<Isin>> reads = new ArrayList<>();
+    final List<Map<Isin, PriceBasisDecision>> upserts = new ArrayList<>();
+    final List<Instant> times = new ArrayList<>();
+    final List<String> relabels = new ArrayList<>();
+    @Nullable RuntimeException failure;
+
+    @Override
+    public Map<Isin, PriceBasisDecision> decisionsFor(Collection<Isin> isins) {
+      if (failure != null) {
+        throw failure;
+      }
+      reads.add(List.copyOf(isins));
+      Map<Isin, PriceBasisDecision> found = new HashMap<>(stored);
+      found.keySet().retainAll(isins);
+      return found;
+    }
+
+    @Override
+    public void upsert(Map<Isin, PriceBasisDecision> decisions, Instant decidedAt) {
+      stored.putAll(decisions);
+      upserts.add(Map.copyOf(decisions));
+      times.add(decidedAt);
+    }
+
+    @Override
+    public int relabel(Isin isin, PriceBasisDecision decision, Instant computedAt) {
+      relabels.add(
+          isin.value() + " " + decision.basis() + " " + decision.source() + " " + computedAt);
+      return 1;
     }
   }
 }

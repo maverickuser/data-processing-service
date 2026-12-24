@@ -17,6 +17,7 @@ import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
 import com.bondplatform.dataprocessing.mapping.domain.ReportedTradeSummaryMapper;
 import com.bondplatform.dataprocessing.publication.application.PublishReportedTrades;
 import com.bondplatform.dataprocessing.publication.application.PublishedReportedTrades;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.publication.domain.ReportedTradeSummary;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.TradeDate;
@@ -40,8 +41,9 @@ import org.springframework.transaction.support.TransactionOperations;
  * <p>An attempt reads the one listed CSV and runs stage 1 over the whole file, writing each row to
  * the canonical file and storing quarantined rows in bounded batches, and maps accepted rows. Only
  * then is the canonical file stored. Last, the tracked rows, the price-basis review and the job's
- * outcome are published in one transaction, and {@code Reported trades published} is logged once it
- * has committed. A file rejected as a whole fails the job without a retry and changes nothing.
+ * outcome are published in one transaction; once it has committed, {@code Reported trades
+ * published} is logged and the review's {@code YieldPriceBasis} and {@code icdm} yield metrics are
+ * recorded. A file rejected as a whole fails the job without a retry and changes nothing.
  */
 public class ReportedTradesHandler implements DatasetHandler {
 
@@ -57,6 +59,7 @@ public class ReportedTradesHandler implements DatasetHandler {
   private final RejectedRecordStore rejectedRecords;
   private final JobCompletion completion;
   private final PublishReportedTrades publication;
+  private final YieldMetrics yieldMetrics;
   private final TransactionOperations transactions;
 
   /**
@@ -75,6 +78,7 @@ public class ReportedTradesHandler implements DatasetHandler {
       RejectedRecordStore rejectedRecords,
       JobCompletion completion,
       PublishReportedTrades publication,
+      YieldMetrics yieldMetrics,
       TransactionOperations transactions) {
     if (!(contracts.source() instanceof SourceContract.Csv csv)) {
       throw new IllegalArgumentException(
@@ -90,6 +94,7 @@ public class ReportedTradesHandler implements DatasetHandler {
     this.rejectedRecords = rejectedRecords;
     this.completion = completion;
     this.publication = publication;
+    this.yieldMetrics = yieldMetrics;
     this.transactions = transactions;
   }
 
@@ -160,8 +165,9 @@ public class ReportedTradesHandler implements DatasetHandler {
               published.rows(),
               published.untracked(),
               completed.footerRecords(),
-              published.review().logFields(),
+              published.review().counts().basis().logFields(),
               published.durationMillis());
+          yieldMetrics.record(YieldMetrics.Trigger.ICDM, published.review());
         }
       }
     }

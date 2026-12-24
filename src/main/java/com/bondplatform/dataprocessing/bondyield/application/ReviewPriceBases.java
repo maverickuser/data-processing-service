@@ -7,9 +7,11 @@ import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -19,6 +21,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,10 +32,13 @@ import org.springframework.transaction.annotation.Transactional;
  * evidence changed; {@code SOURCE_CHANGED} stores it and relabels the bond's records of that basis;
  * {@code BASIS_CHANGED} stores it and recomputes every stored BSE summary of the bond. It runs in
  * the caller's transaction, which already holds the listed bonds' row locks, so a failure rolls the
- * decisions and records back with the caller's writes. Stateless; nothing crosses calls.
+ * decisions and records back with the caller's writes. A basis change is logged as {@code Price
+ * basis changed} with the bond's ISIN and enum names only (LLD section 26.8). Stateless; nothing
+ * crosses calls.
  */
 public class ReviewPriceBases {
 
+  private static final Logger LOG = LoggerFactory.getLogger(ReviewPriceBases.class);
   private static final YieldInputs NO_INPUTS = new YieldInputs(List.of(), null, null);
 
   private final BondYieldInputs inputs;
@@ -76,7 +83,7 @@ public class ReviewPriceBases {
     List<Isin> ordered =
         isins.stream().distinct().sorted(Comparator.comparing(Isin::value)).toList();
     if (ordered.isEmpty()) {
-      return new PriceBasisReview(Map.of(), PriceBasisCounts.none());
+      return new PriceBasisReview(Map.of(), PriceBasisCounts.none(), YieldCounts.none());
     }
     Map<Isin, PriceBasisDecision> previous = bases.decisionsFor(ordered);
     Map<Isin, List<BasisEvidenceDay>> evidence = inputs.evidenceFor(ordered);
@@ -100,21 +107,31 @@ public class ReviewPriceBases {
     if (!changed.isEmpty()) {
       bases.upsert(changed, now);
     }
-    int recomputed = 0;
+    List<BondYieldRecord> recomputed = new ArrayList<>();
     for (Map.Entry<Isin, Change> entry : changes.entrySet()) {
       Isin isin = entry.getKey();
       PriceBasisDecision decision = Objects.requireNonNull(inForce.get(isin));
       if (entry.getValue() == Change.SOURCE_CHANGED) {
         bases.relabel(isin, decision, now);
       } else if (entry.getValue() == Change.BASIS_CHANGED) {
-        recomputed += recompute(isin, stored, decision, callerTradeDates, now);
+        // Enum names only: the change can be reviewed, and no figure is in the line.
+        LOG.info(
+            "Price basis changed, isin={}, from={}, to={}, source={}",
+            isin.value(),
+            Objects.requireNonNull(previous.get(isin)).basis().name(),
+            decision.basis().name(),
+            decision.source().name());
+        recomputed.addAll(recompute(isin, stored, decision, callerTradeDates, now));
       }
     }
-    return new PriceBasisReview(inForce, countsOf(inForce, changes, recomputed));
+    return new PriceBasisReview(
+        inForce,
+        countsOf(inForce, changes, recomputed.size()),
+        ContainedCalculation.countsOf(recomputed));
   }
 
   /** Recomputes the bond's stored BSE summaries, the caller's own days excepted. */
-  private int recompute(
+  private List<BondYieldRecord> recompute(
       Isin isin,
       Map<Isin, YieldInputs> stored,
       PriceBasisDecision decision,
@@ -125,13 +142,13 @@ public class ReviewPriceBases {
             .filter(summary -> !callerTradeDates.contains(summary.tradeDate()))
             .toList();
     if (summaries.isEmpty()) {
-      return 0;
+      return List.of();
     }
     List<BondYieldRecord> records =
         calculation.calculate(
             summaries, Map.of(isin, stored.getOrDefault(isin, NO_INPUTS)), Map.of(isin, decision));
     store.upsert(records, now);
-    return records.size();
+    return records;
   }
 
   private static PriceBasisCounts countsOf(

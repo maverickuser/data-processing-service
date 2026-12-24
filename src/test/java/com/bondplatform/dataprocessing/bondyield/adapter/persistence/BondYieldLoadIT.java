@@ -7,17 +7,13 @@ import com.bondplatform.dataprocessing.bondyield.application.PriceBasisReview;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecordBondYields;
 import com.bondplatform.dataprocessing.bondyield.application.ReviewPriceBases;
-import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
-import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
-import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.DailyMarketSummary;
 import com.bondplatform.dataprocessing.publication.domain.SourceReference;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
-import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.shared.domain.ExchangeName;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
@@ -31,11 +27,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -118,7 +114,7 @@ class BondYieldLoadIT {
                       .withMemorySwap(1024L * MIB));
 
   private final List<String> report = new ArrayList<>();
-  private final AtomicReference<Map<PriceBasis, Integer>> decided = new AtomicReference<>(Map.of());
+  private final AtomicReference<Map<String, Integer>> decided = new AtomicReference<>(Map.of());
   private SingleConnectionDataSource connection;
 
   /** Docker is there, or the run is in CI, where a missing Docker must fail rather than skip. */
@@ -233,17 +229,31 @@ class BondYieldLoadIT {
         new TransactionTemplate(new DataSourceTransactionManager(connection));
     ContainedCalculation calculation =
         new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+    // From D-2b2 both write paths review the price basis themselves (LLD 26.6): the file run
+    // reads every bond's evidence window (450 x 250 days), decides each bond and computes the
+    // file on the decisions in force; the recompute reviews its bond before its window.
+    PriceBasisDecider decider =
+        new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+    ReviewPriceBases review =
+        new ReviewPriceBases(
+            new JdbcBondYieldInputs(jdbc),
+            new JdbcBondPriceBases(jdbc),
+            new JdbcBondYieldStore(jdbc),
+            calculation,
+            decider);
     RecordBondYields record =
         new RecordBondYields(
             new JdbcBondYieldInputs(jdbc),
             new JdbcBondYieldStore(jdbc),
             calculation,
+            review,
             Clock.systemUTC());
     final RecomputeBondYields recompute =
         new RecomputeBondYields(
             new JdbcBondYieldInputs(jdbc),
             new JdbcBondYieldStore(jdbc),
             calculation,
+            review,
             Clock.systemUTC());
 
     List<DailyMarketSummary> file = bhavcopy(jdbc);
@@ -258,27 +268,18 @@ class BondYieldLoadIT {
     // The first pass of each workload is cold (JIT compilation) and is reported only; the budget
     // is gated on the median of three warm passes, as a warm worker runs (LLD 24.6). One slow pass
     // on a shared runner then cannot fail the gate, and all passes are printed.
-    // From D-2a3 the gated file run also reads every bond's evidence window (450 x 250 days, the
-    // history read of LLD 26.6) and decides each bond, as the review of D-2b will; the decisions
-    // are not yet passed to the records (no write calls the decider before D-2b).
-    PriceBasisDecider decider =
-        new PriceBasisDecider(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
     Supplier<YieldCounts> fileRun =
         () ->
             transaction.execute(
                 status -> {
-                  Map<Isin, List<BasisEvidenceDay>> evidence = reads.evidenceFor(traded);
-                  Map<Isin, YieldInputs> inputs = reads.inputsFor(traded);
-                  Map<PriceBasis, Integer> bases = new EnumMap<>(PriceBasis.class);
-                  for (Isin isin : traded) {
-                    PriceBasisDecision decision =
-                        decider.decide(
-                            Objects.requireNonNull(inputs.get(isin)),
-                            Objects.requireNonNull(evidence.get(isin)));
-                    bases.merge(decision.basis(), 1, Integer::sum);
-                  }
+                  YieldCounts counts = record.recordFor(file, NOW);
+                  Map<String, Integer> bases = new TreeMap<>();
+                  counts
+                      .basis()
+                      .byDecision()
+                      .forEach((pair, count) -> bases.merge(pair.basis(), count, Integer::sum));
                   decided.set(bases);
-                  return record.recordFor(file, NOW);
+                  return counts;
                 });
     measure(
         "history read of %d bonds x %d days only".formatted(BONDS, SUMMARIES),
@@ -295,23 +296,11 @@ class BondYieldLoadIT {
             "bhavcopy with history read and decisions, warm: %d bonds x up to %d cash flows x %d days"
                 .formatted(BONDS, CASH_FLOWS, SUMMARIES),
             fileRun);
-    // From D-2b1 the gated 250-summary run includes the review of the bond (LLD 26.6): its
-    // first pass stores the decision (NEW), the later ones find it UNCHANGED.
-    ReviewPriceBases review =
-        new ReviewPriceBases(
-            reads,
-            new JdbcBondPriceBases(jdbc),
-            new JdbcBondYieldStore(jdbc),
-            calculation,
-            decider);
+    // The gated 250-summary run includes the review of the bond (LLD 26.6): its first pass
+    // stores the decision (NEW), the later ones find it UNCHANGED.
     Isin heavy = Isin.of(HEAVY_ISIN);
     Supplier<YieldCounts> reviewedRecompute =
-        () ->
-            transaction.execute(
-                status -> {
-                  review.review(List.of(heavy), reads.inputsFor(List.of(heavy)), Set.of(), NOW);
-                  return recompute.recomputeFor(heavy, NOW);
-                });
+        () -> transaction.execute(status -> recompute.recomputeFor(heavy, NOW));
     final Measurement nsdl =
         medianOfWarmPasses(
             "recompute with the review, warm: %d summaries of one bond".formatted(SUMMARIES),

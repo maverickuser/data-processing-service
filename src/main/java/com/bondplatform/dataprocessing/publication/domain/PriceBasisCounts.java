@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.publication.domain;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -40,6 +41,16 @@ public record PriceBasisCounts(
   /** Returns the counts of a review that decided nothing. */
   public static PriceBasisCounts none() {
     return new PriceBasisCounts(Map.of(), Map.of(), 0);
+  }
+
+  /** Returns the sum of both reviews, as a batch of reviews reports them. */
+  public PriceBasisCounts plus(PriceBasisCounts other) {
+    Map<Decision, Integer> decisions = new HashMap<>(byDecision);
+    other.byDecision.forEach((key, count) -> decisions.merge(key, count, Integer::sum));
+    Map<String, Integer> changes = new HashMap<>(byChange);
+    other.byChange.forEach((key, count) -> changes.merge(key, count, Integer::sum));
+    return new PriceBasisCounts(
+        decisions, changes, recomputedSummaries + other.recomputedSummaries);
   }
 
   /**

@@ -3,8 +3,8 @@ package com.bondplatform.dataprocessing.publication.application;
 import com.bondplatform.dataprocessing.job.application.JobCompletion;
 import com.bondplatform.dataprocessing.job.domain.ClaimedJob;
 import com.bondplatform.dataprocessing.job.domain.JobOutcome;
-import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.ReportedTradeSummary;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.Clock;
 import java.time.Duration;
@@ -66,7 +66,7 @@ public class PublishReportedTrades {
     List<ReportedTradeSummary> published =
         accepted.stream().filter(summary -> trackedSet.contains(summary.isin())).toList();
     trades.upsertAll(published, now);
-    PriceBasisCounts review = reviewer.reviewFor(tracked, now);
+    YieldWrite review = reviewer.reviewFor(tracked, now);
     completion.complete(job, outcome);
     long millis = Math.max(0, Duration.between(started, clock.instant()).toMillis());
     return new PublishedReportedTrades(
