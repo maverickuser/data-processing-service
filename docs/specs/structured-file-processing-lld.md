@@ -1882,7 +1882,7 @@ The rows are mapped to `BigDecimal`, `BigInteger` and `LocalDate` without roundi
 - A failed read (a `DataAccessException`, the 2-second query timeout included) logs `Screener data generation read failed` and changes nothing: the copy is served and reloaded by age as before. The next read is at least 30 seconds later. A copy loaded before any value was read is reloaded once when the first read succeeds.
 - A load is **required** when there is no copy or the held one is past the caller's lifetime (60 minutes for a request, 55 for the warm-up), whether or not the counter also changed: the age wins, `reason` is `expired`, and a failure is handled as below. A reload only because the counter changed, of a copy still within that lifetime, is **optional**: when it fails with `ScreenerCopyUnavailableException`, the call serves the held copy and does not fail. A request answers from it; a warm-up returns `{"refreshed": false}` and its invocation succeeds, so it does not count towards the read function's errors alarm (the WARN `Screener copy load failed` is the trace). The reload is tried again after the next read, at least 30 seconds later. A programming error still propagates.
 - **Worst case with the database unreachable.** The counter read can wait the pool's 10-second connection timeout. A request with a copy within its lifetime is then served from it after about 10 seconds; one that needs a load waits about 10 seconds more for the load's connection and answers `503` after about 20 seconds, within the 29-second integration timeout.
-- A warm-up event (section 20.10) reloads its environment's copy once it is older than 55 minutes or the data generation has changed, so the environment the warm-up keeps never serves a copy past its hour and its visitors never wait for a load. Only the first request of a new environment, or of one the warm-up does not reach, pays a load.
+- A warm-up event (section 20.10) reloads its environment's copy once it is older than 55 minutes or the data generation has changed, so the environment the warm-up keeps never serves a copy past its hour and its visitors never wait for a load, except for the first request after a yield recompute that arrives before the next warm-up (decision 0033). Only the first request of a new environment, or of one the warm-up does not reach, pays a load.
 - Lambda gives an execution environment one invocation at a time, so two requests never refresh the same copy concurrently. `ScreenerCopyHolder` still synchronizes its calls (D11), so a concurrent caller, such as a test, never loads twice or sees a half-replaced copy; uncontended, the lock costs nothing measurable. Different environments refresh independently and may hold copies loaded up to 60 minutes apart.
 - The request that reloads pays the load time: the anchor read and three statements, the transfer of about 10⁴ rows and the build. This is estimated (not measured) at one to a few seconds at the worst-case volume, below the 29-second integration timeout. `I-SCR-15a` measures it.
 - If a load the request needs (no copy, or one past its lifetime) fails or times out, that request answers `503` with `Retry-After`. The stale copy is dropped and never served beyond its 60 minutes, and the next request tries again. A failed warm-up keeps a copy still within its 60 minutes, so one failed warm-up never turns into a visitor's load or `503`: requests serve that copy until it is due and then load (D11). Every `DataAccessException` of the load becomes `ScreenerCopyUnavailableException`, a `TransientDataAccessResourceException`, which the existing `503` handler answers; a programming error is not relabelled and stays a `500`. A warm-up whose required load fails fails its invocation; a failed optional reload does not (above).
@@ -2043,7 +2043,7 @@ An `infra/application` teardown and re-apply changes nothing, because the values
   3. Any other event is passed to the same API Gateway proxy as today.
 
   The submission function keeps `ApiGatewayHandler`.
-- **Accepted limits.** The warm-up keeps one execution environment warm and loaded, not all of them, and it is not guaranteed, since Lambda may run it in a new environment. It occupies one of the 10 reserved slots for the length of a load. Visitors served by the warm environment never wait for a load; a visitor whose request lands in another, new environment does, once for that environment's hour.
+- **Accepted limits.** The warm-up keeps one execution environment warm and loaded, not all of them, and it is not guaranteed, since Lambda may run it in a new environment. It occupies one of the 10 reserved slots for the length of a load. Visitors served by the warm environment never wait for a load, except for the first request after a yield recompute that arrives before the next warm-up (decision 0033); a visitor whose request lands in another, new environment does, once for that environment's hour.
 
 **Caching.**
 
@@ -2682,6 +2682,13 @@ GRANT SELECT ON securities_data.security_guarantees TO processing_reader;
 -- the processing_reprocess login role of section 23.5, created and granted in the V5 pattern
 ```
 
+Implemented as `V16__store_bond_page_data.sql` (task D-1a, 2026-12-22); I-DB-08 proves on a database at V15 with rows that no table file or row changes.
+
+- Every added column is nullable without a default, so PostgreSQL 16 changes only the catalogue and rewrites no row, the 2.5 million summaries included. The `ALTER TABLE`s take a short exclusive lock on each table and wait behind any open worker transaction on it; the deploy rule for the contract bumps (no job of either dataset queued, section 25.5) keeps that wait short. Because the script locks two tables in one transaction, a write that touches both in the other order (a summary insert checks its security's key) can deadlock with it; PostgreSQL then aborts one of the two. If it aborts V16, nothing of it is applied, the migration function fails and the deploy stops before the aliases move; rerun the deploy with no job running. Found by I-DB-05 on 2026-12-22 (task D-1a), which therefore runs only V12 to V14 beside its writer.
+- The previous release keeps running against the new schema: it names its columns, ignores the new ones and never reads the new table (decision 0001).
+- The table is new and empty, so its unique index is built in the same transaction, without `CONCURRENTLY`.
+- No index is added for the screener: the new columns of `securities` are read by statement 1's existing per-security read, and the short name by its latest-summary read (section 20.9).
+
 The data-generation migration (decision 0033) takes the next free number when its PR merges: section 27.2 plans V18 too, so whichever merges first takes it, and the other PR takes the following number and corrects the document. It is one transactional script, additive only; the previous release never reads the table:
 
 ```sql
@@ -2696,13 +2703,6 @@ GRANT SELECT ON securities_data.screener_data_generation
 GRANT UPDATE (generation) ON securities_data.screener_data_generation
   TO processing_yield_recompute;
 ```
-
-Implemented as `V16__store_bond_page_data.sql` (task D-1a, 2026-12-22); I-DB-08 proves on a database at V15 with rows that no table file or row changes.
-
-- Every added column is nullable without a default, so PostgreSQL 16 changes only the catalogue and rewrites no row, the 2.5 million summaries included. The `ALTER TABLE`s take a short exclusive lock on each table and wait behind any open worker transaction on it; the deploy rule for the contract bumps (no job of either dataset queued, section 25.5) keeps that wait short. Because the script locks two tables in one transaction, a write that touches both in the other order (a summary insert checks its security's key) can deadlock with it; PostgreSQL then aborts one of the two. If it aborts V16, nothing of it is applied, the migration function fails and the deploy stops before the aliases move; rerun the deploy with no job running. Found by I-DB-05 on 2026-12-22 (task D-1a), which therefore runs only V12 to V14 beside its writer.
-- The previous release keeps running against the new schema: it names its columns, ignores the new ones and never reads the new table (decision 0001).
-- The table is new and empty, so its unique index is built in the same transaction, without `CONCURRENTLY`.
-- No index is added for the screener: the new columns of `securities` are read by statement 1's existing per-security read, and the short name by its latest-summary read (section 20.9).
 
 ### 22.2 `data_processing`
 
