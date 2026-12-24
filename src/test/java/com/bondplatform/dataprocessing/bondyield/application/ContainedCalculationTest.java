@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.application;
 
 import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.bond;
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.flow;
 import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.prices;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,6 +26,7 @@ import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -291,8 +293,8 @@ class ContainedCalculationTest {
   void theProximityRuleRunsOnEveryRecordAndIsCountedByItsHeadlineReason() {
     ContainedCalculation real =
         new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
-    // bond() redeems 2028-01-15: trades of 2027-10-15 and 2027-10-18 settle 89 and 91 - 1 days
-    // before it, and 2027-10-14 settles 92 days before.
+    // bond() redeems 2028-01-15: a trade of 2027-10-15 settles 89 days before it and one of
+    // 2027-10-14 settles 92 days before.
     List<BondYieldRecord> records =
         real.calculate(
             List.of(prices(GOOD, "2027-10-15", "100.00"), prices(GOOD, "2027-10-14", "100.00")),
@@ -306,6 +308,34 @@ class ContainedCalculationTest {
     assertThat(counts.byOutcome())
         .containsOnly(Map.entry("TOO_CLOSE_TO_MATURITY", 1), Map.entry(YieldCounts.AVAILABLE, 1));
     assertThat(counts.logFields()).contains("tooCloseToMaturity=1");
+  }
+
+  // U-YLD-37: a partial-only bond is measured to its confirmed partial final redemption
+  @Test
+  void partialOnlyBondIsMeasuredToItsConfirmedFinalRedemption() {
+    ContainedCalculation real =
+        new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+    Instant recorded = Instant.parse("2026-01-01T00:00:00Z");
+    YieldInputs partialOnly =
+        new YieldInputs(
+            List.of(
+                flow("Interest", "2027-11-18", "5.00", recorded),
+                flow("Partial Redemption", "2027-11-18", "50.00", recorded),
+                flow("Interest", "2028-01-18", "2.50", recorded),
+                flow("Partial Redemption", "2028-01-18", "50.00", recorded)),
+            LocalDate.parse("2026-07-18"),
+            LocalDate.parse("2028-01-18"));
+    // settlement is the next weekday: 90 and 91 days before 2028-01-18
+    List<BondYieldRecord> records =
+        real.calculate(
+            List.of(prices(GOOD, "2027-10-19", "100.00"), prices(GOOD, "2027-10-18", "100.00")),
+            Map.of(Isin.of(GOOD), partialOnly),
+            Map.of());
+
+    assertThat(records).allSatisfy(r -> assertThat(r.partialAsFinal()).isTrue());
+    assertThat(records.get(0).xirr().reason()).isEqualTo(YieldReason.TOO_CLOSE_TO_MATURITY);
+    assertThat(records.get(1).xirr().reason()).isNotEqualTo(YieldReason.TOO_CLOSE_TO_MATURITY);
+    assertThat(records.get(1).xirr().reason()).isNotEqualTo(YieldReason.CALCULATION_ERROR);
   }
 
   // U-YLD-38: a defect inside the rule is contained like a calculation defect

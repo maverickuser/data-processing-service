@@ -99,7 +99,7 @@ final class YieldApplicationFixtures {
         LocalDate.parse("2027-01-15"));
   }
 
-  private static StoredCashFlow flow(String type, String due, String amount, Instant recorded) {
+  static StoredCashFlow flow(String type, String due, String amount, Instant recorded) {
     return new StoredCashFlow(
         type, LocalDate.parse(due), null, new BigDecimal(amount), null, recorded);
   }
