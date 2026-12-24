@@ -1,7 +1,7 @@
 # 0011 — Screener read endpoints for the bond screener webapp, served from an in-memory copy
 
 Date: 2026-11-28 (revised twice at G2 review and once at G3 review, the same day; G2 and G3 of the [bond-screener-webapp plan](../plans/completed/bond-screener-webapp.md) approved 2026-11-28)
-Status: accepted
+Status: accepted; its copy refresh by age alone is amended by [decision 0033](0033-reload-screener-copies-after-recompute.md)
 
 ## Context
 
