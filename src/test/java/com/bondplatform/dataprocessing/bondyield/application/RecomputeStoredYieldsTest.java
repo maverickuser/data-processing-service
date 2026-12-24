@@ -77,6 +77,7 @@ class RecomputeStoredYieldsTest {
         inputs,
         store,
         new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver())),
+        YieldApplicationFixtures.review(inputs, new YieldApplicationFixtures.FakeBases(), store),
         clock) {
       @Override
       public com.bondplatform.dataprocessing.publication.domain.YieldCounts recomputeAll(

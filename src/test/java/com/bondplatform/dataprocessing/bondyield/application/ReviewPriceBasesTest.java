@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeBases;
 import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeInputs;
 import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.FakeStore;
 import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
@@ -29,9 +30,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -344,39 +343,5 @@ class ReviewPriceBasesTest {
             "review", Collection.class, Map.class, Set.class, Instant.class);
     assertThat(method.getAnnotation(Transactional.class).propagation())
         .isEqualTo(Propagation.MANDATORY);
-  }
-
-  /** An in-memory decision store that records every call. */
-  static final class FakeBases implements BondPriceBases {
-    final Map<Isin, PriceBasisDecision> stored = new HashMap<>();
-    final List<Collection<Isin>> reads = new ArrayList<>();
-    final List<Map<Isin, PriceBasisDecision>> upserts = new ArrayList<>();
-    final List<Instant> times = new ArrayList<>();
-    final List<String> relabels = new ArrayList<>();
-    @Nullable RuntimeException failure;
-
-    @Override
-    public Map<Isin, PriceBasisDecision> decisionsFor(Collection<Isin> isins) {
-      if (failure != null) {
-        throw failure;
-      }
-      reads.add(List.copyOf(isins));
-      Map<Isin, PriceBasisDecision> found = new HashMap<>(stored);
-      found.keySet().retainAll(isins);
-      return found;
-    }
-
-    @Override
-    public void upsert(Map<Isin, PriceBasisDecision> decisions, Instant decidedAt) {
-      upserts.add(Map.copyOf(decisions));
-      times.add(decidedAt);
-    }
-
-    @Override
-    public int relabel(Isin isin, PriceBasisDecision decision, Instant computedAt) {
-      relabels.add(
-          isin.value() + " " + decision.basis() + " " + decision.source() + " " + computedAt);
-      return 1;
-    }
   }
 }

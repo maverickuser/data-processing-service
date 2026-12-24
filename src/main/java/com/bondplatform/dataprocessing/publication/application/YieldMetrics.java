@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.publication.application;
 
+import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.application.Metric;
 import com.bondplatform.dataprocessing.shared.application.Metrics;
@@ -10,19 +11,25 @@ import org.slf4j.LoggerFactory;
 /**
  * Records the yield metrics of a publication that has committed (LLD sections 23.8 and 24.9):
  * {@code YieldComputation} once per outcome that occurred and {@code YieldComputationDuration}
- * once. A failure to record is logged and ignored, as for every metric. Records nothing for a
- * publication that wrote no yield record. Stateless.
+ * once, nothing of either for a publication that wrote no yield record; and {@code YieldPriceBasis}
+ * once per basis and source pair in force and once per change of the write's price-basis review
+ * (LLD section 26.8). A failure to record is logged and ignored, as for every metric. Stateless.
  */
 public class YieldMetrics {
 
   private static final Logger LOG = LoggerFactory.getLogger(YieldMetrics.class);
   private static final String TRIGGER = "Trigger";
   private static final String OUTCOME = "Outcome";
+  private static final String BASIS = "Basis";
+  private static final String SOURCE = "Source";
+  private static final String CHANGE = "Change";
 
   /** What computed the records; the {@code Trigger} dimension's values. */
   public enum Trigger {
     /** The bhavcopy publication. */
     BHAVCOPY("bhavcopy"),
+    /** The reported-trades publication, whose review recomputed a bond after a basis change. */
+    ICDM("icdm"),
     /** The NSDL publication. */
     NSDL("nsdl"),
     /** The yield recompute function. */
@@ -51,9 +58,30 @@ public class YieldMetrics {
    * Records the metrics of what a committed publication wrote.
    *
    * @param trigger what computed the records
-   * @param write the counts and duration; nothing is recorded when it holds no record
+   * @param write the counts and duration; no yield metric is recorded when it holds no record, and
+   *     no price-basis metric when its review decided nothing
    */
   public void record(Trigger trigger, YieldWrite write) {
+    PriceBasisCounts basis = write.counts().basis();
+    basis
+        .byDecision()
+        .forEach(
+            (decision, count) ->
+                record(
+                    Metric.YIELD_PRICE_BASIS,
+                    count,
+                    Map.of(
+                        TRIGGER,
+                        trigger.label(),
+                        BASIS,
+                        decision.basis(),
+                        SOURCE,
+                        decision.source())));
+    basis
+        .byChange()
+        .forEach(
+            (change, count) ->
+                record(Metric.YIELD_PRICE_BASIS_CHANGE, count, Map.of(CHANGE, change)));
     if (write.counts().total() == 0) {
       return;
     }

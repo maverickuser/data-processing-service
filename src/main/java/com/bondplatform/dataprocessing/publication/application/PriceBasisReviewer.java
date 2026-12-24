@@ -1,6 +1,6 @@
 package com.bondplatform.dataprocessing.publication.application;
 
-import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.Instant;
 import java.util.List;
@@ -19,7 +19,10 @@ public interface PriceBasisReviewer {
    *
    * @param isins the locked ISINs, in ISIN order
    * @param now the transaction's time
-   * @return the decisions in force and the changes made
+   * @return the records a basis change recomputed per outcome, with the decisions in force and the
+   *     changes made ({@link
+   *     com.bondplatform.dataprocessing.publication.domain.YieldCounts#basis}), and the review's
+   *     milliseconds
    */
-  PriceBasisCounts reviewFor(List<Isin> isins, Instant now);
+  YieldWrite reviewFor(List<Isin> isins, Instant now);
 }

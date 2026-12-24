@@ -9,11 +9,15 @@ import java.util.TreeMap;
 /**
  * How many yield records a publication wrote under each headline outcome: {@code AVAILABLE}, or the
  * name of the reason the headline XIRR carries (LLD sections 24.1 and 24.9). Declared here so that
- * {@code publication} names no {@code bondyield} type.
+ * {@code publication} names no {@code bondyield} type. It also carries what the price-basis review
+ * of the same write decided (LLD section 26.5), for the logs and the {@code YieldPriceBasis}
+ * metric.
  *
  * @param byOutcome the count of each outcome that occurred, every count above 0
+ * @param basis what the write's price-basis review decided; {@link PriceBasisCounts#none()} when it
+ *     reviewed nothing
  */
-public record YieldCounts(Map<String, Integer> byOutcome) {
+public record YieldCounts(Map<String, Integer> byOutcome, PriceBasisCounts basis) {
 
   /** The outcome of a record whose headline yield is shown. */
   public static final String AVAILABLE = "AVAILABLE";
@@ -41,6 +45,23 @@ public record YieldCounts(Map<String, Integer> byOutcome) {
       throw new IllegalArgumentException("A yield count is 1 or more");
     }
     byOutcome = Collections.unmodifiableMap(new TreeMap<>(byOutcome));
+  }
+
+  /** Creates the counts of a write that reviewed no price basis. */
+  public YieldCounts(Map<String, Integer> byOutcome) {
+    this(byOutcome, PriceBasisCounts.none());
+  }
+
+  /** Returns these counts with the given review's counts in place of this one's. */
+  public YieldCounts withBasis(PriceBasisCounts review) {
+    return new YieldCounts(byOutcome, review);
+  }
+
+  /** Returns the sum of both counts: the outcomes and the reviews added together. */
+  public YieldCounts plus(YieldCounts other) {
+    Map<String, Integer> sum = new TreeMap<>(byOutcome);
+    other.byOutcome.forEach((outcome, count) -> sum.merge(outcome, count, Integer::sum));
+    return new YieldCounts(sum, basis.plus(other.basis));
   }
 
   /** Returns the counts of a publication that wrote no record. */

@@ -3,15 +3,18 @@ package com.bondplatform.dataprocessing.lambda;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcBondPriceBases;
 import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcBondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.adapter.persistence.JdbcBondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.application.ContainedCalculation;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeBondYields;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYields;
+import com.bondplatform.dataprocessing.bondyield.application.ReviewPriceBases;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
@@ -231,11 +234,69 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
     assertThat(line.path("level").asString()).isEqualTo("INFO");
     assertThat(line.path("message").asString())
         .contains("isins=4", "summaries=8", "done=true", "nextIsin=INE000000004")
+        .contains("basisClean=4", "sourceDefault=4", "basisNew=4", "basisChanged=0")
         .doesNotContain("98.50");
+    assertThat(JsonLines.metric(output, "YieldPriceBasis"))
+        .anySatisfy(metric -> assertThat(metric.path("Trigger").asString()).isEqualTo("recompute"));
     assertThat(JsonLines.metric(output, "YieldComputation")).isNotEmpty();
     assertThat(JsonLines.metric(output, "YieldComputation").get(0).toString())
         .contains("Trigger", "recompute");
     assertThat(JsonLines.metric(output, "YieldComputationDuration")).isNotEmpty();
+  }
+
+  // I-YLD-13, AC-7: the recompute run makes every record version 2 with a basis and source
+  @Test
+  void recomputeRunDecidesEveryBondAndWritesVersionTwoRecordsIdenticallyOnARerun() {
+    for (String date : List.of("2026-12-17", "2026-12-18")) {
+      jdbc.sql(
+              "INSERT INTO securities_data.security_reported_trade_summaries (isin, trade_date,"
+                  + " exchange_name, weighted_average_price, face_value, source_request_id,"
+                  + " source_file, source_location, created_at, updated_at) VALUES"
+                  + " ('INE000000001', :date::date, 'BSE', 93.90, 100, gen_random_uuid(),"
+                  + " 'i.csv', '2', now(), now())")
+          .param("date", date)
+          .update();
+    }
+    YieldRecomputeHandler handler =
+        handler(store(null, null), new StepClock(0), 500, Duration.ofMinutes(12));
+
+    handler.handleRequest(event(null), new FixedLambdaContext());
+    List<String> first = versioned();
+    handler.handleRequest(event(null), new FixedLambdaContext());
+
+    assertThat(first)
+        .hasSize(8)
+        .allSatisfy(row -> assertThat(row).startsWith("2 ").doesNotContain("null"));
+    assertThat(first)
+        .filteredOn(row -> row.contains("INE000000001"))
+        .allSatisfy(row -> assertThat(row).endsWith("DIRTY SOURCE"));
+    assertThat(versioned()).isEqualTo(first);
+    assertThat(
+            jdbc.sql(
+                    "SELECT isin || ' ' || price_basis || ' ' || price_basis_source FROM"
+                        + " securities_data.security_price_bases ORDER BY isin")
+                .query(String.class)
+                .list())
+        .hasSize(4)
+        .startsWith("INE000000001 DIRTY SOURCE");
+    assertThat(
+            jdbc.sql(
+                    "SELECT count(*) FROM securities_data.security_reported_trade_summaries"
+                        + " WHERE updated_at > created_at")
+                .query(Long.class)
+                .single())
+        .as("the role reads the reported trades and never writes them")
+        .isZero();
+  }
+
+  private List<String> versioned() {
+    return jdbc.sql(
+            "SELECT calculation_version || ' ' || isin || ' ' || trade_date || ' '"
+                + " || coalesce(xirr::text, xirr_reason) || ' ' || coalesce(price_basis, 'null')"
+                + " || ' ' || coalesce(price_basis_source, 'null')"
+                + " FROM securities_data.security_yields ORDER BY isin, trade_date")
+        .query(String.class)
+        .list();
   }
 
   /** A handler whose store waits at most 300 ms for a row lock instead of 30 s. */
@@ -287,7 +348,17 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
     JdbcBondYieldInputs inputs =
         new JdbcBondYieldInputs(new NamedParameterJdbcTemplate(dataSource));
     RecomputeBondYields target =
-        new RecomputeBondYields(inputs, store, new ContainedCalculation(calculator), clock);
+        new RecomputeBondYields(
+            inputs,
+            store,
+            new ContainedCalculation(calculator),
+            new ReviewPriceBases(
+                inputs,
+                new JdbcBondPriceBases(new NamedParameterJdbcTemplate(dataSource)),
+                store,
+                new ContainedCalculation(calculator),
+                new PriceBasisDecider(calculator)),
+            clock);
     ProxyFactory proxy = new ProxyFactory(target);
     proxy.setProxyTargetClass(true);
     proxy.addAdvice(

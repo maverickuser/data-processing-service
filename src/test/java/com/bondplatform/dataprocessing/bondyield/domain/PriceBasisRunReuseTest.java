@@ -4,6 +4,8 @@ import static com.bondplatform.dataprocessing.bondyield.domain.YieldFixtures.dat
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider.Assessed;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Test case U-YLD-21, the run reuse of LLD section 26.4 ("Days and runs"): the decider's build
  * flag, cumulative flag, {@code N} and {@code A}, computed once per run of days with one build key,
  * equal {@link AccrualTimeline}'s per-day methods by {@link BigDecimal#equals}, and the decision
- * and evidence equal those computed per day.
+ * and evidence equal those computed per day. The set holds a bond decided by the range step.
  */
 class PriceBasisRunReuseTest {
 
@@ -51,8 +53,19 @@ class PriceBasisRunReuseTest {
       assertEquivalent(inputs, days);
       bonds++;
     }
+    // A bond the range step (26.4 step 5) decides is in the set too (D-2b2 review suggestion).
+    YieldInputs lastCoupon = lastCouponBond();
+    List<BasisEvidenceDay> rangeDays = rangeStepDays();
+    reused += assertEquivalentOverSchedule(lastCoupon, new BigDecimal("1000.00"));
+    assertEquivalent(lastCoupon, rangeDays);
+    PriceBasisDecision ranged = decider.decide(lastCoupon, rangeDays);
+    assertThat(ranged.basis()).as("decided by the range step").isEqualTo(PriceBasis.DIRTY);
+    assertThat(ranged.source()).isEqualTo(PriceBasisSource.INFERRED);
+    assertThat(ranged.inferredPoints()).as("no price-path fit: step 5, not step 4").isZero();
+    assertThat(ranged.sourceCleanDays() + ranged.sourceDirtyDays()).isZero();
+    bonds++;
 
-    assertThat(bonds).isEqualTo(66 + 5);
+    assertThat(bonds).isEqualTo(66 + 5 + 1);
     assertThat(reused).as("days that reused their run's computation").isPositive();
   }
 
@@ -232,6 +245,42 @@ class PriceBasisRunReuseTest {
         BigInteger.TEN,
         BigInteger.valueOf(3),
         trade.getDayOfMonth() % 7 == 0 ? new BigDecimal("100.00") : null);
+  }
+
+  /**
+   * 10% half-yearly on 1,000, one coupon left: 1,050 due 2026-09-01; the stored coupon rate 10%,
+   * within 0.03 of the dirty XIRR, as step 5 requires since D-2a5.
+   */
+  private static YieldInputs lastCouponBond() {
+    return new YieldInputs(
+        List.of(
+            flow("Interest", "2026-03-01", null, "50.00"),
+            flow("Interest", "2026-09-01", null, "50.00"),
+            flow("Full Redemption", "2026-09-01", null, "1000.00")),
+        date("2025-09-01"),
+        date("2026-09-01"),
+        new BigDecimal("0.10"));
+  }
+
+  /**
+   * Single-trade closes of 1,040 on the weekdays of 27 to 31 July 2026: no vote and no fit, the
+   * clean XIRR out of range (the 1,050 due a month later is below the dirty price) and the dirty
+   * one in range, so step 5 decides.
+   */
+  private static List<BasisEvidenceDay> rangeStepDays() {
+    List<BasisEvidenceDay> days = new ArrayList<>();
+    for (LocalDate trade = date("2026-07-27"); !trade.isAfter(date("2026-07-31")); ) {
+      days.add(
+          new BasisEvidenceDay(
+              trade,
+              new BigDecimal("1040.00"),
+              new BigDecimal("1000.00"),
+              BigInteger.ONE,
+              BigInteger.ONE,
+              null));
+      trade = trade.plusDays(1);
+    }
+    return days;
   }
 
   private static StoredCashFlow flow(

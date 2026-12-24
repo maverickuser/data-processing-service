@@ -38,9 +38,12 @@ import com.bondplatform.dataprocessing.job.domain.OrderingGroup;
 import com.bondplatform.dataprocessing.job.domain.StoredJob;
 import com.bondplatform.dataprocessing.publication.application.PublishReportedTrades;
 import com.bondplatform.dataprocessing.publication.application.PublishedReportedTrades;
+import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts.Decision;
 import com.bondplatform.dataprocessing.publication.domain.ReportedTradeSummary;
+import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.bondplatform.dataprocessing.shared.domain.JobId;
 import com.bondplatform.dataprocessing.source.application.LoadManifest;
@@ -91,6 +94,7 @@ class ReportedTradesHandlerTest {
   private final RejectedRecordStore rejectedRecords = mock(RejectedRecordStore.class);
   private final JobCompletion completion = mock(JobCompletion.class);
   private final PublishReportedTrades publication = mock(PublishReportedTrades.class);
+  private final YieldMetrics yieldMetrics = mock(YieldMetrics.class);
   private final ReportedTradesHandler handler = handler(CONTRACTS);
   private final ListAppender<ILoggingEvent> log = new ListAppender<>();
   private final Logger handlerLogger =
@@ -121,7 +125,9 @@ class ReportedTradesHandlerTest {
     PriceBasisCounts review =
         new PriceBasisCounts(Map.of(new Decision("CLEAN", "DEFAULT"), 4), Map.of("NEW", 4), 0);
     when(publication.publish(any(), any(), any()))
-        .thenReturn(new PublishedReportedTrades(4, 2, review, 7));
+        .thenReturn(
+            new PublishedReportedTrades(
+                4, 2, new YieldWrite(YieldCounts.none().withBasis(review), 3), 7));
 
     handler.process(job);
 
@@ -160,6 +166,12 @@ class ReportedTradesHandlerTest {
                           + " basisRecomputedSummaries=0, durationMs=7")
                   .doesNotContain("97.99", "INE090A08UF5");
             });
+    // U-YLD-25: the review's metrics are recorded once the publication has committed, as icdm
+    InOrder metric = inOrder(publication, yieldMetrics);
+    metric.verify(publication).publish(any(), any(), any());
+    metric
+        .verify(yieldMetrics)
+        .record(YieldMetrics.Trigger.ICDM, new YieldWrite(YieldCounts.none().withBasis(review), 3));
   }
 
   @Test
@@ -171,6 +183,7 @@ class ReportedTradesHandlerTest {
     assertThatThrownBy(() -> handler.process(job)).isInstanceOf(IllegalStateException.class);
 
     assertThat(log.list).isEmpty();
+    verifyNoInteractions(yieldMetrics);
     verify(canonicalFile).close();
   }
 
@@ -250,6 +263,7 @@ class ReportedTradesHandlerTest {
         rejectedRecords,
         completion,
         publication,
+        yieldMetrics,
         TransactionOperations.withoutTransaction());
   }
 

@@ -100,6 +100,7 @@ public class PipelineConfiguration {
       RejectedRecordStore rejectedRecords,
       JobCompletion completion,
       PublishReportedTrades publication,
+      YieldMetrics yieldMetrics,
       TransactionOperations transactions) {
     return new ReportedTradesHandler(
         contracts.contractsFor(BSE_ICDM_TRADES),
@@ -110,6 +111,7 @@ public class PipelineConfiguration {
         rejectedRecords,
         completion,
         publication,
+        yieldMetrics,
         transactions);
   }
 }

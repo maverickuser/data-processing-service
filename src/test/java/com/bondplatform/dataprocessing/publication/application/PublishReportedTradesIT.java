@@ -75,7 +75,9 @@ class PublishReportedTradesIT extends PostgresIntegrationTest {
 
     assertThat(published.rows()).isEqualTo(2);
     assertThat(published.untracked()).isOne();
-    assertThat(published.review()).isEqualTo(PriceBasisCounts.none());
+    // The tracked bonds have no BSE summary, so the wired reviewer decides nothing (D-2b2).
+    assertThat(published.review().counts().basis()).isEqualTo(PriceBasisCounts.none());
+    assertThat(published.review().counts().total()).isZero();
     assertThat(storedPrices())
         .containsExactly(
             Map.of("isin", TRACKED, "price", new BigDecimal("97.99")),
