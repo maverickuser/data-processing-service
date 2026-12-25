@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
 
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
+import com.bondplatform.dataprocessing.bondyield.domain.CouponTerms;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
@@ -61,18 +62,20 @@ public class JdbcBondYieldInputs implements BondYieldInputs {
         });
     Map<String, YieldInputs> securities = new HashMap<>();
     jdbc.query(
-        BondYieldSql.SECURITY_DATES,
+        BondYieldSql.SECURITY_INPUTS,
         parameters,
         row -> {
           String isin = row.getString("isin");
           BigDecimal percent = row.getBigDecimal("coupon_rate_value");
+          BigDecimal rate = percent == null ? null : percent.movePointLeft(2);
           securities.put(
               isin,
               new YieldInputs(
                   flows.getOrDefault(isin, List.of()),
                   row.getObject("allotment_date", LocalDate.class),
                   row.getObject("redemption_date", LocalDate.class),
-                  percent == null ? null : percent.movePointLeft(2)));
+                  rate,
+                  CouponTerms.parse(storedTermsOf(row), rate).orElse(null)));
         });
     Map<Isin, YieldInputs> inputs = new LinkedHashMap<>();
     for (Isin isin : isins) {
@@ -83,6 +86,23 @@ public class JdbcBondYieldInputs implements BondYieldInputs {
               new YieldInputs(flows.getOrDefault(isin.value(), List.of()), null, null)));
     }
     return inputs;
+  }
+
+  private static CouponTerms.Stored storedTermsOf(ResultSet row) throws SQLException {
+    return new CouponTerms.Stored(
+        row.getString("coupon_basis"),
+        row.getString("coupon_rate_text"),
+        row.getString("coupon_reset_text"),
+        row.getString("interest_frequency_text"),
+        row.getString("day_count_convention"),
+        row.getString("step_up_available"),
+        row.getString("step_down_available"),
+        row.getString("redemption_premium"),
+        row.getString("perpetual_in_nature"),
+        row.getString("instrument_description"),
+        row.getString("coupon_type"),
+        row.getString("redemption_type"),
+        row.getBigDecimal("original_face_value"));
   }
 
   @Override

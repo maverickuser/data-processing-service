@@ -25,10 +25,16 @@ final class BondYieldSql {
       ORDER BY isin, due_date, first_recorded_at, id
       """;
 
-  /** The dates and the stored coupon rate (percent) of the listed bonds, by primary key. */
-  static final String SECURITY_DATES =
+  /**
+   * The dates, the stored coupon rate (percent) and the coupon terms of LLD section 28.1 of the
+   * listed bonds, by primary key.
+   */
+  static final String SECURITY_INPUTS =
       """
-      SELECT isin, allotment_date, redemption_date, coupon_rate_value
+      SELECT isin, allotment_date, redemption_date, coupon_rate_value, coupon_basis,
+             coupon_rate_text, coupon_reset_text, interest_frequency_text, day_count_convention,
+             step_up_available, step_down_available, redemption_premium, perpetual_in_nature,
+             instrument_description, coupon_type, redemption_type, original_face_value
       FROM securities_data.securities
       WHERE isin = ANY(:isins)
       """;

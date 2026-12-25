@@ -76,8 +76,11 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
     jdbc.sql("ALTER ROLE " + ROLE + " PASSWORD '" + PASSWORD + "'").update();
     jdbc.sql(
             "INSERT INTO securities_data.securities (isin, allotment_date, redemption_date,"
-                + " coupon_rate_value, coupon_rate_unit, created_at, updated_at) VALUES (:isin,"
-                + " DATE '2020-01-01', DATE '2030-01-01', 9.45, 'PERCENT', now(), now())")
+                + " coupon_rate_value, coupon_rate_unit, coupon_basis, coupon_rate_text,"
+                + " interest_frequency_text, day_count_convention, created_at, updated_at)"
+                + " VALUES (:isin, DATE '2020-01-01', DATE '2030-01-01', 9.45, 'PERCENT',"
+                + " 'Fixed Interest', '9.45%', 'Yearly on 30 June, annually', 'Actual/actual',"
+                + " now(), now())")
         .param("isin", ISIN)
         .update();
     insertSummary(ISIN, "BSE", TRADE_DATE, "98.50");
@@ -337,6 +340,7 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
               assertThat(bond.allotmentDate()).isEqualTo(LocalDate.of(2020, 1, 1));
               assertThat(bond.redemptionDate()).isEqualTo(LocalDate.of(2030, 1, 1));
               assertThat(bond.couponRate()).isEqualByComparingTo("0.0945");
+              assertThat(Objects.requireNonNull(bond.couponTerms()).frequency()).isEqualTo(1);
               assertThat(inputs.bseSummaries(Isin.of(ISIN), null))
                   .as("BSE only")
                   .singleElement()
