@@ -2990,7 +2990,7 @@ A new feature package `bondyield` with the usual layers. ArchUnit rules U-ARCH-0
 
 `YieldCashFlows.build(inputs, prices, S)`, in these steps; every later step reads only the **resolved payments** of step 2.
 
-**Two passes** (the next free calculation version at merge, expected 7, decision 0034). The steps run first as the **standard pass**. Only when it refuses (any reason but `NO_PRICE`) do they run again from step 1 as the **second pass**, and that pass's result, cash flows or reason, is the day's result (one exception: a second-pass build that ignored an implausible redemption record date and whose final redemption is above the face value counts only when section 28 corrected that redemption's coupon; otherwise the standard refusal stands, so `INE020B07IG5` and `INE020B07IH3` compute only on the part-period coupon their terms prove). The second pass differs from the standard pass only where a step below says "second pass". So a day the standard pass computes is never changed by a second-pass rule. The frequency, the accrual (section 24.4) and the cumulative test read coupons and due dates, which no second-pass rule changes. `AccrualTimeline.buildsAt` and the per-day methods of section 26.5 answer for the standard pass, except for a bond with no standard building day at all (section 26.4).
+**Two passes** (the next free calculation version at merge, expected 7, decision 0034). The steps run first as the **standard pass**. Only when it refuses with `INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS` do they run again from step 1 as the **second pass**, and that pass's result, cash flows or reason, is the day's result (one exception: a second-pass build that ignored an implausible redemption record date and whose final redemption is above the face value counts only when section 28 corrected that redemption's coupon; otherwise the standard refusal stands, so `INE020B07IG5` and `INE020B07IH3` compute only on the part-period coupon their terms prove). The second pass differs from the standard pass only where a step below says "second pass". So a day the standard pass computes is never changed by a second-pass rule. The frequency, the accrual (section 24.4) and the cumulative test read coupons and due dates, which no second-pass rule changes. `AccrualTimeline.buildsAt` and the per-day methods of section 26.5 answer for the standard pass, except for a bond with no standard building day at all (section 26.4).
 
 1. **Payments.** `CashFlowScheduler.latestPerEvent(flows)`: every `SCHEDULE` entry with a due date, the one recorded last per event type (trimmed, case ignored) and due date, each with its `PaymentKind`, amount (or none), `record_date` and `firstRecordedAt`.
 2. **Moved payments are resolved first, over all payments, before settlement is looked at.** A payment NSDL moves by a few days leaves its old entry stored (cash flows are append-only, decision 0014). Payments of one kind are grouped in date order into clusters whose neighbours are due fewer than 15 days apart; a later payment that is not of the final redemption's kind and is due on the final redemption's date (`FinalRedemption.of` over the payments of step 1, step 2a) is never joined to a cluster (a short final period, decision 0012; payments of the final redemption's kind are not exempt, so a moved final redemption's stale entry is still resolved). For a bond with a `FULL_REDEMPTION` this is the rule of calculation version 2 unchanged. Each cluster of two or more keeps only the payment recorded last (`firstRecordedAt`); if two share the latest recording time, the bond is `INCONSISTENT_SCHEDULE` (step 5). Because this ignores `S` and record dates, a coupon moved across the settlement date or across its record date is compared with its old entry, and the stale entry can never be kept, be the accrual start or be the next coupon.
@@ -3024,7 +3024,7 @@ A new feature package `bondyield` with the usual layers. ArchUnit rules U-ARCH-0
       - **several full redemptions** (NSDL labels each instalment of some bonds "Full Redemption"; two such bonds match BSE within 0.5 bp when every instalment is a cash flow, decision 0021): with more than one kept `FULL_REDEMPTION`, any of them but the last at or above the summary's `face_value`, or `R` above 1.25 times it, or no `face_value` stored. A stale full redemption therefore cannot double the principal (a 9% bond at par would otherwise show about 20%), while instalments of about half the face value each pass (`INE03K307215`: 2 × ₹50,000 on ₹1,00,000; `INE1VXE07023`: ₹52,573 and ₹50,863, 1.03 times).
 6. Otherwise the cash flows are the kept payments' amounts on their due dates, ascending; payments due on one date add up. Every cash flow is then above or equal to 0.
 7. **Schedule against the terms** (decision 0038, calculation version 6): a bond whose stored terms are complete and that the rule covers is checked by section 28. It either keeps the cash flows of step 6, replaces them with repaired ones (every later reader of the resolved payments, accrual and street periods included, reads the repaired set), or is refused as `SCHEDULE_DIFFERS_FROM_TERMS`.
-8. **Derived principal repayments** (decision 0040, the next free calculation version at merge, expected 7): only when both passes refused the summary with `MISSING_FUTURE_AMOUNTS` or `INCONSISTENT_SCHEDULE`, section 29 reads the principal repayments from the published interest. It either supplies the cash flows or leaves the refusal unchanged.
+8. **Derived principal repayment** (decision 0040, the next free calculation version at merge, expected 7): only when both passes refused the summary with `MISSING_FUTURE_AMOUNTS` or `INCONSISTENT_SCHEDULE`, section 30 may read the one repayment of the face value from the published interest. It either supplies the cash flows or leaves the refusal unchanged.
 
 **Delivered by D-1b (corrections and additions to the text above).** (1) The frequency `F` of step 5.0 is `InterestSchedule.of(coupon dates, S).frequency(redemption_date, S)` over the bond's distinct resolved coupon dates (section 24.5's rule), computed only when the known kept redemptions total above five times the face value (a whole `k` above 5 needs it), so most builds never classify a frequency. The scale is found once per build by `AccrualTimeline.scaleAt(S, faceValue)` (package-private) and applied by `resolvedAt(S, faceValue)`; `YieldCashFlows.build` and the per-day methods of section 26.5 both read it. (2) `YieldCashFlows` and `BondYieldRecord` keep a constructor without the three flags (all false), so a record built on no version 3 rule is written as before; `YieldCounts` gains the three counts as record components with `withRules(promoted, scaled, lowTotal)`, and `RecomputeStoredYields.Batch` now sums whole `YieldCounts` with `plus`. (3) The step 2 exemption compares `PaymentKind`s: a payment is exempt when its kind differs from the step 1 final redemption's and it is due on its date; for a bond with a full redemption this is version 2's rule. (4) `generate_golden.py` applies these rules in Python `decimal` (`version3`, `issue_level_factor`, `partial_confirmed`, `scale_amount`) and takes its reasons from them instead of the calibration's float rules; the 66 existing entries are byte-identical apart from `couponRate`, except the three issue-level entries. Two approximations, neither changing a fixture: its frequency for step 5.0 is the calibration's median-gap rule, and `calibrate_icdm.resolve` clusters per event-type text rather than per `PaymentKind`. The added real bonds come from the public read API (`version3/extract_bonds.py`, stored `SCHEDULE` flows with record dates and each bond's latest BSE summary, 2026-12-24); their outcomes are recorded in `RealBondsTest` (`INE06WU07064`'s latest face value, 16,666.68, is below its kept totals of 25,000.03, so it is `INCONSISTENT_SCHEDULE`; `INE296Q07100`, `R` equal to face, is `INCONSISTENT_SCHEDULE` for a near-duplicate tie, as in version 2, and is not a low total).
 
@@ -3098,7 +3098,7 @@ f'(r) = −(1 / (365 · (1 + r))) · Σ dᵢ · CFᵢ · q(r)^dᵢ
 
 **Idempotency.** A record depends only on its summary's row, the bond's stored inputs, its price-basis decision (itself a function of stored inputs, section 26.6) and the calculation version. Reprocessing a file writes identical figures. An older file processed late writes its own trade date and reviews its bonds' price basis with that day added to the evidence (section 26.6): when the basis stays, no other day changes (AC-3); when it changes (`BASIS_CHANGED`), every stored BSE summary of the bond is recomputed on the new basis, as any basis change does. `computed_at` is the transaction's time and is the only field that changes on a rewrite.
 
-**Calculation version.** `BondYieldCalculator.VERSION` (6 since decision 0038: the schedule repair of section 28; 5 since decision 0035: no negative yield is shown, section 24.6; 4 since decision 0032: the proximity rule of section 24.5, applied after the version 3 steps by `ContainedCalculation`; 3 since decision 0031: a partial redemption that zeroes the outstanding face value is the final redemption, section 24.3 step 2a; proven issue-level amounts are scaled to one bond, step 5.0; a redemption total below half the face value is `MISSING_FUTURE_AMOUNTS`, step 5.5; 2 since decision 0029: the price basis and the cumulative rule; 1 before). For a given price-basis decision, version 3 changes no figure of a summary that computes in version 2 (scaling needs a total above five times face, the promotion no kept `FULL_REDEMPTION`, and the low-total reason replaces only a refusal), and no price-basis threshold (section 26.4). A bond's decision can still move, because days that version 2 refused now build and add evidence (section 26.4); only then do its computed figures change (on the new basis), and the recompute's `Price basis changed` lines name those bonds. Version 4 changes only figures whose record settles fewer than 91 days before the final redemption, and no price-basis threshold; version 3 releases and is recomputed first, and version 4 has its own recompute (section 24.8, yield-near-maturity HLD section 8). Version 5 changes only figures that version 4 showed below zero, and no price-basis decision. A change to any rule of sections 24.2 to 24.6 or any threshold of section 26.4 increments it with a decision record, and the owner reruns section 24.8.
+**Calculation version.** `BondYieldCalculator.VERSION` (the next free number when decisions 0034 and 0040 are turned on, expected 7: the second pass of section 24.3 and the derived repayment of section 30; 6 since decision 0038: the schedule repair of section 28; 5 since decision 0035: no negative yield is shown, section 24.6; 4 since decision 0032: the proximity rule of section 24.5, applied after the version 3 steps by `ContainedCalculation`; 3 since decision 0031: a partial redemption that zeroes the outstanding face value is the final redemption, section 24.3 step 2a; proven issue-level amounts are scaled to one bond, step 5.0; a redemption total below half the face value is `MISSING_FUTURE_AMOUNTS`, step 5.5; 2 since decision 0029: the price basis and the cumulative rule; 1 before). For a given price-basis decision, version 3 changes no figure of a summary that computes in version 2 (scaling needs a total above five times face, the promotion no kept `FULL_REDEMPTION`, and the low-total reason replaces only a refusal), and no price-basis threshold (section 26.4). A bond's decision can still move, because days that version 2 refused now build and add evidence (section 26.4); only then do its computed figures change (on the new basis), and the recompute's `Price basis changed` lines name those bonds. Version 4 changes only figures whose record settles fewer than 91 days before the final redemption, and no price-basis threshold; version 3 releases and is recomputed first, and version 4 has its own recompute (section 24.8, yield-near-maturity HLD section 8). Version 5 changes only figures that version 4 showed below zero, and no price-basis decision. The version of decisions 0034 and 0040 changes only summaries that were refused before it. A change to any rule of sections 24.2 to 24.6 or any threshold of section 26.4 increments it with a decision record, and the owner reruns section 24.8.
 
 ### 24.8 One-off and repeat recompute
 
@@ -3132,7 +3132,7 @@ Logs, in the job's logging context (`jobId`, `attemptNumber`) where there is one
 
 | Event | Level | Fields |
 |---|---|---|
-| `Yields recorded` | INFO | `summaries`, one count per outcome (`available`, `outOfRange`, `noPrice`, `matured`, `noCashFlows`, `missingFutureAmounts`, `inconsistentSchedule`, `notConverged`, `calculationError`, and since decision 0032 `tooCloseToMaturity`), `partialAsFinal`, `scaledAmounts`, `lowRedemptionTotal`, `scheduleRepaired`, `scheduleMismatch`, `durationMs` |
+| `Yields recorded` | INFO | `summaries`, one count per outcome (`available`, `outOfRange`, `noPrice`, `matured`, `noCashFlows`, `missingFutureAmounts`, `inconsistentSchedule`, `notConverged`, `calculationError`, and since decision 0032 `tooCloseToMaturity`), `partialAsFinal`, `scaledAmounts`, `lowRedemptionTotal`, since decision 0034 `unitRedemptions`, `scheduleRepaired`, `scheduleMismatch`, `durationMs` |
 | `Yields recomputed` | INFO | `isin`, `summaries`, the outcome counts, `durationMs`; only when the NSDL publish recomputed |
 | `Yield calculation failed` | WARN | Once per bond per transaction: `isin`, `summaries` (how many of that bond's summaries failed in this transaction), `firstTradeDate`, `exceptionClass` and the top stack frame's class and method of the first failure; never the message, a price, an amount or a yield |
 | `Yield recompute batch` | INFO | `isins`, `summaries`, the outcome counts, `nextIsin`, `done`, `durationMs` |
@@ -3165,7 +3165,7 @@ Metrics (section 23.8), recorded after the transaction commits; a failure to rec
 |---|---|---|
 | Proximity rule: fewer than 91 calendar days from settlement to the final redemption (decision 0032) | `MaturityProximityRule.MINIMUM_DAYS` in `bondyield.domain` | requirement value |
 | Second-pass limits (decision 0034): redemption record date implausible above 60 days before due; redemption date tolerance 16 days; redemption read as face value: coupon tolerance 5%, close from 0.5 to 1.5 times face | constants in `bondyield.domain` | requirement values; the coupon tolerance and the price bound are design values |
-| Derived repayments (decision 0040): the principal fractions, day-count candidates, tolerances ₹0.51 and ₹0.02, date windows of section 29.3 | constants in `bondyield.domain` | design values proven on the stored schedules (decision 0040) |
+| Derived repayment (decision 0040): day-count candidates, tolerances ₹0.51, ₹0.02 and ₹1, the 16-day window (section 30) | constants in `bondyield.domain` | design values (decision 0040) |
 | Settlement rule, range −5% to 50% (shown from 0%, decision 0035), search −99% to +1,000%, 15-day duplicate gap, face-value band 0.5 to 5, 200 iterations, tolerances, 20 and 25 digits | constants in `bondyield.domain` | requirement values (owner answers 7 and 9) and this section |
 | Recompute batch 500 ISINs, time budget 12 minutes, `lock_timeout` 30 seconds | constants in `RecomputeStoredYields` and `RecomputeBondYields` | design values |
 | `yield-recompute` timeout 900 s, reserved concurrency 1, 1,024 MB (Terraform, `infra/application`) | as stated | design values |
@@ -3629,7 +3629,7 @@ Changes only; section 24.1 holds the contracts.
 |---|---|---|
 | `screener.domain` | `YieldReason` | Gains `TOO_CLOSE_TO_MATURITY`, between `OUT_OF_RANGE` and `CALCULATION_ERROR` (task N-1) |
 | `screener.domain` | `YieldFigure` | The invariant allows a value with `TOO_CLOSE_TO_MATURITY`; `tooCloseToMaturity(@Nullable value)` (N-1), so the copy loader and the details read accept a stored row |
-| `publication.domain` | `YieldCounts` | `LOGGED` gains `TOO_CLOSE_TO_MATURITY` after `CALCULATION_ERROR`, so `logFields()` prints `tooCloseToMaturity` (0 when none) on every line of section 24.9 (N-1, while nothing writes it), in the order `calculationError`, `tooCloseToMaturity`, `partialAsFinal`, `scaledAmounts`, `lowRedemptionTotal`, `scheduleRepaired`, `scheduleMismatch`, `durationMs` |
+| `publication.domain` | `YieldCounts` | `LOGGED` gains `TOO_CLOSE_TO_MATURITY` after `CALCULATION_ERROR`, so `logFields()` prints `tooCloseToMaturity` (0 when none) on every line of section 24.9 (N-1, while nothing writes it), in the order `calculationError`, `tooCloseToMaturity`, `partialAsFinal`, `scaledAmounts`, `lowRedemptionTotal`, since decision 0034 `unitRedemptions`, `scheduleRepaired`, `scheduleMismatch`, `durationMs` |
 | `bondyield.domain` | `MaturityProximityRule` | New (N-2): section 24.1's contract; one `LocalDate` difference per record |
 | `bondyield.domain` | `BondYieldRecord` | Gains `finalRedemptionDate`, not stored (N-2) |
 | `bondyield.domain` | `YieldCashFlows` | Exposes `finalRedemptionDate()`: the due date of the payment section 24.3 step 5.3 accepts as the kept final redemption (`FinalRedemption`: the last kept `FULL_REDEMPTION`, or a confirmed partial one), `null` with a reason (N-2) |
@@ -3803,7 +3803,7 @@ Examples: `INE906B07DF8` adds 78.39; `INE020B07GX4` 73.80 becomes 3.63; `INE053F
 
 - `screener.domain.ScheduleRepair`: the terms' payments a year `frequency` (the texts name it), and either `adjustments` (due date, code `FINAL_COUPON_ADDED`, `MISSING_COUPON_ADDED` (both type `ADDED`) or `FINAL_COUPON_PRORATED` (`CORRECTED`), published coupon or none, coupon used, record date, period start, days, rate) or one `mismatch` (code, due date, published, expected or none). `BondYieldRecord` carries it; stored as `security_yields.schedule_repair` `JSONB`. **Amounts and rates are JSON strings** holding the exact plain decimal, read back as `BigDecimal`.
 - **Every upsert writes the column** (from task T2, `NULL` when there is nothing), so a recompute after a rollback leaves no stale repair.
-- Decision 0040 adds the list `repayments` to this value (29.5).
+- Decision 0040 adds the object `repayment` to this value (30.4).
 - **Unreadable value** (bad JSON, unknown code, a missing or wrongly typed member): never fails a request or a copy load. That record's figures answer `CALCULATION_ERROR`, its note is `null`, the table is as published, a WARN `Stored schedule repair unreadable` names the ISIN, and the count metric `UnreadableScheduleRepairs` (no dimension) is recorded by the function that read it.
 - **Table.** `CashFlowScheduler` output is adjusted per bond before the `forQuantity` and total sums: an existing `INTEREST` row takes the coupon; otherwise the `FULL_REDEMPTION` row of that date takes `interest` = coupon; otherwise an `INTEREST` row is inserted. An adjusted row's `total` is its published total plus (coupon used − published coupon), an inserted row's total is the coupon, and principal is unchanged. `youReceive`, `youEarn` and totals follow. An adjustment whose date is not after the as-of date is ignored.
 - **API** (next read OpenAPI version): each bond row gains `scheduleNote`: `null` or `{status: REPAIRED | MISMATCH, title, text}`. Each payment gains `repair`: `null` or `{type: ADDED | CORRECTED, publishedInterest, text}`; `publishedInterest` is per one bond and `null` for `ADDED`. Reason `SCHEDULE_DIFFERS_FROM_TERMS`.
@@ -3933,75 +3933,71 @@ A defect in the rules for one bond is caught: the bond gets the fallback sentenc
 
 Testing strategy, "No-yield reasons". Deploy the service before the site; roll back the site first. A release of this service changes the sentences at the next copy load.
 
-## 30. Derived principal repayments
+## 30. Derived principal repayment
 
-Proposed design (decision 0040; [HLD](derived-repayments-hld.md); [plan](../plans/active/derived-repayments.md)). It is planned behaviour until tasks T1 to T4 of the plan merge. It releases in one calculation version with decision 0034 (the next free one at merge, expected 7), after decision 0038 (section 28). It does not wait for decision 0037.
+Proposed design (decision 0040; [HLD](derived-repayments-hld.md); [plan](../plans/active/derived-repayments.md)). Planned behaviour until tasks T1 to T4 of the plan merge. Section 29 belongs to decision 0039, which merges first. This feature releases in one calculation version with decision 0034 (the next free one, expected 7), after decision 0038. It does not wait for decision 0037.
 
 ### 30.1 When it applies
 
-Only to a summary that sections 24.3 and 28 would refuse with `MISSING_FUTURE_AMOUNTS` or `INCONSISTENT_SCHEDULE` after both passes. A summary that computes, or is refused for any other reason (`SCHEDULE_DIFFERS_FROM_TERMS` included), is never derived. All of these must hold, else the refusal stands:
+Only to a summary that sections 24.3 and 28 refuse with `MISSING_FUTURE_AMOUNTS` or `INCONSISTENT_SCHEDULE` after both passes. All of these must hold, else the refusal stands. They are the exclusions of sections 28.1 and 28.2, read for a schedule whose repayment is what is missing:
 
-- the summary's `face_value` is stored and above 0 (the outstanding face value, section 24.2);
-- the bond has one coupon rate `c` above 0: `coupon_rate_value`, not contradicted by a stored `coupon_rate_text` that is not single (28.1);
-- no stored `coupon_basis` other than `Fixed Interest`, `coupon_type` not `Compounding`, no stored `coupon_reset_text`, no stored `redemption_premium`, no kept `OTHER` payment (an absent term does not refuse: the interest rows are the proof, 29.3);
-- a frequency `m` of 12, 4, 2 or 1 a year (the class of the stored frequency text, 28.1, else of the stored interest schedule, section 24.5);
-- `redemption_date` `R` is stored and its year is at most 2100;
-- at least one `INTEREST` payment is due after `S`, and each due after `S` has an amount above 0;
-- an accrual start: the latest `INTEREST` due date on or before `S`, else `allotment_date`.
+- complete terms stored (28.1: `Fixed Interest`, not `Compounding`, `Actual/actual`, readable frequency and rate, no reset text). A bond whose terms are not stored is never derived;
+- the rate is **single** (no step-up or step-down flag, one number, no different stored coupon rate) and `coupon_rate_value` is stored;
+- not perpetual and not a STRPP; `redemption_date` `R` stored with a year of at most 2100;
+- `redemption_type` is stored (the redemptions file was read) and `redemption_premium` is not stored (any stored text excludes, as in 28.2);
+- the summary's `face_value` is above 0 and equal to `original_face_value` (nothing has been repaid);
+- no stored `PARTIAL_REDEMPTION`, no kept `OTHER` payment, at most one resolved `FULL_REDEMPTION` due after `S`, and step 2 collapsed no cluster among payments due after `S`;
+- at least one `INTEREST` payment is due after `S`, each with an amount above 0, and an accrual start exists (the latest `INTEREST` due date on or before `S`, else `allotment_date`).
 
-Inputs are the resolved payments of section 24.3 step 2. The last coupon date of section 29.2 must be within 16 days of `R`, else the walk declines.
+### 30.2 The rule
 
-### 30.2 Values
+`DerivedRepayment.derive(payments, face, terms, R, allotment, S)`, pure, returns one repayment of the face value, or a decline. `c` is the single rate and `m` the frequency.
 
-- **Coupon dates:** the `INTEREST` due dates after `S`, ascending. When a repayment row with an amount below a tenth of the face value is due more than 14 days after the last of them and within 16 days of `R`, its date and amount are the final coupon (NSDL wrote the last coupon as the redemption).
-- **Day fractions** of a period `(p, d]`: `days ÷ 365`; `days ÷ 366`; the split-year Actual/Actual fraction (each calendar year's days over 365 or 366), taken over `(p, d]` and over `(p + 1, d + 1]`; and `1 ÷ m` when `days` is within 5 of `365 ÷ m`. A row **fits** a principal `q` when its amount is within tolerance of `q × c × y` for one of these `y`. Tolerance: ₹0.51 for a whole-rupee amount, else ₹0.02. Arithmetic is `BigDecimal` at `MathContext(25, HALF_EVEN)`.
-- **Round principals:** `face × n ÷ d`, `1 ≤ n ≤ d`, `d` in 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 25, 30, 32, 36, 40, 48, 50, 60, 100, 120, half-even to paise. No finer fraction (1,000 was tried and derived two wrong schedules).
+**Fits.** The day fractions of a period `(p, d]` are `days ÷ 365`, `days ÷ 366`, the split-year Actual/Actual fraction over `(p, d]` and over `(p + 1, d + 1]`, and `1 ÷ m` when `days` is within 5 of `365 ÷ m`. An amount fits a period when it is within tolerance of `face × c × y` for one of them: ₹0.51 for a whole-rupee amount, else ₹0.02. `BigDecimal` at `MathContext(25, HALF_EVEN)`. There is no search for any other principal and no tie-break.
 
-### 30.3 The walk
+**The final date `F`.**
+1. With `L` the last `INTEREST` due date after `S`: a repayment row due after `L` and within 16 days of `R` sets `F` to its date, however short or long the gap to `L`. If it has an amount, the amount must fit the period `(L, F]`: it is the final coupon (`INE05F407DY4`, `INE05F407EI5`). Otherwise decline.
+2. A repayment row on `L` sets `F = L`, and `L` must be within 16 days of `R`.
+3. With no repayment row, `F = L`, and `L` must be within 16 days of `R`.
 
-`DerivedRepayments.derive(payments, face, c, m, R, allotment, S)`, pure, returns the repayments by date or a decline. `Q` starts at the face value, `p` at the accrual start. For each coupon date `d` with amount `v`, in order, after checking `d > p` and, from the second row, `d − p ≤ 366 ÷ m + 12` days (a missing period declines):
+A repayment row on any other date declines. A row in (1) without an amount adds no coupon; `F` is still its date.
 
-| Row | Test, first that applies | Outcome |
-|---|---|---|
-| coupon | `v` fits `Q` | continue |
-| principal in interest (N2) | `v − z` is within ₹0.02 of `Q × c × y` for a round principal `z ≤ Q` | exactly one such `z`, else decline; `z` is repaid on `d`, `Q = Q − z` |
-| instalment (N3) | `v` fits a round principal `z < Q`; when several do, those whose error is within ₹0.005 of the smallest | exactly one `z`, else decline; `p` must be the due date of a published repayment row and after `S`; `Q − z` is repaid on `p`, `Q = z` |
-| anything else | | decline |
+**Coupons.** Every coupon after `S`, in date order, the final one of (1) included, must fit the period from the previous coupon date, and from the second on the gap must be at most `366 ÷ m + 12` days. One exception:
 
-After each row `p = d`. After the last, a remaining `Q` above ₹0.01 is repaid on the last coupon date, (N1: the face value at maturity). `Q` reaching zero before the last row declines. Then, all of:
+- **N2:** the `INTEREST` amount on `F` is within ₹0.02 of `face + face × c × y`: it holds the whole remaining principal and its coupon.
 
-- **every published repayment date** after `S` receives a derived repayment (a date within 16 days of the final coupon date counts as the final one);
-- **no published repayment amount is contradicted:** each published amount on a repayment row after `S` is at most one coupon of the face value for the days since the previous coupon date (it is interest, not principal), or within ₹1 of the principal derived for its date. `INE03K307140` (a redemption of ₹10,000 where the interest proves ₹100,000) declines here: which of the two NSDL got wrong cannot be told;
-- a published amount that is interest stays as interest: it is dropped when an `INTEREST` row of the same date has the same amount, becomes that date's `INTEREST` payment when there is none, and declines the schedule when the two differ.
+Any other row that does not fit declines.
 
-A drop with no published repayment row is never read (`INE148I07UK6`, `INE14H407157` stay refused).
+**Published amount on the repayment row.** It must be the period's coupon (as above) or within ₹1 of the face value; else decline (`INE03K307140`: ₹10,000 against interest that proves ₹100,000). A coupon there is kept once as `INTEREST`: dropped when an `INTEREST` row of the date has the same amount, declined when the two differ. In N2 the row, if any, must have no amount or the face value.
 
-The rule code of a result is `PRINCIPAL_IN_INTEREST` when any N2 row was used, else `INSTALMENTS_FROM_INTEREST` when any N3 row was, else `PRINCIPAL_AT_MATURITY`.
+**Result.** The face value repaid on `F`. Code `PRINCIPAL_IN_INTEREST` for N2, else `PRINCIPAL_AT_MATURITY` (N1).
 
-### 30.4 Effect on the figures
+### 30.3 Effect on the figures
 
-A derived result replaces the resolved payments: a `FULL_REDEMPTION` (the last repayment) or `PARTIAL_REDEMPTION` of the derived amount on each repayment date, and the `INTEREST` payments with any derived principal taken out. A record date is the published one of the repayment row of that date, else of the interest row. Every later reader (ex-interest selection, accrual, street periods, proximity rule, negative-yield rule) reads the replaced set. The section 28 check is not run on it: every coupon after `S` has already been matched to the rate and principal. Stored cash flows are never written.
+The result replaces the resolved payments: one `FULL_REDEMPTION` of the face value on `F`, and the `INTEREST` payments without any principal. The record date is the repayment row's, else the final interest row's. Ex-interest selection, accrual, street periods, the proximity and negative-yield rules read this set. The section 28 check is not run on it. Stored cash flows are never written. The price-basis decision (26.4) reads a derived day only for a bond with no standard and no second-pass building day.
 
-The price-basis decision (26.4) reads derived days only for a bond with no standard and no second-pass building day, so no computing day's basis or figure changes.
+### 30.4 Record, table and API
 
-### 30.5 Record, table and API
-
-- Stored in `security_yields.schedule_repair` (28.4): `ScheduleRepair` gains `repayments`, a list of `{dueDate, code, principal, published}` (amounts as strings; `published` is the replaced amount or `null`). Exactly one of adjustments-or-repayments and mismatch holds. No migration. A release that predates this member reads such a value as unreadable (`CALCULATION_ERROR`, 28.4), so the reading release (T3) is deployed before the writing one (T4).
-- **Note:** `scheduleNote` = `{status: REPAIRED, title: "Repayment worked out", text}`; several codes do not occur in one record.
-- **Table:** each repayment sets `principal` on the row of that date (the repayment row, else an inserted `FULL_REDEMPTION` or `PARTIAL_REDEMPTION` row); principal inside an interest row moves from `interest` to `principal`, the total unchanged; an interest amount that NSDL wrote on a redemption row shows as `interest`. Each such row has `repair: {type, publishedInterest: null, text}`, `type` `ADDED` when NSDL published no principal and no other total for the row, else `CORRECTED`. Totals, `youReceive` and `youEarn` follow.
-- **Read OpenAPI:** the next free minor version (1.14.0 expected): descriptions only, `repair` is also set on principal rows and `publishedInterest` is `null` for them. No new field, reason or enum value.
-- **Texts** (amounts per one bond, dates as `5 Feb 2029`):
+- `ScheduleRepair` (28.4) gains `repayment`: `{dueDate, code, principal, published}` (amounts as strings, `published` possibly `null`). Exactly one of adjustments, repayment and mismatch holds. No migration. A release without this member reads it as unreadable (`CALCULATION_ERROR`, 28.4), so T3 is deployed before T4.
+- `scheduleNote` = `{status: REPAIRED, title: "Repayment worked out", text}`.
+- **Table:** `principal` = face on the row of `F` (else an inserted `FULL_REDEMPTION` row). N2 moves it from `interest` to `principal`, the total unchanged; a coupon NSDL wrote on the repayment row shows as `interest`. That row has `repair: {type, publishedInterest: null, text}`; `type` is `ADDED` when NSDL published no principal, else `CORRECTED` (N2).
+- Read OpenAPI: the next free minor after decision 0039's (1.15.0 expected): descriptions only.
 
 | Code | Note text | Row text |
 |---|---|---|
 | `PRINCIPAL_AT_MATURITY` | NSDL does not publish the repayment of this bond. Its interest up to {date} is {rate}% a year on the full ₹{face}, so we take ₹{face} as repaid on {date}. | Repayment worked out from the interest; NSDL publishes no principal here. |
-| `PRINCIPAL_IN_INTEREST` | NSDL lists principal inside an interest payment. The amount above {rate}% a year on what was still owed is exactly ₹{principal}, which we show as repayment. | ₹{principal} of this payment is principal, not interest. |
-| `INSTALMENTS_FROM_INTEREST` | NSDL lists the repayment dates but not the right amounts. The interest after each date fits exactly one smaller balance at {rate}% a year, so we worked out each repayment from it. | ₹{principal} repaid, worked out from the fall in the next interest payment. |
+| `PRINCIPAL_IN_INTEREST` | NSDL lists the principal inside the last interest payment. The amount above {rate}% a year on ₹{face} is exactly ₹{face}, which we show as repayment. | ₹{face} of this payment is principal, not interest. |
 
-### 30.6 Observability, security, tests
+### 30.5 Observability, security, tests
 
-`YieldCounts` gains `principalDerived`, on `Yields recorded`, `Yields recomputed` and `Yield recompute batch`; `ScheduleRepairs{Trigger}` counts derived records too; `Schedule checked` carries `status` `REPAIRED` and the code above (no amount or date). No alarm. No IAM, route, secret or role change. Tests: `docs/engineering/testing-strategy.md`, "Derived repayments". A defect is contained per bond as `CALCULATION_ERROR` (24.7).
+`YieldCounts` gains `principalDerived`, on `Yields recorded`, `Yields recomputed` and `Yield recompute batch`; `ScheduleRepairs{Trigger}` counts derived records; `Schedule checked` carries `status` `REPAIRED` and the code, no amount or date. No alarm, IAM, route or secret change. A defect is contained per bond as `CALCULATION_ERROR` (24.7). Tests: testing strategy, "Derived repayment".
 
-### 30.7 Rollout
+### 30.6 What the evidence does not cover
 
-Plan order: decision 0038's rule is released first; then T3 (read), then T4 (rule on, new version), then the owner runs "Recompute yields" and reads each `Schedule checked` line. Rollback: revert T4 only and recompute; T3 stays, so stored values remain readable.
+With published principal hidden, the rule derives 411 of 602 stored schedules, all equal to the published repayment, and declines 191. That run does **not** test: N2 (no such schedule in the population); a coupon-sized or stub amount on the repayment row (amounts are hidden); the published-amount guard; the stored-term and redemptions-file exclusions of 30.1; moved payments and record dates; bonds without raw files. The guards were chosen on the same data. Each derived bond therefore has a hand-checked fixture, and the owner reads each derived line after the recompute.
+
+### 30.7 Decision 0039 and rollout
+
+Decision 0039's sentences are worded at read time and must follow the second pass: T4 makes `NoYieldRules` read the payment set and limits of the pass that gave the stored reason (rule 16 uses 16 days; missing partial amounts fall under `MISSING_FUTURE_AMOUNTS`; `T` of rules 18 to 22 includes a derived repayment). A derived bond has no reason and so no sentence.
+
+Order: decisions 0039 and 0038 first, then T3, then T4, then the owner's "Recompute yields". Rollback: revert T4 and recompute; T3 stays so stored values remain readable.

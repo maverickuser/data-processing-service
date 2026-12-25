@@ -44,7 +44,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0036 — Leave bonds too close to maturity out of the screener list](0036-hide-bonds-too-close-to-maturity.md)
 - [0038 — Repair a payment schedule only where the bond's terms prove it (calculation version 6)](0038-schedule-repair.md)
 - [0039 — Say why each bond has no yield](0039-no-yield-reasons.md)
-- [0040 — Derive principal repayments that the published interest proves](0040-derived-principal-repayments.md)
+- [0040 — Derive a principal repayment that the published interest proves](0040-derived-principal-repayments.md)
 
 ## Template
 

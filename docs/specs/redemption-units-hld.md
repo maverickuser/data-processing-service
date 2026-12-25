@@ -1,6 +1,6 @@
 # Redemption units and other refused schedules — high-level design
 
-Status: proposed · Requirement: [requirement.md](../plans/active/derived-repayments/requirement-redemption-units.md) (G1, 2026-12-25) · Plan: [derived-repayments.md](../plans/active/derived-repayments.md) · Decision: [0034](../decisions/0034-redemption-units-second-pass.md)
+Status: proposed · Requirement: [requirement.md](../plans/active/derived-repayments/requirement-redemption-units.md) (G1, 2026-12-25) · The `docs/redemption-units` plan is retired. Plan: [derived-repayments.md](../plans/active/derived-repayments.md) · Decision: [0034](../decisions/0034-redemption-units-second-pass.md)
 
 This document covers the design across the feature, which touches this repository only. The [LLD](structured-file-processing-lld.md) sections 24.1, 24.3, 24.8 to 24.11 and 26.4 are authoritative for behaviour.
 
@@ -36,7 +36,7 @@ All in `data-processing-service`, package `bondyield.domain` unless named.
 |---|---|---|
 | `ScheduleRules` | Which pass is running | new |
 | `UnitRedemption` | Proofs for reading the redemption as the face value | new |
-| `YieldCashFlows` | Standard pass, then second pass for a refusal; second-pass checks of step 5.3; `unitRedemption` | changed |
+| `YieldCashFlows` | Standard pass, then second pass for a refusal (`INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS` only); second-pass checks of step 5.3; `unitRedemption` | changed |
 | `ResolvedPayments` | Date of the latest tie; ignoring implausible record dates; replacing the redemption amount | changed |
 | `IssueLevelScale`, `AccrualTimeline` | Part-repaid proof; `relaxed()` | changed |
 | `PriceBasisDecider` | Second-pass days only for a bond with no standard day | changed |
@@ -52,8 +52,8 @@ flowchart TD
   T[bhavcopy, NSDL publish or owner recompute] --> D[price basis decision]
   D --> S[standard pass, LLD 24.3]
   S -->|cash flows| Y[solve, proximity rule, store the new version]
-  S -->|NO_PRICE| R[store reason]
-  S -->|any other refusal| P[second pass]
+  S -->|any other reason| R[store reason]
+  S -->|inconsistent or missing amounts| P[second pass]
   P -->|cash flows| Y
   P -->|reason| R
   S -.->|calculation throws| E[CALCULATION_ERROR, existing alarm]

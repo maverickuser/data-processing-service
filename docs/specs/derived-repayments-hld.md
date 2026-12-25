@@ -1,21 +1,22 @@
-# Derived principal repayments — high-level design
+# Derived principal repayment — high-level design
 
 Status: proposed · Requirement: [requirement.md](../plans/active/derived-repayments/requirement.md) · Plan: [derived-repayments.md](../plans/active/derived-repayments.md) · Decisions: [0040](../decisions/0040-derived-principal-repayments.md), [0034](../decisions/0034-redemption-units-second-pass.md) ([its design](redemption-units-hld.md))
 
-The [LLD](structured-file-processing-lld.md) sections 24 and 29 are authoritative for behaviour.
+The [LLD](structured-file-processing-lld.md) sections 24 and 30 are authoritative for behaviour.
 
 ## Goals and non-goals
 
-Show a yield where the principal is provable from published data, with an info mark saying how. Not: guessing where data is missing or contradictory, changing stored cash flows or any figure shown today, a web computation.
+Show a yield where the one repayment of the face value is proven by published interest, with an info mark. Not: instalments, guessing, changing stored cash flows or any figure shown today, web computation.
 
 ## Design
 
 | Component (`bondyield.domain` unless named) | Change |
 |---|---|
-| `DerivedRepayments` | new, pure: the walk of LLD 29.3 |
+| `DerivedRepayment` | new, pure: LLD 30.2 |
 | `YieldCashFlows` | calls it after both passes refuse |
-| `screener.domain.ScheduleRepair`, `ScheduleNote`, repaired table | `repayments`, three codes and texts (29.5) |
+| `screener.domain.ScheduleRepair`, note, repaired table | `repayment`, two codes and texts (30.4) |
 | `publication.domain.YieldCounts` | `principalDerived` |
+| `NoYieldRules` (decision 0039) | follows the pass that gave the reason (30.7) |
 
 ```mermaid
 flowchart TD
@@ -23,15 +24,13 @@ flowchart TD
   S -->|computes or other reason| Y[store as today]
   S -->|missing amounts or inconsistent| P[second pass, decision 0034]
   P -->|computes| Y
-  P -->|still refused| D[derived repayments, section 29]
-  D -->|proved| R[solve, store figures and repair]
+  P -->|still refused| D[derived repayment, section 30]
+  D -->|proved| R[solve, store figures and repayment]
   D -->|declined| N[keep the refusal]
   R --> A[read API: scheduleNote, repair] --> W[web renders text]
 ```
 
-**Contracts:** read OpenAPI next minor version, descriptions only; no new field, reason or enum. **Data:** no migration; `schedule_repair` JSON gains `repayments`.
-
-**Web:** no computation and no new field. It needs only the 0038 release, which shows `scheduleNote` and labels rows with `repair`; bond-screener-web must confirm that its `ADDED` and `CORRECTED` labels do not say "interest" (these rows are principal) and show `text`.
+**Contracts:** read OpenAPI next minor after 0039's, descriptions only. **Data:** no migration. **Web:** no computation, field or enum; it relies on the 0038 web release, which must confirm that its `ADDED` and `CORRECTED` labels do not say "interest".
 
 ## Alternatives considered
 
@@ -41,26 +40,25 @@ See decision 0040.
 
 | Area | Mechanism |
 |---|---|
-| Observability | `principalDerived` count, `ScheduleRepairs{Trigger}`, `Schedule checked` line (29.6); no new alarm: a decline is a data condition |
-| Reliability | pure code inside `ContainedCalculation`; idempotency and resume as LLD 24.7, 24.8; no new outbound call, so no timeout or retry |
-| Performance | runs only for refused days, in memory, at most 2,500 round principals a row; I-YLD-07 gates unchanged |
-| Security | not applicable: no IAM, route, secret or input change; logs carry no amounts |
-| Compatibility | additive API text; read release before the writing release (29.5) |
+| Observability | `principalDerived`, `ScheduleRepairs{Trigger}`, `Schedule checked` (30.5); no alarm: a decline is a data condition |
+| Reliability | pure code inside `ContainedCalculation`; idempotency and resume as LLD 24.7, 24.8; no outbound call, so no timeout or retry |
+| Performance | only refused days, in memory, one walk of the payments; I-YLD-07 gates unchanged |
+| Security | not applicable: no IAM, route, secret or input change; no amounts or term texts logged |
+| Compatibility | additive; reading release before writing release |
 | Cost | not applicable: no new resource |
 
 ## Rollout
 
-One repository and a web confirmation. Every merge to `main` runs `deploy.yml` then `smoke.yml`; `load.yml` runs on `bondyield` and `screener` pull requests. Order relative to other work: decision 0038 first (its T4 to T6 still to merge; it takes the next free calculation version), then this (the following one, with 0034). Decision 0037 is independent and takes whichever version is next when it merges; no rule here reads the price basis it changes. Rollback: revert T4, recompute.
+Every merge runs `deploy.yml` then `smoke.yml`; `load.yml` runs on `bondyield` and `screener` pull requests. Order: decision 0039 merges first (read-time, no version), decision 0038 (T5, T6; its own version), then this with 0034 (the following version). Decision 0037 is independent. The `docs/redemption-units` branch and its plan are retired: its design is carried here and must not be merged separately. Rollback: revert T4, recompute.
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| The guards were tuned on the data that proves them | U-YLD-85 regression; owner reads each derived bond; rollback |
-| NSDL's principal is in truth different (premium, early call) | premium excluded; published amounts must not contradict |
-| New data later contradicts a derived figure | every recompute or publication derives again from stored rows |
-| 0038 check changes the reason of a bond first | derived only from the two reasons of 29.1 |
+| The evidence does not cover N2, stub rows or exclusions (LLD 30.6) | hand-checked fixtures; owner reads each derived bond |
+| Principal in truth differs (premium, call) | exclusions; published amounts must not contradict |
+| Terms not yet stored for a bond | it stays refused until the reprocess or a refetch |
 
 ## Open questions
 
-None for the design. The approved rules cover derived figures only; "Not applicable" reason texts for bonds that stay without a yield are not part of it.
+1. NSDL's premium text `NA` (also `NIL`, `0`, `Not Applicable`) is stored as a premium, so decision 0038 and this rule exclude those bonds (`INE519Q08178`, `INE05F407DY4`). Read it as no premium, for both? Default: keep excluded.

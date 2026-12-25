@@ -303,7 +303,7 @@ Extended: U-YLD-14 (`YieldRangeTest` pins the eleven `YieldReason` constants), U
 | U-YLD-40 | `RecomputeStoredYields` with a fake marker (AC-5): one advance for a run that committed bonds, whether done, out of budget or stopped by a lock timeout; none for an empty run or a lock timeout on the first bond; a failure after commits advances once and the first failure is thrown, also when the advance fails too; a failed advance after a successful batch (a marker that throws, `EmptyResultDataAccessException` for no row included) fails the run, records the batch's metrics exactly once, and logs `Screener data generation not advanced` with `afterIsin` and no `Yield recompute failed`; the log lines' fields | 24.8, 24.9 |
 | U-YLD-41 | Redemption read as the face value (LLD 24.3 step 5.0 second pass (b); AC-1): `INE549K07IV3`, `INE039A09OH9`, `INE039A09OX6`, `INE818W08115`, `INE818W08123`, `INE0LWH07179`, `INE836B07857` compute with `unitRedemption`; refused: `INE530B08110`, `INE321N07418` (no coupon), `k` of 5 or not whole, one coupon over 5% off (5% passes), a coupon without amount or period start, two redemption rows, a partial beside the full, principal repaid or ex-interest, no coupon rate, a cumulative bond, close below 0.5 or above 1.5 times face (both bounds pass) |
 | U-YLD-42 | Part-repaid issue-level scaling (step 5.0 second pass (a); AC-2): `INE540P07343`, `07467`, `07384` scale by 6,460, 4,360 and 4,939; refused: latest `newFaceValue` differs from the day's face, one repaid row only, a drop that does not match `k`, a repaid amount not divisible, a missing `newFaceValue` or amount, a tied redemption; `INE540P07509` unchanged |
-| U-YLD-43 | Implausible redemption record date (step 4 second pass; AC-3): 61 days before due is ignored, 60 is read; interest record dates are never ignored; `INE020B07IG5` and `IH3` compute ; a second-pass build above face counts only when section 28 corrected the redemption coupon (`IG5` and `IH3` without stored terms stay refused) |
+| U-YLD-43 | Implausible redemption record date (step 4 second pass; AC-3): 61 days before due is ignored, 60 is read; interest record dates are never ignored; `INE020B07IG5` and `IH3` compute ; a second-pass build above face counts only when section 28 corrected the redemption coupon (`IG5` and `IH3` without stored terms stay refused); no second pass after any reason but the two |
 | U-YLD-44 | Past tie (step 5.3 second pass; AC-3): `INE549K07DU6` computes; a tie with a payment due on or after the period start, or with no coupon period, still refuses |
 | U-YLD-45 | Redemption date tolerance (AC-4): 15 and 16 days compute, 17 refuses, before and after the redemption date; a zero-coupon bond at 15 days redeeming below face is `MISSING_FUTURE_AMOUNTS` (`INE741K07504`), at or above face computes; a coupon bond at 16 days computes |
 | U-YLD-46 | Missing partial amounts (step 5.3 second pass; AC-5): `INE02YC07042` is `MISSING_FUTURE_AMOUNTS`; with a later kept payment, a date outside the tolerance or a counting tie it stays `INCONSISTENT_SCHEDULE` |
@@ -579,21 +579,20 @@ Extended: U-YLD-06 (real-bond fixtures gain the decided basis and the AC-4 and A
 
 Smoke checks only that the deployed API answers and reaches the database. It does not depend on the fetch service, create or read SQS queues, submit manifests, or assert on stored data. Processing, the new-security event, and canonical files are covered by integration tests (I-EVT-01 to I-EVT-05 and the pipeline cases). Former cases S-03 to S-05 were removed on 2026-10-11; their IDs are not reused. S-06 and S-07 (decision 0011) are in `scripts/smoke.sh` since D17, and S-08 (decision 0025) since bond-page-data D-4b2; they run, like S-01 and S-02, only after a deployment (`smoke.yml`), never on a pull request; `scripts/test_smoke.py` checks their verdicts against a fake `curl`. Until D-4b3 promotes the position controller, an origin-signed position request is a `404` problem, which S-08 does not send.
 
-### Derived repayments (`bondyield`, `screener`, decisions 0034 and 0040)
+### Derived repayment (`bondyield`, `screener`, decisions 0034 and 0040)
 
-IDs reserved; the second-pass cases of decision 0034 are U-YLD-41 to U-YLD-48 and I-YLD-17.
+IDs reserved; the second-pass cases of decision 0034 are U-YLD-41 to U-YLD-48 and I-YLD-17. All unit cases run in `make test-unit` on committed fixtures.
 
 | ID | Case | LLD |
 |---|---|---|
-| U-YLD-80 | N1: face value repaid at maturity (no redemption row, a coupon-sized redemption row, a stub dated after the last coupon); the published coupon stays as interest once | 29.2, 29.3 |
-| U-YLD-81 | N2: principal inside an interest row, whole and in two instalments (`INE134E07CH9`, `INE342T07536`, `INE939X07275`); two fitting principals decline | 29.3 |
-| U-YLD-82 | N3: instalments on published repayment dates (`INE01YL07391`, `INE02YC07042`); no repayment row, two fitting principals or a date left without principal decline (`INE148I07UK6`, `INE605Y07213`) | 29.3 |
-| U-YLD-83 | Guards: published amount contradicted (`INE03K307140`); stale face; missing period; unpublished interest; reset, premium, compounding, several rates, `OTHER`, year above 2100 | 29.1, 29.3 |
-| U-YLD-84 | Day fractions and tolerances: split-year period (`INE366T07220`), finest fraction excluded (`INE07HK07882`, `INE964R07101`), smallest-error choice (`INE2O4L07016`) | 29.2 |
-| U-YLD-85 | Proof over stored schedules, JUnit tag `validation`: published principal hidden, every derived schedule equals it (within ₹1 and three days); zero differences; derived and declined counts printed | 29.3 |
-| U-YLD-86 | No computing day changes: derivation runs only after both passes refuse with the two reasons; every golden entry outside the named bonds is unchanged; price basis reads derived days only with no other building day | 29.1, 29.4 |
-| U-YLD-87 | Accrual, ex-interest and street periods read the derived set; a defect is `CALCULATION_ERROR` for that bond; counts and log line | 29.4, 29.6 |
-| U-SCR-70 | `repayments` stored and read exactly; a value with both outcomes or an unknown code is unreadable | 29.5 |
-| U-SCR-71 | Table: principal added, moved out of interest, redemption-row coupon shown as interest, totals; texts per code | 29.5 |
-| I-YLD-30 | Write path and recompute: one bond per rule stores a yield and the repair; stored cash flows unchanged; a computing bond identical | 29.3, 29.4 |
-| I-YLD-31 | Read API: list note and details rows for a derived record | 29.5 |
+| U-YLD-90 | N1 with no repayment row, a blank one and a coupon-sized one; `INE05F407DY4` (row 12 days after the last interest) and `INE05F407EI5` (3 days): the amount is the final coupon and the face value is repaid on its date | 30.2 |
+| U-YLD-91 | N2: the final interest row holds face plus coupon (`INE134E07CH9`); principal in an earlier row declines (`INE939X07275`) | 30.2 |
+| U-YLD-92 | Declines: a published amount neither coupon nor face (`INE03K307140`), a coupon that does not fit (`INE511C07706`), a row before `F`, missing period, different figures on one date, `F` more than 16 days from `R` | 30.2 |
+| U-YLD-93 | Each exclusion of 30.1, terms not stored, redemptions file not read, `NA` premium text and step-up included | 30.1 |
+| U-YLD-94 | One hand-checked fixture per derived bond, with the hand calculation of each period in the fixture | 30.2 |
+| U-YLD-95 | Proof over committed stored schedules: published principal hidden, every derived one equals it (within ₹1 and three days); what it does not cover is 30.6 | 30.6 |
+| U-YLD-96 | Second pass and derivation only after `INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS`; no other golden entry changes; accrual, ex-interest and street periods read the derived set; defect contained; counts and log; `NoYieldRules` follows the pass | 30.3, 30.5, 30.7 |
+| U-SCR-75 | `repayment` stored and read exactly; two outcomes or an unknown code are unreadable | 30.4 |
+| U-SCR-76 | Table: principal added and moved out of interest, repayment-row coupon shown as interest, totals, texts | 30.4 |
+| I-YLD-30 | Write path and recompute: an N1 and an N2 bond store a yield and the repayment; stored cash flows unchanged; a computing bond identical | 30.2, 30.3 |
+| I-YLD-31 | Read API: list note and details rows of a derived record | 30.4 |
