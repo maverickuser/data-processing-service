@@ -632,6 +632,98 @@ class ScheduleCheckTest {
         .isInstanceOf(ScheduleOutcome.Agrees.class);
   }
 
+  @Test
+  void neverCountsMissingCouponAsFullWithinTolerance() {
+    // on a face of 10 the full coupon of 0.80 is within the one rupee tolerance of nothing
+    BigDecimal face = BigDecimal.TEN;
+    ScheduleOutcome missingFinal =
+        ScheduleCheck.check(
+            ANNUAL,
+            face,
+            ScheduleFixtures.payments(
+                interest("2026-03-01", "0.8"),
+                interest("2027-03-01", "0.8"),
+                redemption("2028-03-01", "10")),
+            date(SETTLEMENT));
+    ScheduleOutcome longGap =
+        ScheduleCheck.check(
+            ANNUAL,
+            face,
+            ScheduleFixtures.payments(
+                interest("2026-03-01", "0.8"),
+                interest("2027-03-01", "0.8"),
+                redemption("2029-03-01", "10")),
+            date(SETTLEMENT));
+
+    assertThat(repair(missingFinal).adjustments())
+        .extracting(Adjustment::code)
+        .containsExactly(AdjustmentCode.FINAL_COUPON_ADDED);
+    assertThat(mismatch(longGap).code()).isEqualTo(MismatchCode.LONG_PERIOD);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1070.4, false", "1080, true"})
+  void boundsAnExcessByFullCouponOfTheLargestRate(String amount, boolean premium) {
+    ScheduleOutcome outcome =
+        check(
+            notSingle(1, "0.5", "7.04"),
+            SETTLEMENT,
+            interest("2026-03-01", "70.4"),
+            interest("2027-03-01", "70.4"),
+            redemption("2028-03-01", amount));
+
+    assertThat(outcome instanceof ScheduleOutcome.NotChecked).isEqualTo(premium);
+  }
+
+  @Test
+  void expectsNoCouponOutsideAmountMismatches() {
+    Mismatch dates =
+        mismatch(
+            check(
+                ANNUAL,
+                SETTLEMENT,
+                interest("2027-03-01", "80"),
+                interest("2027-06-01", "80"),
+                interest("2028-06-01", "80"),
+                redemption("2028-06-01", "1000")));
+    Mismatch gap =
+        mismatch(
+            check(
+                ANNUAL,
+                SETTLEMENT,
+                interest("2026-03-01", "80"),
+                interest("2027-03-01", "80"),
+                redemption("2029-03-01", "1000")));
+
+    assertThat(dates.expected()).isNull();
+    assertThat(gap.expected()).isNull();
+  }
+
+  @Test
+  void countsZeroInterestBeforeRedemptionAsDueButNotAsCouponDate() {
+    assertThat(
+            check(
+                ANNUAL,
+                SETTLEMENT,
+                interest("2027-03-01", "80"),
+                interest("2028-03-10", "0"),
+                redemption("2028-03-19", "1003.95")))
+        .isInstanceOf(ScheduleOutcome.NotChecked.class);
+    // without an excess the final coupon is still missing on the redemption date
+    assertThat(
+            repair(
+                    check(
+                        ANNUAL,
+                        SETTLEMENT,
+                        interest("2026-03-01", "80"),
+                        interest("2027-03-01", "80"),
+                        interest("2028-02-20", "0"),
+                        redemption("2028-03-01", "1000")))
+                .adjustments())
+        .extracting(Adjustment::dueDate)
+        .containsExactly(date("2028-03-01"));
+  }
+
   private static List<StoredCashFlow> payments(ScheduleOutcome outcome) {
     return ((ScheduleOutcome.Repaired) outcome).payments();
   }

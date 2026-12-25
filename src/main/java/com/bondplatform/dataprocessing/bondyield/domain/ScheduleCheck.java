@@ -35,6 +35,12 @@ public final class ScheduleCheck {
 
   private static final String ADDED_EVENT = "Interest";
 
+  /** Where a judged date stands: the final coupon date, or one before it. */
+  private enum Position {
+    EARLIER,
+    FINAL
+  }
+
   /** One coupon date: a published interest, or the excess inside the redemption. */
   private record Coupon(
       LocalDate date, @Nullable BigDecimal amount, @Nullable LocalDate recordDate) {}
@@ -178,17 +184,17 @@ public final class ScheduleCheck {
     LocalDate finalDate = last == null ? redemptionDue : last.date();
     for (Coupon coupon : coupons) {
       if (coupon.date().isBefore(finalDate) && isKept(coupon)) {
-        judge(coupons, coupon.date(), coupon, false);
+        judge(coupons, coupon.date(), coupon, Position.EARLIER);
       }
     }
     if (last == null || isKept(last)) {
-      judge(coupons, finalDate, last, true);
+      judge(coupons, finalDate, last, Position.FINAL);
     }
   }
 
   /** Applies the first row of section 28.3's table that fits one judged date. */
   private void judge(
-      List<Coupon> coupons, LocalDate date, @Nullable Coupon published, boolean isFinal) {
+      List<Coupon> coupons, LocalDate date, @Nullable Coupon published, Position position) {
     Optional<LocalDate> previous =
         coupons.stream()
             .map(Coupon::date)
@@ -201,9 +207,9 @@ public final class ScheduleCheck {
     BigDecimal amount =
         published == null ? BigDecimal.ZERO : Objects.requireNonNull(published.amount());
     if (terms.singleRate()) {
-      judgeSingle(start, date, published, amount, isFinal);
+      judgeSingle(start, date, published, amount, position);
     } else {
-      judgeNotSingle(start, date, amount, isFinal);
+      judgeNotSingle(start, date, amount, position);
     }
   }
 
@@ -212,32 +218,32 @@ public final class ScheduleCheck {
       LocalDate date,
       @Nullable Coupon published,
       BigDecimal amount,
-      boolean isFinal) {
+      Position position) {
     long days = ChronoUnit.DAYS.between(start, date);
     boolean missing = amount.signum() == 0;
     boolean full = arithmetic.nearFull(amount);
-    if (arithmetic.spans(days, 1) && (full || arithmetic.proRata(amount, days))) {
+    if (!missing && arithmetic.spans(days, 1) && (full || arithmetic.proRata(amount, days))) {
       return;
     }
-    if (arithmetic.spans(days, 1) && missing && isFinal) {
+    if (arithmetic.spans(days, 1) && missing && position == Position.FINAL) {
       planned.add(
           new Planned(date, AdjustmentCode.FINAL_COUPON_ADDED, null, arithmetic.full(), start));
       return;
     }
     int periods = arithmetic.gapPeriods(days);
-    if (periods > 0 && full) {
+    if (!missing && periods > 0 && full) {
       addGrid(start, periods - 1);
       return;
     }
     if (arithmetic.isLong(days)) {
-      judgeLong(start, date, published, amount, isFinal);
+      judgeLong(start, date, published, amount, position);
       return;
     }
     if (!arithmetic.isShort(days)) {
       refuse(MismatchCode.COUPON_AMOUNT, date, amount, arithmetic.full());
       return;
     }
-    if (!isFinal) {
+    if (position == Position.EARLIER) {
       refuse(MismatchCode.PAYMENT_DATES, date, amount, null);
       return;
     }
@@ -257,11 +263,12 @@ public final class ScheduleCheck {
       LocalDate date,
       @Nullable Coupon published,
       BigDecimal amount,
-      boolean isFinal) {
-    if (isFinal && arithmetic.proRata(amount, ChronoUnit.DAYS.between(start, date))) {
+      Position position) {
+    if (position == Position.FINAL
+        && arithmetic.proRata(amount, ChronoUnit.DAYS.between(start, date))) {
       return;
     }
-    int grid = isFinal ? gridDatesBefore(start, date) : 0;
+    int grid = position == Position.FINAL ? gridDatesBefore(start, date) : 0;
     if (grid > 0
         && published != null
         && arithmetic.nearStub(amount, arithmetic.gridDate(start, grid), date)) {
@@ -275,20 +282,21 @@ public final class ScheduleCheck {
    * Amounts are not judged (section 28.3, a rate that is not single): only a missing date, and a
    * final full coupon on a short period, are refused, the rest by their dates.
    */
-  private void judgeNotSingle(LocalDate start, LocalDate date, BigDecimal amount, boolean isFinal) {
+  private void judgeNotSingle(
+      LocalDate start, LocalDate date, BigDecimal amount, Position position) {
     long days = ChronoUnit.DAYS.between(start, date);
-    if (isFinal && amount.signum() == 0) {
+    if (position == Position.FINAL && amount.signum() == 0) {
       refuse(MismatchCode.RATE_NOT_SINGLE, date, amount, null);
     } else if (arithmetic.spans(days, 1)) {
       return;
     } else if (arithmetic.isShort(days)) {
-      if (!isFinal) {
+      if (position == Position.EARLIER) {
         refuse(MismatchCode.PAYMENT_DATES, date, amount, null);
       } else if (arithmetic.nearFull(amount)) {
         refuse(MismatchCode.RATE_NOT_SINGLE, date, amount, null);
       }
-    } else if (!isFinal || !arithmetic.proRata(amount, days)) {
-      int grid = isFinal ? gridDatesBefore(start, date) : 0;
+    } else if (position == Position.EARLIER || !arithmetic.proRata(amount, days)) {
+      int grid = position == Position.FINAL ? gridDatesBefore(start, date) : 0;
       boolean gap =
           arithmetic.gapPeriods(days) > 0
               || (grid > 0 && arithmetic.nearStub(amount, arithmetic.gridDate(start, grid), date));

@@ -59,6 +59,12 @@ class TermTextsTest {
         "MONTHLY OR QUARTERLY",
         "HALF YEARLY AND ANNUALLY",
         "BIANNUALLY",
+        "BI-ANNUAL",
+        "Bi - Annually",
+        "BI ANNUAL",
+        "BI-MONTHLY",
+        "BIMONTHLY",
+        "BI-QUARTERLY",
         "PAYABLE ANNUALY",
       })
   void leavesAnythingElseIncomplete(String text) {

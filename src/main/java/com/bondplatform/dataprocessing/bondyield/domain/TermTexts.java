@@ -30,6 +30,11 @@ final class TermTexts {
   private static final Pattern EVERY_YEAR = words("EVERY YEAR|EACH YEAR");
 
   private static final Pattern THRICE = words("THRICE");
+
+  /** BI- doubles or halves the period it precedes, so such a text names no class. */
+  private static final Pattern BI =
+      Pattern.compile("\\bBI(?: |(?=ANNUAL|MONTHLY|QUARTERLY|YEARLY))");
+
   private static final Pattern SPACES = Pattern.compile("[\\s-]+");
 
   /** A whole or decimal number; a bare {@code .5} only where no letter or digit precedes it. */
@@ -41,15 +46,15 @@ final class TermTexts {
   private TermTexts() {}
 
   /**
-   * Returns the payments a year a frequency text names: exactly one class of 12, 4, 2 or 1 and no
-   * "thrice", otherwise empty.
+   * Returns the payments a year a frequency text names: exactly one class of 12, 4, 2 or 1, no
+   * "thrice" and no BI prefix, otherwise empty.
    */
   static OptionalInt frequency(String text) {
     if (text.length() > LONGEST_TEXT) {
       return OptionalInt.empty();
     }
     String words = SPACES.matcher(text.toUpperCase(Locale.ROOT)).replaceAll(" ");
-    if (THRICE.matcher(words).find()) {
+    if (THRICE.matcher(words).find() || BI.matcher(words).find()) {
       return OptionalInt.empty();
     }
     List<Integer> classes = new ArrayList<>();

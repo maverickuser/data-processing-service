@@ -3717,7 +3717,7 @@ NSDL contract v6 adds these scalars (all `text`, stored on `securities` as nulla
 
 The stored `coupon_type` must not be `Compounding`. Text comparisons trim and ignore case. A frequency or rate text longer than 500 characters is not parsed (incomplete): the patterns are for short terms. The stored texts need no column limit: they are bounded by the file limit of the source contract, and are never sent or logged.
 
-- **Frequency `m`.** Hyphens read as spaces. Classes, whole words: 12 (`MONTHLY`, `TWELVE TIMES`, `EVERY MONTH`, `EACH MONTH`), 4 (`QUARTERLY`, `QUARTER BASIS`, `FOUR TIMES`), 2 (`HALF YEARLY`, `HALFYEARLY`, `SEMI ANNUAL`, `SEMI ANNUALLY`, `SEMIANNUAL`, `SEMIANNUALLY`, `TWICE A YEAR`), 1 (`ANNUAL`, `ANNUALLY`, `ONCE A YEAR`, `EVERY YEAR`, `EACH YEAR`). Class 2 phrases are removed before class 1 is matched; `EVERY YEAR` and `EACH YEAR` count only when no other class matches. Exactly one class, and no `THRICE`: that `m`. Otherwise the terms are incomplete.
+- **Frequency `m`.** Hyphens read as spaces. Classes, whole words: 12 (`MONTHLY`, `TWELVE TIMES`, `EVERY MONTH`, `EACH MONTH`), 4 (`QUARTERLY`, `QUARTER BASIS`, `FOUR TIMES`), 2 (`HALF YEARLY`, `HALFYEARLY`, `SEMI ANNUAL`, `SEMI ANNUALLY`, `SEMIANNUAL`, `SEMIANNUALLY`, `TWICE A YEAR`), 1 (`ANNUAL`, `ANNUALLY`, `ONCE A YEAR`, `EVERY YEAR`, `EACH YEAR`). Class 2 phrases are removed before class 1 is matched; `EVERY YEAR` and `EACH YEAR` count only when no other class matches. Exactly one class, no `THRICE` and no `BI` prefix (`BI-ANNUAL`, `BI-MONTHLY`): that `m`. Otherwise the terms are incomplete.
 - **Rates.** Every number token of the text. One distinct value above 0 and below 50: the single rate (`8.88% (REFER REMARKS)` is 8.88). Several: **not single** (`(7.04/7.54)%`, `8.1% ... 0.2% additn`). None: incomplete. A single rate is also **not single** when the stored `coupon_rate_value` (section 15.3, which may be the bhavcopy's) differs from it. An absent stored rate is not a different one, but it confirms nothing: no repair (28.3).
 
 ### 28.2 Which bonds are checked
@@ -3777,7 +3777,9 @@ How the check reads the cases the table leaves open:
 - A mismatch's expected coupon is set only for `COUPON_AMOUNT`: the full coupon, or the stub on a short final period.
 - An `INTEREST` row of amount 0 is not a coupon date, but is an `INTEREST` payment due from `F − 14` to `F` (28.2, condition 5).
 - The perpetual year (28.2, condition 3) is read on both `F` and `redemption_date`.
-- An excess above one full coupon is a premium, so a long final period paid inside the redemption is not checked; it is judged only on its own `INTEREST` row.
+- A coupon of 0 never agrees and never fills a gap, even when a full coupon is within `t` of it.
+- A frequency text with a `BI` prefix (`BI-ANNUAL`, `BI-MONTHLY`) is incomplete terms.
+- An excess above one full coupon is a premium, so with a long final period paid inside the redemption the whole bond is not checked, no date of it; a long final period is judged only on its own `INTEREST` row.
 
 A repaired set replaces the resolved payments, like step 5.0's scaling. A correction of a coupon inside the redemption splits it: the redemption becomes the face value (its principal, never less) and an `INTEREST` payment carries the corrected coupon. A coupon added on `F` is a new `INTEREST` payment; the redemption stays as published. A coupon on its own row is changed there and the redemption is untouched.
 
