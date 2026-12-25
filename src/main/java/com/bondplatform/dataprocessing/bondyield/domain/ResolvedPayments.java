@@ -80,6 +80,11 @@ record ResolvedPayments(
         FinalRedemption.of(latest).orElse(null));
   }
 
+  /** These payments with the schedule repair's in their place (section 28.3). */
+  ResolvedPayments repairedWith(List<StoredCashFlow> repaired) {
+    return new ResolvedPayments(repaired, tied, finalRedemption, exemptionFinalRedemption);
+  }
+
   /**
    * Returns these payments on one bond (LLD section 24.3, step 5.0): every amount divided by the
    * factor, exactly when it is a whole number of paise divisible by it (every proven kept

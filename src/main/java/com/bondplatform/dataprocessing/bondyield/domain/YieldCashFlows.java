@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.bondyield.domain;
 
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import java.math.BigDecimal;
@@ -29,6 +30,9 @@ import org.jspecify.annotations.Nullable;
  *     with a reason
  * @param lowRedemptionTotal whether the reason is the {@code MISSING_FUTURE_AMOUNTS} of a
  *     redemption total below half the face value (step 5.5)
+ * @param scheduleRepair what the schedule check did (section 28.3): the adjustments the cash flows
+ *     were built on, or the mismatch behind {@code SCHEDULE_DIFFERS_FROM_TERMS}; otherwise {@code
+ *     null}
  */
 public record YieldCashFlows(
     @Nullable YieldReason reason,
@@ -38,7 +42,8 @@ public record YieldCashFlows(
     BigDecimal accrued,
     boolean partialAsFinal,
     boolean scaled,
-    boolean lowRedemptionTotal) {
+    boolean lowRedemptionTotal,
+    @Nullable ScheduleRepair scheduleRepair) {
 
   /** Below half the face value the redemption total is low; above five times it is refused. */
   private static final BigDecimal HALF = new BigDecimal("0.5");
@@ -61,6 +66,28 @@ public record YieldCashFlows(
   public YieldCashFlows {
     cashFlows = List.copyOf(cashFlows);
     couponDates = List.copyOf(couponDates);
+  }
+
+  /** Cash flows, or a reason, on which the schedule check did nothing. */
+  public YieldCashFlows(
+      @Nullable YieldReason reason,
+      List<CashFlow> cashFlows,
+      List<LocalDate> couponDates,
+      boolean cumulative,
+      BigDecimal accrued,
+      boolean partialAsFinal,
+      boolean scaled,
+      boolean lowRedemptionTotal) {
+    this(
+        reason,
+        cashFlows,
+        couponDates,
+        cumulative,
+        accrued,
+        partialAsFinal,
+        scaled,
+        lowRedemptionTotal,
+        null);
   }
 
   /** Cash flows, or a reason, built on none of the version 3 rules. */
@@ -93,7 +120,7 @@ public record YieldCashFlows(
    * @param settlement the settlement date
    * @return the cash flows, or the reason: {@code NO_PRICE}, {@code NO_CASH_FLOWS}, {@code
    *     MATURED}, {@code INCONSISTENT_SCHEDULE} by dates and kinds, {@code MISSING_FUTURE_AMOUNTS},
-   *     then {@code INCONSISTENT_SCHEDULE} by amounts
+   *     then {@code INCONSISTENT_SCHEDULE} by amounts, then {@code SCHEDULE_DIFFERS_FROM_TERMS}
    */
   public static YieldCashFlows build(YieldInputs inputs, YieldPrices prices, LocalDate settlement) {
     BigDecimal close = prices.closePrice();
@@ -115,6 +142,61 @@ public record YieldCashFlows(
    * @return as {@link #build(YieldInputs, YieldPrices, LocalDate)}, without {@code NO_PRICE}
    */
   static YieldCashFlows build(
+      YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
+    return checked(inputs, resolved, prices, settlement).flows();
+  }
+
+  /**
+   * The cash flows of a settlement date and the payments they were built on: the repaired ones when
+   * the schedule check repaired them, otherwise the resolved ones it was given.
+   */
+  record Checked(YieldCashFlows flows, ResolvedPayments day) {}
+
+  /**
+   * Builds the cash flows by the existing checks and then applies the schedule check of LLD section
+   * 28 to a bond its conditions cover: a repair rebuilds them on the repaired payments, a mismatch
+   * refuses them.
+   */
+  static Checked checked(
+      YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
+    YieldCashFlows published = published(inputs, resolved, prices, settlement);
+    CouponTerms terms = inputs.couponTerms();
+    BigDecimal face = prices.faceValue();
+    if (terms == null
+        || !ScheduleEligibility.covers(inputs, resolved, published, terms, face, settlement)) {
+      return new Checked(published, resolved);
+    }
+    ScheduleOutcome outcome =
+        ScheduleCheck.check(terms, Objects.requireNonNull(face), resolved.payments(), settlement);
+    if (outcome instanceof ScheduleOutcome.Mismatched mismatched) {
+      return new Checked(
+          refused(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS).with(mismatched.repair()), resolved);
+    }
+    if (outcome instanceof ScheduleOutcome.Repaired repaired) {
+      ResolvedPayments day = resolved.repairedWith(repaired.payments());
+      YieldCashFlows rebuilt = published(inputs, day, prices, settlement);
+      return rebuilt.reason() == null
+          ? new Checked(rebuilt.with(repaired.repair()), day)
+          : new Checked(rebuilt, resolved);
+    }
+    return new Checked(published, resolved);
+  }
+
+  private YieldCashFlows with(ScheduleRepair repair) {
+    return new YieldCashFlows(
+        reason,
+        cashFlows,
+        couponDates,
+        cumulative,
+        accrued,
+        partialAsFinal,
+        scaled,
+        lowRedemptionTotal,
+        repair);
+  }
+
+  /** The checks of section 24.3 on one set of resolved payments. */
+  private static YieldCashFlows published(
       YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
     if (resolved.payments().isEmpty()) {
       return refused(YieldReason.NO_CASH_FLOWS);

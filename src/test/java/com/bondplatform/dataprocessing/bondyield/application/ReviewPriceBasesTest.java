@@ -15,9 +15,11 @@ import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFix
 import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.CouponTerms;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
@@ -279,6 +281,31 @@ class ReviewPriceBasesTest {
     assertThat(failed.priceBasis()).isEqualTo(PriceBasis.DIRTY);
     assertThat(store.written.get(1).xirr().reason()).isNotEqualTo(YieldReason.CALCULATION_ERROR);
     assertThat(result.counts().recomputedSummaries()).isEqualTo(3);
+  }
+
+  @Test
+  void defectInOneBondsDecisionKeepsItsStoredOneAndTheReviewGoesOn() {
+    noReportedPrices();
+    PriceBasisDecision before = stored(PriceBasis.DIRTY, PriceBasisSource.SOURCE);
+    bases.stored.put(BOND, before);
+    inputs.inputs.put(
+        BOND,
+        new YieldInputs(
+            bond().cashFlows(),
+            null,
+            null,
+            null,
+            new CouponTerms(
+                0, List.of(BigDecimal.TEN), true, true, false, false, true, BigDecimal.TEN)));
+    inputs.inputs.put(OTHER, bond());
+    inputs.summaries.add(prices(OTHER.value(), "2026-10-02", "100.00"));
+    inputs.evidence.put(OTHER, List.of(day("2026-10-02", null)));
+
+    PriceBasisReview result = review.review(List.of(BOND, OTHER), inputs.inputs, Set.of(), NOW);
+
+    assertThat(result.decisions()).containsEntry(BOND, before).containsKey(OTHER);
+    assertThat(bases.upserts).hasSize(1);
+    assertThat(bases.upserts.get(0)).containsOnlyKeys(OTHER);
   }
 
   @Test

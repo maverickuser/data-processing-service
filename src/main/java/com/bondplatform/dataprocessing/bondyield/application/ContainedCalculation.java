@@ -8,7 +8,9 @@ import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.SettlementDate;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
+import com.bondplatform.dataprocessing.publication.domain.ScheduleChecked;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.LocalDate;
@@ -79,7 +81,7 @@ public class ContainedCalculation {
   /**
    * Counts the records by headline outcome: {@code AVAILABLE} when the XIRR has no reason, else its
    * reason; and how many carry each version 3 flag ({@code partialAsFinal}, {@code scaledAmounts},
-   * {@code lowRedemptionTotal}, LLD section 24.9).
+   * {@code lowRedemptionTotal}, LLD section 24.9) and schedule check (section 28.6).
    *
    * @param records the records written
    * @return the counts
@@ -96,7 +98,38 @@ public class ContainedCalculation {
         .withRules(
             (int) records.stream().filter(BondYieldRecord::partialAsFinal).count(),
             (int) records.stream().filter(BondYieldRecord::scaledAmounts).count(),
-            (int) records.stream().filter(BondYieldRecord::lowRedemptionTotal).count());
+            (int) records.stream().filter(BondYieldRecord::lowRedemptionTotal).count())
+        .withSchedule(
+            countSchedule(records, false), countSchedule(records, true), checksOf(records));
+  }
+
+  private static int countSchedule(List<BondYieldRecord> records, boolean mismatched) {
+    return (int)
+        records.stream()
+            .map(BondYieldRecord::scheduleRepair)
+            .filter(repair -> repair != null && (repair.mismatch() != null) == mismatched)
+            .count();
+  }
+
+  /** One check per record holding a repair or a mismatch; a repair is named by its first code. */
+  private static List<ScheduleChecked> checksOf(List<BondYieldRecord> records) {
+    List<ScheduleChecked> checks = new ArrayList<>();
+    for (BondYieldRecord record : records) {
+      ScheduleRepair repair = record.scheduleRepair();
+      if (repair == null) {
+        continue;
+      }
+      ScheduleRepair.Mismatch mismatch = repair.mismatch();
+      checks.add(
+          new ScheduleChecked(
+              record.isin().value(),
+              mismatch == null ? "REPAIRED" : "MISMATCH",
+              mismatch == null
+                  ? repair.adjustments().getFirst().code().name()
+                  : mismatch.code().name(),
+              record.tradeDate()));
+    }
+    return checks;
   }
 
   /** Logs one bond's failures; never the message, a price, an amount or a yield. */

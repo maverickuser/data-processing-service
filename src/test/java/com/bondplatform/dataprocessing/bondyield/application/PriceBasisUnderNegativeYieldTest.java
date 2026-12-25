@@ -122,7 +122,7 @@ class PriceBasisUnderNegativeYieldTest {
     assertThat(record.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
     assertThat(record.xirr().value()).isNegative().isGreaterThan(new BigDecimal("-0.05"));
     assertThat(record.vwapYield().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
-    assertThat(record.calculationVersion()).isEqualTo(5);
+    assertThat(record.calculationVersion()).isEqualTo(6);
     assertThat(ContainedCalculation.countsOf(List.of(record)).byOutcome())
         .isEqualTo(YieldCounts.of(List.of("OUT_OF_RANGE")).byOutcome());
   }

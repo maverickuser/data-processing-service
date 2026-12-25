@@ -62,8 +62,34 @@ public final class AccrualTimeline {
   }
 
   /**
+   * The timeline of one settlement date: on the repaired payments when the schedule check repairs
+   * that day's (section 28.3), so accrual, the cumulative test and coupon periods see the added
+   * coupons; otherwise this one.
+   */
+  AccrualTimeline on(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    if (inputs.couponTerms() == null) {
+      return this;
+    }
+    YieldCashFlows.Checked checked =
+        YieldCashFlows.checked(inputs, resolved, probe(settlement, faceValue), settlement);
+    // Built cash flows carrying a repair are the ones built on repaired payments.
+    return checked.flows().reason() != null || checked.flows().scheduleRepair() == null
+        ? this
+        : new AccrualTimeline(inputs, checked.day());
+  }
+
+  /**
+   * A placeholder summary: a build reads only the face value; the settlement date stands in for the
+   * trade date, unread by build.
+   */
+  private static YieldPrices probe(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    return new YieldPrices(
+        Isin.of("INE000000001"), settlement, "BSE", BigDecimal.ONE, faceValue, null, null);
+  }
+
+  /**
    * The breakpoints of LLD section 26.4, ascending: every resolved payment's due date and record
-   * date, and the redemption date.
+   * date, the redemption date, and, with coupon terms, every date the schedule check could add.
    */
   List<LocalDate> breakpoints() {
     List<LocalDate> dates = new ArrayList<>();
@@ -75,6 +101,10 @@ public final class AccrualTimeline {
     }
     if (inputs.redemptionDate() != null) {
       dates.add(inputs.redemptionDate());
+    }
+    CouponTerms terms = inputs.couponTerms();
+    if (terms != null) {
+      dates.addAll(ScheduleCheck.possibleDates(terms, resolved.payments()));
     }
     dates.sort(null);
     return dates;
@@ -183,12 +213,8 @@ public final class AccrualTimeline {
    * @return whether cash flows exist at that settlement date
    */
   public boolean buildsAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    // A placeholder summary: this build reads only the face value; the settlement date stands in
-    // for the trade date, unread by build.
-    YieldPrices prices =
-        new YieldPrices(
-            Isin.of("INE000000001"), settlement, "BSE", BigDecimal.ONE, faceValue, null, null);
-    return YieldCashFlows.build(inputs, resolved, prices, settlement).reason() == null;
+    return YieldCashFlows.build(inputs, resolved, probe(settlement, faceValue), settlement).reason()
+        == null;
   }
 
   /**
@@ -206,10 +232,11 @@ public final class AccrualTimeline {
    *     no amount, or no period start exists
    */
   public Optional<BigDecimal> accruedAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    if (cumulativeAt(settlement)) {
+    AccrualTimeline day = on(settlement, faceValue);
+    if (day.cumulativeAt(settlement)) {
       return Optional.of(BigDecimal.ZERO);
     }
-    return period(settlement, faceValue)
+    return day.period(settlement, faceValue)
         .filter(found -> found.amount() != null)
         .map(found -> found.at(settlement));
   }
@@ -222,7 +249,7 @@ public final class AccrualTimeline {
    * @return the date, or empty when no kept payment is a coupon date or the period has no start
    */
   public Optional<LocalDate> periodOf(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    return period(settlement, faceValue).map(AccruedInterest::next);
+    return on(settlement, faceValue).period(settlement, faceValue).map(AccruedInterest::next);
   }
 
   /**

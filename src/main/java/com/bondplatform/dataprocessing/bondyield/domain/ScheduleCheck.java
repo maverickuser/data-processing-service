@@ -100,6 +100,45 @@ public final class ScheduleCheck {
     return new ScheduleCheck(terms, face, payments, settlement).run();
   }
 
+  /**
+   * Every date on which a check of these payments can add a coupon or an added coupon's record date
+   * can fall, so a caller reusing results across settlement dates can split at them.
+   *
+   * @param terms the bond's complete terms
+   * @param payments the resolved payments in payment order
+   * @return the dates, in no particular order
+   */
+  static List<LocalDate> possibleDates(CouponTerms terms, List<StoredCashFlow> payments) {
+    List<LocalDate> published =
+        payments.stream()
+            .filter(ScheduleCheck::isCouponOrRedemption)
+            .map(flow -> Objects.requireNonNull(flow.dueDate()))
+            .distinct()
+            .sorted()
+            .toList();
+    List<LocalDate> added = new ArrayList<>();
+    int months = 12 / terms.frequency();
+    for (int i = 1; i < published.size(); i++) {
+      LocalDate from = published.get(i - 1);
+      LocalDate to = published.get(i);
+      added.add(to);
+      for (int j = 1; from.plusMonths((long) j * months).isBefore(to); j++) {
+        added.add(from.plusMonths((long) j * months));
+      }
+    }
+    List<LocalDate> dates = new ArrayList<>(added);
+    recordOffset(payments)
+        .ifPresent(offset -> added.forEach(date -> dates.add(date.minusDays(offset))));
+    return dates;
+  }
+
+  private static boolean isCouponOrRedemption(StoredCashFlow flow) {
+    PaymentKind kind = PaymentKind.of(flow.eventType());
+    BigDecimal amount = flow.amount();
+    return kind == PaymentKind.FULL_REDEMPTION
+        || (kind == PaymentKind.INTEREST && (amount == null || amount.signum() > 0));
+  }
+
   private ScheduleOutcome run() {
     if (isPremium()) {
       return new ScheduleOutcome.NotChecked();
@@ -341,7 +380,7 @@ public final class ScheduleCheck {
     if (!terms.couponRateStored() || !rateConfirmed(coupons)) {
       refuse(MismatchCode.RATE_NOT_CONFIRMED, first, BigDecimal.ZERO, null);
     }
-    if (recordOffset().isEmpty()) {
+    if (recordOffset(payments).isEmpty()) {
       planned.stream()
           .filter(this::needsRecordDate)
           .map(Planned::date)
@@ -374,7 +413,7 @@ public final class ScheduleCheck {
   }
 
   /** The offset of the latest published interest with a record date, when from 0 to 60 days. */
-  private Optional<Long> recordOffset() {
+  private static Optional<Long> recordOffset(List<StoredCashFlow> payments) {
     return payments.stream()
         .filter(flow -> PaymentKind.of(flow.eventType()) == PaymentKind.INTEREST)
         .filter(flow -> flow.recordDate() != null)
@@ -393,7 +432,7 @@ public final class ScheduleCheck {
     if (published != null) {
       recordDate = published.recordDate();
     } else if (needsRecordDate(coupon)) {
-      recordDate = coupon.date().minusDays(recordOffset().orElseThrow());
+      recordDate = coupon.date().minusDays(recordOffset(payments).orElseThrow());
     }
     return new Adjustment(
         coupon.date(),
