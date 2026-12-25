@@ -286,6 +286,34 @@ class PublishSecurityDetailsTest {
     verify(yields, times(1)).recomputeFor(ISIN, STORED_NOW);
   }
 
+  // U-YLD-74: a change of only a coupon term field or couponType recomputes the bond
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "couponType",
+        "couponBasis",
+        "couponRateText",
+        "couponResetText",
+        "interestFrequencyText",
+        "dayCountConvention",
+        "stepUpAvailable",
+        "stepDownAvailable",
+        "redemptionPremium",
+        "perpetualInNature",
+        "instrumentDescription"
+      })
+  void changedCouponTermRecomputesOnce(String name) {
+    SecurityDetails details =
+        details(
+            new SecurityScalars(Map.of(name, field("new"))),
+            new SecurityCollections(List.of(), List.of(), List.of(), List.of()));
+    when(securities.lockValues(ISIN)).thenReturn(Map.of(name, new SecurityValue.Text("old")));
+
+    publish.publish(job, details, FILES, JobStatus.COMPLETED, 0);
+
+    verify(yields, times(1)).recomputeFor(ISIN, STORED_NOW);
+  }
+
   // U-YLD-10: nothing that is no yield input recomputes, nor an identical request
   @Test
   void otherChangeIdenticalRequestAndListingDoNotRecompute() {

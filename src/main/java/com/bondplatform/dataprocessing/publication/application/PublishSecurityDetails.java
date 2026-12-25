@@ -46,9 +46,27 @@ public class PublishSecurityDetails {
   private static final Logger LOG = LoggerFactory.getLogger(PublishSecurityDetails.class);
   private static final String COUPON_RATE = "couponRate";
 
-  /** The fields whose change recomputes the yields; AC-2 names the last two, which are no input. */
+  /**
+   * The fields whose change recomputes the yields (LLD section 24.7): the yield inputs, {@code
+   * couponType} and the coupon term fields of section 28.1.
+   */
   private static final Set<String> YIELD_FIELDS =
-      Set.of("allotmentDate", "redemptionDate", "originalFaceValue", COUPON_RATE);
+      Set.of(
+          "allotmentDate",
+          "redemptionDate",
+          "originalFaceValue",
+          COUPON_RATE,
+          "couponType",
+          "couponBasis",
+          "couponRateText",
+          "couponResetText",
+          "interestFrequencyText",
+          "dayCountConvention",
+          "stepUpAvailable",
+          "stepDownAvailable",
+          "redemptionPremium",
+          "perpetualInNature",
+          "instrumentDescription");
 
   private final SecurityRepository securities;
   private final SecurityCollectionRepository collections;

@@ -250,6 +250,36 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(yieldRow(ALPHA, DAY1)).isEqualTo(computed);
   }
 
+  // U-YLD-74: a publication that changes only a term field or couponType recomputes the bond, and
+  // reading the terms changes no stored cash flow
+  @Test
+  void nsdlPublicationChangingOnlyTermsOrCouponTypeRecomputesTheBond() {
+    publishBhavcopy("run_b1", DAY1, ALPHA, "100.00");
+    ClaimedJob job = startNsdl("run_n1");
+    nsdl.publish(job, nsdlDetails(job, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+    long flows = cashFlowCount();
+
+    int run = 2;
+    for (String name : List.of("couponBasis", "couponType")) {
+      ClaimedJob next = startNsdl("run_n" + run++);
+      SourceReference source =
+          new SourceReference(next.job().id(), ALPHA + "_coupon-details.json", "$.coupensVo");
+      SecurityDetails termOnly =
+          new SecurityDetails(
+              Isin.of(ALPHA),
+              new SecurityScalars(
+                  Map.of(
+                      name,
+                      new SecurityScalars.Field(new SecurityValue.Text("Fixed Interest"), source))),
+              new SecurityCollections(List.of(), List.of(), List.of(), List.of()));
+
+      PublishedDetails published = nsdl.publish(next, termOnly, FILES, JobStatus.COMPLETED, 0);
+
+      assertThat(published.yields().counts().count("AVAILABLE")).as(name).isOne();
+    }
+    assertThat(cashFlowCount()).isEqualTo(flows);
+  }
+
   // I-YLD-05: reprocessing rewrites identical figures; an older file changes only its own date
   @Test
   void reprocessingAndALateOlderFileWriteIdenticalFiguresAndOnlyTheirOwnDate() {

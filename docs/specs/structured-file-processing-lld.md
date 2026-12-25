@@ -3695,7 +3695,7 @@ Task order and merge conditions are in the plan; the cross-repository order is t
 
 ## 28. Schedule repair
 
-Proposed design (decision 0038; [HLD](schedule-repair-hld.md); [plan](../plans/active/schedule-repair.md)). It takes the next free calculation version at merge, expected 6. Term storage (28.1, task T1), the stored repair and the read fields (28.4, tasks T2 and T3) are built; the term parsing, the conditions of 28.2 and the check of 28.3 (task T4) are built but not called; nothing writes a repair yet, and wherever sections 20, 22 and 24 describe the rest of decision 0038, that behaviour is planned until tasks T5 and T6 merge. It does not wait for decision 0034 or 0037: each takes a following version when it merges, and decision 0034 then adds its own clauses to section 28.2.
+Proposed design (decision 0038; [HLD](schedule-repair-hld.md); [plan](../plans/active/schedule-repair.md)). It takes the next free calculation version at merge, expected 6. Term storage (28.1, task T1), the stored repair and the read fields (28.4, tasks T2 and T3) are built; the term parsing, the conditions of 28.2 and the check of 28.3 (task T4) are built but not called; the yield inputs read the terms and the NSDL recompute triggers include them (task T5); nothing writes a repair yet, and wherever sections 20, 22 and 24 describe the rest of decision 0038, that behaviour is planned until task T6 merges. It does not wait for decision 0034 or 0037: each takes a following version when it merges, and decision 0034 then adds its own clauses to section 28.2.
 
 ### 28.1 Terms
 

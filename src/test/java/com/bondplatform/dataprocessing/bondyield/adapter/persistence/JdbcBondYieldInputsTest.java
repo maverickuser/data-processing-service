@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
+import com.bondplatform.dataprocessing.bondyield.domain.CouponTerms;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -54,7 +55,7 @@ class JdbcBondYieldInputsTest {
   @Test
   void groupsCashFlowsAndDatesByBondAndGivesAnUnknownBondNoInputs() throws SQLException {
     feed(BondYieldSql.SCHEDULED_CASH_FLOWS, cashFlowRow("INE000000001", "2026-06-30"));
-    feed(BondYieldSql.SECURITY_DATES, datesRow("INE000000001", "2020-01-01", "2030-01-01"));
+    feed(BondYieldSql.SECURITY_INPUTS, datesRow("INE000000001", "2020-01-01", "2030-01-01"));
 
     Map<Isin, YieldInputs> read = inputs.inputsFor(List.of(FIRST, SECOND, FIRST));
 
@@ -85,13 +86,45 @@ class JdbcBondYieldInputsTest {
   void readsTheStoredCouponPercentAsAnExactDecimal() throws SQLException {
     ResultSet dates = datesRow("INE000000002", "2021-01-01", "2031-01-01");
     when(dates.getBigDecimal("coupon_rate_value")).thenReturn(new BigDecimal("9.4500"));
-    feed(BondYieldSql.SECURITY_DATES, dates);
+    feed(BondYieldSql.SECURITY_INPUTS, dates);
 
     YieldInputs second = Objects.requireNonNull(inputs.inputsFor(List.of(SECOND)).get(SECOND));
 
     assertThat(second.couponRate()).isEqualTo(new BigDecimal("0.094500"));
     assertThat(second.cashFlows()).isEmpty();
     assertThat(second.allotmentDate()).isEqualTo(LocalDate.of(2021, 1, 1));
+  }
+
+  @Test
+  void readsCompleteStoredTermsAndIncompleteOrAbsentOnesAsNone() throws SQLException {
+    ResultSet complete = datesRow("INE000000001", "2021-01-01", "2031-01-01");
+    when(complete.getString("coupon_basis")).thenReturn("Fixed Interest");
+    when(complete.getString("coupon_rate_text")).thenReturn("9.45%");
+    when(complete.getString("interest_frequency_text")).thenReturn("Half yearly");
+    when(complete.getString("day_count_convention")).thenReturn("Actual/actual");
+    when(complete.getString("redemption_type")).thenReturn("Full");
+    when(complete.getBigDecimal("coupon_rate_value")).thenReturn(new BigDecimal("9.45"));
+    when(complete.getBigDecimal("original_face_value")).thenReturn(new BigDecimal("1000"));
+    ResultSet incomplete = datesRow("INE000000002", "2021-01-01", "2031-01-01");
+    when(incomplete.getString("coupon_basis")).thenReturn("Fixed Interest");
+    feed(BondYieldSql.SECURITY_INPUTS, complete, incomplete);
+    Isin unknown = Isin.of("INE000000003");
+
+    Map<Isin, YieldInputs> read = inputs.inputsFor(List.of(FIRST, SECOND, unknown));
+
+    assertThat(Objects.requireNonNull(read.get(FIRST)).couponTerms())
+        .isEqualTo(
+            new CouponTerms(
+                2,
+                List.of(new BigDecimal("9.45")),
+                true,
+                true,
+                false,
+                false,
+                true,
+                new BigDecimal("1000")));
+    assertThat(Objects.requireNonNull(read.get(SECOND)).couponTerms()).isNull();
+    assertThat(Objects.requireNonNull(read.get(unknown)).couponTerms()).isNull();
   }
 
   @Test
@@ -151,7 +184,7 @@ class JdbcBondYieldInputsTest {
 
     ArgumentCaptor<SqlParameterSource> bound = ArgumentCaptor.forClass(SqlParameterSource.class);
     verify(jdbc)
-        .query(eq(BondYieldSql.SECURITY_DATES), bound.capture(), any(RowCallbackHandler.class));
+        .query(eq(BondYieldSql.SECURITY_INPUTS), bound.capture(), any(RowCallbackHandler.class));
     assertThat((String[]) bound.getValue().getValue("isins"))
         .containsExactly("INE000000002", "INE000000001");
   }
