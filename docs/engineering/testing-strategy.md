@@ -316,7 +316,7 @@ Extended by decision 0033: U-SCR-15 (the holder takes a `DataGenerationSource`; 
 
 ### Schedule repair (`bondyield`, `screener`, `contract`, `mapping`, decision 0038)
 
-T1 is delivered (`NsdlV6ContractTest`, `ContractValidatorTest`, `SecurityFieldMapperTest`, `NsdlProcessingIT`, `ReadmitStoredJobsIT`, `ScheduleRepairMigrationIT`). T2 and T3 are delivered (`ScheduleRepairTest`, `StoredScheduleRepairsTest`, `JdbcBondYieldStoreTest`, `GetScreenerBondDetailTest`, `ScreenerSortTest`, `BondYieldStorageIT`, `ScreenerYieldIT`); the other IDs are reserved. Delivering tasks of the schedule-repair plan:
+T1 is delivered (`NsdlV6ContractTest`, `ContractValidatorTest`, `SecurityFieldMapperTest`, `NsdlProcessingIT`, `ReadmitStoredJobsIT`, `ScheduleRepairMigrationIT`). T2 and T3 are delivered (`ScheduleRepairTest`, `StoredScheduleRepairsTest`, `JdbcBondYieldStoreTest`, `GetScreenerBondDetailTest`, `ScreenerSortTest`, `BondYieldStorageIT`, `ScreenerYieldIT`). T4 is delivered (`TermTextsTest`, `CouponTermsTest`, `ScheduleEligibilityTest`, `ScheduleCheckTest`; the archived distinct term texts are in `src/test/resources/fixtures/schedule-repair`); the other IDs are reserved. Delivering tasks of the schedule-repair plan:
 
 | Task | IDs |
 |---|---|
