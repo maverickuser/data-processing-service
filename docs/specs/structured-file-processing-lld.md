@@ -3949,7 +3949,7 @@ Only to a summary that sections 24.3 and 28 would refuse with `MISSING_FUTURE_AM
 - at least one `INTEREST` payment is due after `S`, and each due after `S` has an amount above 0;
 - an accrual start: the latest `INTEREST` due date on or before `S`, else `allotment_date`.
 
-Inputs are the resolved payments of section 24.3 step 2.
+Inputs are the resolved payments of section 24.3 step 2. The last coupon date of section 29.2 must be within 16 days of `R`, else the walk declines.
 
 ### 30.2 Values
 
@@ -3968,7 +3968,7 @@ Inputs are the resolved payments of section 24.3 step 2.
 | instalment (N3) | `v` fits a round principal `z < Q`; when several do, those whose error is within ₹0.005 of the smallest | exactly one `z`, else decline; `p` must be the due date of a published repayment row and after `S`; `Q − z` is repaid on `p`, `Q = z` |
 | anything else | | decline |
 
-After each row `p = d`. After the last, a remaining `Q` above ₹0.01 is repaid on the last coupon date, which must be within 16 days of `R` (N1: the face value at maturity). `Q` reaching zero before the last row declines. Then, all of:
+After each row `p = d`. After the last, a remaining `Q` above ₹0.01 is repaid on the last coupon date, (N1: the face value at maturity). `Q` reaching zero before the last row declines. Then, all of:
 
 - **every published repayment date** after `S` receives a derived repayment (a date within 16 days of the final coupon date counts as the final one);
 - **no published repayment amount is contradicted:** each published amount on a repayment row after `S` is at most one coupon of the face value for the days since the previous coupon date (it is interest, not principal), or within ₹1 of the principal derived for its date. `INE03K307140` (a redemption of ₹10,000 where the interest proves ₹100,000) declines here: which of the two NSDL got wrong cannot be told;
