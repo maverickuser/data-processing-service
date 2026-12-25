@@ -13,10 +13,12 @@ import com.bondplatform.dataprocessing.bondyield.application.ReviewPriceBases;
 import com.bondplatform.dataprocessing.bondyield.application.ReviewReportedTradeBases;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
+import com.bondplatform.dataprocessing.bondyield.domain.NoYieldRules;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.application.PriceBasisReviewer;
 import com.bondplatform.dataprocessing.publication.application.YieldMetrics;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldExplainer;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,6 +36,16 @@ public class BondYieldConfiguration {
   @Bean
   public BondYieldCalculator bondYieldCalculator() {
     return new BondYieldCalculator(new DecimalMath(), new YieldSolver());
+  }
+
+  /**
+   * Words why a bond has no yield, for the screener's rows and details.
+   *
+   * @return the rules of LLD section 29
+   */
+  @Bean
+  public NoYieldExplainer noYieldExplainer() {
+    return new NoYieldRules();
   }
 
   /** Contains a calculation defect to its own bond. */

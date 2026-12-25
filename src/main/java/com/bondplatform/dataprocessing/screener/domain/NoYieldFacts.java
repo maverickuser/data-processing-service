@@ -50,4 +50,31 @@ public record NoYieldFacts(
   public NoYieldFacts {
     cashFlows = List.copyOf(cashFlows);
   }
+
+  /**
+   * Returns these facts with the bond's payments.
+   *
+   * @param flows the {@code SCHEDULE} cash flows
+   * @return the facts
+   */
+  public NoYieldFacts withCashFlows(List<StoredCashFlow> flows) {
+    return new NoYieldFacts(
+        isin,
+        reason,
+        flows,
+        nsdlRecordStored,
+        allotmentDate,
+        redemptionDate,
+        couponRatePercent,
+        perpetualText,
+        priceDate,
+        faceValue,
+        settlementDate,
+        cleanPrice,
+        dirtyPrice,
+        priceBasis,
+        priceBasisSource,
+        scheduleRepair,
+        asOfDate);
+  }
 }

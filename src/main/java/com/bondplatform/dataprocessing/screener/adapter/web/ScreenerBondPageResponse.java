@@ -89,6 +89,7 @@ record ScreenerBondPageResponse(
       boolean defaultOnRecord,
       boolean creditEnhanced,
       YieldFigureResponse ytm,
+      @Nullable String noYieldReason,
       @Nullable ScheduleNote scheduleNote) {
 
     static Bond of(ScreenerBond bond, VolumePeriod period, LocalDate asOfDate) {
@@ -120,6 +121,7 @@ record ScreenerBondPageResponse(
           bond.defaultOnRecord(),
           bond.creditEnhanced(),
           YieldFigureResponse.of(bond.yieldToMaturity()),
+          bond.noYieldReason(),
           bond.scheduleNote());
     }
   }

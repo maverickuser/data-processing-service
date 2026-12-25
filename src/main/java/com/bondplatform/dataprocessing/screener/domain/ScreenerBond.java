@@ -74,7 +74,8 @@ public record ScreenerBond(
     @Nullable String industry,
     TaxTreatment taxTreatment,
     SharesListed sharesListed,
-    @Nullable ScheduleNote scheduleNote)
+    @Nullable ScheduleNote scheduleNote,
+    @Nullable String noYieldReason)
     implements BondSortKey {
 
   /**
@@ -83,6 +84,9 @@ public record ScreenerBond(
    * @throws IllegalArgumentException if the lead rating has no notch
    */
   public ScreenerBond {
+    if ((noYieldReason == null) != (yieldToMaturity.reason() == null)) {
+      throw new IllegalArgumentException("A no-yield sentence goes with a yield reason, only");
+    }
     if (rating != null && rating.notch() == null) {
       throw new IllegalArgumentException("A lead rating must have a notch");
     }
@@ -91,6 +95,105 @@ public record ScreenerBond(
     EnumSet<RatingAgencyGroup> groups = EnumSet.noneOf(RatingAgencyGroup.class);
     groups.addAll(ratedBy);
     ratedBy = Collections.unmodifiableSet(groups);
+  }
+
+  /** A bond worded with its yield reason's fallback sentence, or none when it has a yield. */
+  public ScreenerBond(
+      Isin isin,
+      @Nullable String issuerName,
+      @Nullable String bseScripCode,
+      @Nullable ScreenerRating rating,
+      List<ScreenerRating> ratings,
+      Set<RatingAgencyGroup> ratedBy,
+      @Nullable BigDecimal couponRate,
+      @Nullable BigDecimal incomePerLakhFaceValuePerYear,
+      InterestFrequency interestFrequency,
+      Structure structure,
+      @Nullable LocalDate redemptionDate,
+      boolean matured,
+      LastTrade lastTrade,
+      TradedVolumes tradedVolumes,
+      Backing backing,
+      RepaymentPriority repaymentPriority,
+      IssuerType issuerType,
+      boolean defaultOnRecord,
+      boolean creditEnhanced,
+      YieldFigure yieldToMaturity,
+      @Nullable String bondName,
+      @Nullable String bseShortName,
+      List<String> formerIssuerNames,
+      @Nullable String industry,
+      TaxTreatment taxTreatment,
+      SharesListed sharesListed,
+      @Nullable ScheduleNote scheduleNote) {
+    this(
+        isin,
+        issuerName,
+        bseScripCode,
+        rating,
+        ratings,
+        ratedBy,
+        couponRate,
+        incomePerLakhFaceValuePerYear,
+        interestFrequency,
+        structure,
+        redemptionDate,
+        matured,
+        lastTrade,
+        tradedVolumes,
+        backing,
+        repaymentPriority,
+        issuerType,
+        defaultOnRecord,
+        creditEnhanced,
+        yieldToMaturity,
+        bondName,
+        bseShortName,
+        formerIssuerNames,
+        industry,
+        taxTreatment,
+        sharesListed,
+        scheduleNote,
+        yieldToMaturity.reason() == null ? null : NoYieldFallbacks.of(yieldToMaturity.reason()));
+  }
+
+  /**
+   * Returns this bond with another headline yield and its sentence.
+   *
+   * @param figure the yield figure
+   * @param sentence why there is none, or {@code null} when there is one
+   * @return the bond
+   */
+  public ScreenerBond withYield(YieldFigure figure, @Nullable String sentence) {
+    return new ScreenerBond(
+        isin,
+        issuerName,
+        bseScripCode,
+        rating,
+        ratings,
+        ratedBy,
+        couponRate,
+        incomePerLakhFaceValuePerYear,
+        interestFrequency,
+        structure,
+        redemptionDate,
+        matured,
+        lastTrade,
+        tradedVolumes,
+        backing,
+        repaymentPriority,
+        issuerType,
+        defaultOnRecord,
+        creditEnhanced,
+        figure,
+        bondName,
+        bseShortName,
+        formerIssuerNames,
+        industry,
+        taxTreatment,
+        sharesListed,
+        scheduleNote,
+        sentence);
   }
 
   /** Returns the lead rating's grade, or {@link RatingGrade#UNRATED} without a lead rating. */
@@ -127,7 +230,8 @@ public record ScreenerBond(
         industry,
         taxTreatment,
         sharesListed,
-        note);
+        note,
+        noYieldReason);
   }
 
   /** Returns the lead rating's notch, or {@code null} when the row is unrated. */

@@ -1,6 +1,6 @@
 # Why a bond has no yield — high-level design
 
-Status: proposed · Requirement: [requirement.md](../plans/active/yield-reasons/requirement.md)
+Status: proposed · Requirement: [requirement.md](../plans/completed/yield-reasons/requirement.md)
 
 ## 1. Problem and goals
 

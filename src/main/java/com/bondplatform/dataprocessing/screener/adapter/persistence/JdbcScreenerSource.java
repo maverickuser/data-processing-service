@@ -4,8 +4,12 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
 import com.bondplatform.dataprocessing.screener.domain.CurrentRatingRow;
 import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFacts;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
+import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
@@ -18,18 +22,22 @@ import java.sql.Array;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataRetrievalFailureException;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.stereotype.Repository;
@@ -111,13 +119,89 @@ public class JdbcScreenerSource implements ScreenerSource {
         row -> {
           currentRatings.computeIfAbsent(isin(row), key -> new ArrayList<>()).add(rating(row));
         });
-    List<ScreenerSecurityRow> securities =
+    List<UniverseRow> universe =
         jdbc.query(
             ScreenerSql.UNIVERSE,
             parameters,
             (row, rowNumber) ->
-                security(row, cashFlows.getOrDefault(isin(row), CashFlowFacts.NONE)));
+                universeRow(row, cashFlows.getOrDefault(isin(row), CashFlowFacts.NONE), asOfDate));
+    Map<Isin, List<StoredCashFlow>> flows = scheduledFlows(universe);
+    List<ScreenerSecurityRow> securities =
+        universe.stream().map(row -> row.security(flows)).toList();
     return new ScreenerLoad(anchorDate, securities, currentRatings);
+  }
+
+  /** Reads the payments of the bonds whose no-yield rules need them; skipped when none does. */
+  private Map<Isin, List<StoredCashFlow>> scheduledFlows(List<UniverseRow> universe) {
+    String[] isins =
+        universe.stream()
+            .filter(UniverseRow::needsFlows)
+            .map(row -> row.row().isin().value())
+            .toArray(String[]::new);
+    Map<Isin, List<StoredCashFlow>> flows = new HashMap<>();
+    if (isins.length == 0) {
+      return flows;
+    }
+    jdbc.query(
+        ScreenerSql.SCHEDULED_FLOWS,
+        new MapSqlParameterSource(ScreenerSql.ISINS, new SqlParameterValue(Types.ARRAY, isins)),
+        row -> {
+          flows
+              .computeIfAbsent(isin(row), key -> new ArrayList<>())
+              .add(
+                  new StoredCashFlow(
+                      row.getString("event_type"),
+                      date(row, "due_date"),
+                      date(row, "record_date"),
+                      row.getBigDecimal("amount_payable"),
+                      row.getBigDecimal("new_face_value"),
+                      recordedAt(row).toInstant()));
+        });
+    return flows;
+  }
+
+  /** Maps a universe row and, when it shows no yield, the facts its sentence is worded from. */
+  private UniverseRow universeRow(ResultSet row, CashFlowFacts cashFlows, LocalDate asOfDate)
+      throws SQLException {
+    ScreenerSecurityRow security = security(row, cashFlows);
+    YieldFigure figure = security.yieldToMaturity();
+    YieldReason reason = figure == null ? YieldReason.NOT_YET_COMPUTED : figure.reason();
+    if (reason == null) {
+      return new UniverseRow(security, null);
+    }
+    String basis = row.getString("price_basis");
+    String source = row.getString("price_basis_source");
+    boolean nsdl =
+        security.bondName() != null
+            || security.issuerName() != null
+            || security.redemptionDate() != null
+            || row.getString("instrument_type") != null
+            || date(row, "allotment_date") != null
+            || row.getBoolean("has_scheduled_cash_flow");
+    try {
+      return new UniverseRow(
+          security,
+          new NoYieldFacts(
+              security.isin(),
+              reason,
+              List.of(),
+              nsdl,
+              date(row, "allotment_date"),
+              security.redemptionDate(),
+              security.couponRate(),
+              row.getString("perpetual_in_nature"),
+              security.lastTrade().tradeDate(),
+              security.lastTrade().faceValue(),
+              date(row, "settlement_date"),
+              row.getBigDecimal("clean_price"),
+              row.getBigDecimal("dirty_price"),
+              basis == null ? null : PriceBasis.valueOf(basis),
+              source == null ? null : PriceBasisSource.valueOf(source),
+              security.scheduleRepair(),
+              asOfDate));
+    } catch (IllegalArgumentException e) {
+      throw new DataRetrievalFailureException("A price basis column has an unknown value", e);
+    }
   }
 
   /** Binds the anchor date, the universe start, every period's window start and the as-of date. */
@@ -293,6 +377,27 @@ public class JdbcScreenerSource implements ScreenerSource {
   /** The failure of a required column without a value; it names the column only. */
   private static DataRetrievalFailureException missing(String column) {
     return new DataRetrievalFailureException("Column " + column + " has no value");
+  }
+
+  /** A universe row, and its no-yield facts still without their payments. */
+  private record UniverseRow(ScreenerSecurityRow row, @Nullable NoYieldFacts facts) {
+
+    private static final Set<YieldReason> READ_FLOWS =
+        EnumSet.of(
+            YieldReason.OUT_OF_RANGE,
+            YieldReason.MISSING_FUTURE_AMOUNTS,
+            YieldReason.INCONSISTENT_SCHEDULE,
+            YieldReason.MATURED);
+
+    boolean needsFlows() {
+      return facts != null && READ_FLOWS.contains(facts.reason());
+    }
+
+    ScreenerSecurityRow security(Map<Isin, List<StoredCashFlow>> flows) {
+      return facts == null
+          ? row
+          : row.withNoYieldFacts(facts.withCashFlows(flows.getOrDefault(row.isin(), List.of())));
+    }
   }
 
   /** What statement 3 says about one security's cash flows. */

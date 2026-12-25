@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
@@ -38,7 +39,7 @@ class ScreenerRowBuilderTest {
   private static final Instant RECORDED_LATER = Instant.parse("2026-02-05T10:00:00Z");
   private static final LocalDate AS_OF = LocalDate.parse("2026-11-28");
 
-  private final ScreenerRowBuilder builder = new ScreenerRowBuilder();
+  private final ScreenerRowBuilder builder = new ScreenerRowBuilder(NoYieldFallbacks::explain);
 
   static Stream<Arguments> multiAgencyCases() {
     return Stream.of(
@@ -557,5 +558,17 @@ class ScreenerRowBuilderTest {
       sums.put(period, sum);
     }
     return new TradedVolumes(sums);
+  }
+
+  /** U-SCR-70: a row has a sentence exactly when its yield has a reason. */
+  @Test
+  void rowHasTheFallbackSentenceExactlyWithoutYield() {
+    ScreenerBond bond =
+        new ScreenerRowBuilder(NoYieldFallbacks::explain).build(security(), List.of(), AS_OF);
+
+    assertThat(bond.noYieldReason()).isEqualTo(NoYieldFallbacks.of(YieldReason.NOT_YET_COMPUTED));
+    assertThat(bond.withYield(YieldFigure.shown(BigDecimal.ONE), null).noYieldReason()).isNull();
+    assertThatThrownBy(() -> bond.withYield(YieldFigure.shown(BigDecimal.ONE), "x"))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

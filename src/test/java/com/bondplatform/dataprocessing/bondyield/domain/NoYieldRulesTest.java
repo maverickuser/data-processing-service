@@ -135,7 +135,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void statesPerpetualBeforeAMissingSchedule() {
+  void statesPerpetualBeforeMissingSchedule() {
     String sentence =
         "This is a perpetual bond with no fixed repayment date, so a yield to maturity does not "
             + "exist.";
@@ -163,7 +163,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void statesAPassedCutOffDate() {
+  void statesPassedCutOffDate() {
     Bond bond = new Bond(YieldReason.MATURED).flows(flow(FULL, "2026-12-30", "2026-12-15", "1000"));
     bond.redemption = LocalDate.of(2026, 12, 30);
 
@@ -198,7 +198,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void statesMissingAmountsPrincipalAndAShortRepayment() {
+  void statesMissingAmountsPrincipalAndShortRepayment() {
     Bond bond = new Bond(YieldReason.MISSING_FUTURE_AMOUNTS);
 
     assertThat(
@@ -229,7 +229,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void statesInstalmentsOnlyWithAPartialRedemption() {
+  void statesInstalmentsOnlyWithPartialRedemption() {
     Bond bond = new Bond(YieldReason.INCONSISTENT_SCHEDULE);
 
     assertThat(
@@ -269,7 +269,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void statesInstalmentsThatDoNotAddUpOnlyWithAFaceValue() {
+  void statesInstalmentsThatDoNotAddUp() {
     Bond bond =
         new Bond(YieldReason.INCONSISTENT_SCHEDULE)
             .flows(flow(FULL, "2028-02-05", "1000"), flow(FULL, "2029-02-05", "1000"));
@@ -314,7 +314,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void statesANoInterestBondPricedAboveItsRepayment() {
+  void statesNoInterestBondPricedAboveItsRepayment() {
     Bond bond =
         new Bond(YieldReason.OUT_OF_RANGE)
             .flows(flow(FULL, "2029-02-05", "1000"))
@@ -360,7 +360,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void addsTheSellerAndAStoredRepair() {
+  void addsTheSellerAndStoredRepair() {
     Bond bond =
         new Bond(YieldReason.OUT_OF_RANGE)
             .flows(
@@ -389,7 +389,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void hasAFallbackForEveryReasonAndUsesItWithoutData() {
+  void hasFallbackForEveryReasonAndUsesItWithoutData() {
     for (YieldReason reason : YieldReason.values()) {
       assertThat(NoYieldFallbacks.of(reason)).isNotBlank().doesNotContain("no positive yield");
     }
@@ -403,7 +403,7 @@ class NoYieldRulesTest {
   }
 
   @Test
-  void containsADefectAndWarnsWithoutAmounts() {
+  void containsDefectAndWarnsWithoutAmounts() {
     Logger logger = (Logger) LoggerFactory.getLogger(NoYieldRules.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
     appender.start();

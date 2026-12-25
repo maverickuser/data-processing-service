@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.screener.adapter.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import java.time.Clock;
@@ -28,7 +29,7 @@ class ScreenerConfigurationTest {
     var loader =
         configuration.screenerCopyLoader(
             source,
-            configuration.screenerRowBuilder(),
+            configuration.screenerRowBuilder(NoYieldFallbacks::explain),
             Clock.fixed(Instant.parse("2026-11-28T06:00:00Z"), ZoneOffset.UTC));
 
     assertThat(loads).hasValue(0);
@@ -50,7 +51,8 @@ class ScreenerConfigurationTest {
     var warmUp =
         configuration.screenerWarmUp(
             configuration.screenerCopyHolder(
-                configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
+                configuration.screenerCopyLoader(
+                    source, configuration.screenerRowBuilder(NoYieldFallbacks::explain), clock),
                 () -> 0L,
                 clock,
                 new RecordedMetrics()));
@@ -72,7 +74,8 @@ class ScreenerConfigurationTest {
     ScreenerConfiguration configuration = new ScreenerConfiguration();
     var holder =
         configuration.screenerCopyHolder(
-            configuration.screenerCopyLoader(source, configuration.screenerRowBuilder(), clock),
+            configuration.screenerCopyLoader(
+                source, configuration.screenerRowBuilder(NoYieldFallbacks::explain), clock),
             () -> 0L,
             clock,
             new RecordedMetrics());

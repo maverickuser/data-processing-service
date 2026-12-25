@@ -2,11 +2,14 @@ package com.bondplatform.dataprocessing.screener.adapter.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
 
+import com.bondplatform.dataprocessing.bondyield.domain.NoYieldRules;
 import com.bondplatform.dataprocessing.persistence.PostgresIntegrationTest;
 import com.bondplatform.dataprocessing.review.application.GetSecurity;
 import com.bondplatform.dataprocessing.review.domain.RatingObservation;
@@ -15,6 +18,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
 import com.bondplatform.dataprocessing.screener.domain.CurrentRatingRow;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
@@ -56,7 +60,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -649,6 +655,73 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
     assertThat(source.load(AS_OF).securities()).hasSize(1);
   }
 
+  /** I-SCR-31: each loaded reason is worded from PostgreSQL, payments read only where needed. */
+  @Test
+  void wordsEachLoadedReasonFromTheStoredData() {
+    List<String> reasons =
+        List.of(
+            "OUT_OF_RANGE",
+            "MISSING_FUTURE_AMOUNTS",
+            "INCONSISTENT_SCHEDULE",
+            "MATURED",
+            "NO_CASH_FLOWS",
+            "NO_PRICE");
+    for (int i = 0; i < reasons.size(); i++) {
+      String isin = isinOf(i);
+      security(isin);
+      redeemOn(isin, "2029-02-05");
+      summary(isin, "2026-06-12", "BSE", "1");
+      yieldRecord(isin, "2026-06-12", "BSE", null, reasons.get(i));
+    }
+    cashFlow(isinOf(1), "SCHEDULE", "Redemption", "2029-02-05", "1");
+    cashFlow(isinOf(2), "SCHEDULE", "Interest", "2028-02-05", "100");
+
+    ScreenerCopy copy = rulesLoader(source).load();
+
+    assertThat(bond(copy, isinOf(1)).noYieldReason())
+        .isEqualTo(
+            "NSDL lists a repayment of only ₹1.00 on a bond with a face value of ₹1000.00, so the "
+                + "repayment amount looks incomplete.");
+    assertThat(bond(copy, isinOf(2)).noYieldReason())
+        .startsWith("NSDL's schedule does not show a final repayment");
+    assertThat(bond(copy, isinOf(4)).noYieldReason())
+        .isEqualTo("The depository (NSDL) has not published a payment schedule for this bond.");
+    assertThat(copy.rows()).allSatisfy(row -> assertThat(row.noYieldReason()).isNotBlank());
+  }
+
+  /** I-SCR-31: a failing payments statement fails the load; without such bonds it is not run. */
+  @Test
+  void failingPaymentsStatementFailsTheLoadUnlessSkipped() {
+    security(A);
+    summary(A, "2026-06-12", "BSE", "1");
+    yieldRecord(A, "2026-06-12", "BSE", null, "NO_PRICE");
+    NamedParameterJdbcTemplate jdbcSpy = spy(new NamedParameterJdbcTemplate(dataSource));
+    doThrow(new QueryTimeoutException("timed out"))
+        .when(jdbcSpy)
+        .query(
+            eq(ScreenerSql.SCHEDULED_FLOWS),
+            any(SqlParameterSource.class),
+            any(RowCallbackHandler.class));
+    ScreenerSource failing =
+        new JdbcScreenerSource(jdbcSpy, transactionManager, new RecordedMetrics());
+
+    assertThat(failing.load(AS_OF).securities()).hasSize(1);
+    jdbc.sql("UPDATE securities_data.security_yields SET xirr_reason = 'OUT_OF_RANGE'").update();
+
+    assertThatThrownBy(() -> failing.load(AS_OF)).isInstanceOf(QueryTimeoutException.class);
+  }
+
+  private static String isinOf(int index) {
+    return "INE00000%03dA".formatted(index).substring(0, 11) + "1";
+  }
+
+  private static ScreenerCopyLoader rulesLoader(ScreenerSource from) {
+    return new ScreenerCopyLoader(
+        from,
+        new ScreenerRowBuilder(new NoYieldRules()),
+        Clock.fixed(Instant.parse("2026-06-15T06:00:00Z"), ZoneOffset.UTC));
+  }
+
   private static ScreenerSecurityRow row(ScreenerLoad load, String isin) {
     return load.securities().stream()
         .filter(row -> row.isin().value().equals(isin))
@@ -665,7 +738,7 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
 
   private ScreenerCopyLoader loader(Instant at) {
     return new ScreenerCopyLoader(
-        source, new ScreenerRowBuilder(), Clock.fixed(at, ZoneOffset.UTC));
+        source, new ScreenerRowBuilder(NoYieldFallbacks::explain), Clock.fixed(at, ZoneOffset.UTC));
   }
 
   private JdbcClient otherConnection() {

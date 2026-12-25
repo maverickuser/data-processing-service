@@ -9,6 +9,9 @@ import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldExplainer;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFacts;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.RepairedCashFlows;
@@ -18,10 +21,13 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Answers {@code GET /v1/screener/bonds/{isin}} (LLD section 20.12, decision 0014): the bond's row
@@ -38,10 +44,23 @@ public class GetScreenerBondDetail {
   private final ScreenerCopyHolder holder;
   private final BondDetailSource source;
 
-  /** Creates the use case. */
-  public GetScreenerBondDetail(ScreenerCopyHolder holder, BondDetailSource source) {
+  private final NoYieldExplainer explainer;
+  private final Clock clock;
+
+  /**
+   * Creates the use case.
+   *
+   * @param holder the environment's copy
+   * @param source reads one bond's facts
+   * @param explainer words why the bond has no yield
+   * @param clock the request's date, against which that sentence is read
+   */
+  public GetScreenerBondDetail(
+      ScreenerCopyHolder holder, BondDetailSource source, NoYieldExplainer explainer, Clock clock) {
     this.holder = holder;
     this.source = source;
+    this.explainer = explainer;
+    this.clock = clock;
   }
 
   /**
@@ -61,12 +80,13 @@ public class GetScreenerBondDetail {
         bond -> detail(copy, bond, source.read(isin, bond.lastTrade().tradeDate()), quantity));
   }
 
-  private static BondDetail detail(
+  private BondDetail detail(
       ScreenerCopy copy, ScreenerBond bond, BondDetailFacts facts, int quantity) {
     BigDecimal cover = facts.assetCoverage();
     boolean unsecured = bond.backing() == Backing.UNSECURED;
     LastTrade lastTrade = bond.lastTrade();
     BondYield stored = facts.yieldRecord();
+    BondYield yield = stored == null ? BondYield.notYetComputed() : stored;
     BondPageFacts page = facts.page();
     ScheduleRepair repair = facts.scheduleRepair();
     CashFlowTable table =
@@ -78,8 +98,10 @@ public class GetScreenerBondDetail {
     return new BondDetail(
         copy.anchorDate(),
         copy.asOfDate(),
-        // From the same read as the table and the yield, not from the copy (LLD section 28.4)
-        bond.withScheduleNote(repair == null ? null : ScheduleNote.of(repair, copy.asOfDate())),
+        // From the same read as the table and the yield, not from the copy (LLD sections 28.4,
+        // 29.4)
+        bond.withScheduleNote(repair == null ? null : ScheduleNote.of(repair, copy.asOfDate()))
+            .withYield(yield.xirr(), noYieldReason(bond, facts, yield)),
         facts.allotmentDate(),
         cover == null ? null : new BondDetail.SecurityCover(cover, facts.assetCoverageBasis()),
         unsecured ? List.of() : facts.collateralAssets(),
@@ -93,7 +115,7 @@ public class GetScreenerBondDetail {
             facts.originalFaceValue(),
             lastTrade.faceValue()),
         PurchaseSums.of(bond.closePrice(), table),
-        stored == null ? BondYield.notYetComputed() : stored,
+        yield,
         new BondDetail.Issuer(
             page.issuerCin(), bond.sharesListed(), page.issuerNature(), page.industry()),
         page.issue(),
@@ -104,5 +126,37 @@ public class GetScreenerBondDetail {
             page.defaultedRedemption(),
             page.callOption().terms(copy.asOfDate()),
             page.putOption().terms(copy.asOfDate())));
+  }
+
+  /** The sentence from the per-request record, or {@code null} when it shows a yield. */
+  private @Nullable String noYieldReason(
+      ScreenerBond bond, BondDetailFacts facts, BondYield yield) {
+    YieldReason reason = yield.xirr().reason();
+    if (reason == null) {
+      return null;
+    }
+    BondDetailFacts.NoYieldSecurity security = facts.noYield();
+    if (security == null) {
+      return NoYieldFallbacks.of(reason);
+    }
+    return explainer.explain(
+        new NoYieldFacts(
+            bond.isin(),
+            reason,
+            facts.scheduledCashFlows(),
+            security.nsdlRecordStored() || !facts.scheduledCashFlows().isEmpty(),
+            facts.allotmentDate(),
+            security.redemptionDate(),
+            security.couponRatePercent(),
+            security.perpetualText(),
+            bond.lastTrade().tradeDate(),
+            bond.lastTrade().faceValue(),
+            yield.settlementDate(),
+            yield.cleanPrice(),
+            yield.dirtyPrice(),
+            yield.priceBasis(),
+            yield.priceBasisSource(),
+            facts.scheduleRepair(),
+            ScreenerCopy.asOfDateAt(clock.instant())));
   }
 }

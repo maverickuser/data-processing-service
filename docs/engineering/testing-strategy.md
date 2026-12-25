@@ -355,7 +355,7 @@ Medium: I-JSON-20 (an NSDL set stores the terms; a reprocess adds them without c
 
 ### No-yield reasons (`screener`, `bondyield`, decision 0039)
 
-Reserved. T1: U-YLD-80 to U-YLD-83. T2: U-SCR-70, U-SCR-71, I-READ-21, I-SCR-31.
+Implemented. T1: U-YLD-80 to U-YLD-83. T2: U-SCR-70, U-SCR-71, I-READ-21, I-SCR-31.
 
 | ID | Case | LLD |
 |---|---|---|

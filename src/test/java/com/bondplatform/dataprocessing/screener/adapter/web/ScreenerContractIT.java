@@ -71,6 +71,9 @@ class ScreenerContractIT extends ScreenerHttpTest {
     JsonNode byYield = JSON.readTree(check(BONDS, 200, send(get(URI.create(BONDS + "?sort=ytm")))));
     assertThat(byYield.at("/items/0/ytm/reason").isNull()).isTrue();
     assertThat(byYield.at("/items/1/ytm/reason").asString()).isEqualTo("OUT_OF_RANGE");
+    // I-READ-21: a sentence exactly when the bond has no yield
+    assertThat(byYield.at("/items/0/noYieldReason").isNull()).isTrue();
+    assertThat(byYield.at("/items/1/noYieldReason").asString()).isNotBlank();
     check(BONDS, 200, send(get(URI.create(BONDS + "?sort=ytm&order=asc&groupBy=issuer"))));
     check(BONDS, 400, send(get(URI.create(BONDS + "?sort=yield"))));
     // Decision 0014: one bond's details, with and without payments, and its problems
@@ -92,6 +95,10 @@ class ScreenerContractIT extends ScreenerHttpTest {
     JsonNode unvalued = JSON.readTree(check(BOND, 200, send(get(URI.create(bond(isin('C', 5)))))));
     assertThat(unvalued.at("/yieldToMaturity/reason").asString()).isEqualTo("NOT_YET_COMPUTED");
     assertThat(unvalued.get("outstandingFaceValue").isNull()).isTrue();
+    assertThat(valued.at("/bond/noYieldReason").isNull()).isTrue();
+    assertThat(outOfRange.at("/bond/noYieldReason").asString()).isNotBlank();
+    assertThat(unvalued.at("/bond/noYieldReason").asString())
+        .isEqualTo("The yield for the latest trade has not been worked out yet.");
     assertThat(unvalued.at("/cashFlows/youPay").isNull()).isTrue();
     assertThat(unvalued.at("/cashFlows/youGetBack").isNull()).isTrue();
     check(BOND, 400, send(get(URI.create(bond(isin('C', 1)) + "?quantity=0"))));

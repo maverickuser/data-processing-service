@@ -4,7 +4,7 @@ Date: 2026-12-25. Status: proposed.
 
 ## Context
 
-The list and bond page name only the reason code of a missing yield ("Unusual price", "Schedule unclear", "Not yet published"). The owner wants every such bond to read "Not applicable" with a specific reason behind an info mark. A review of 232 such bonds on 2026-12-25 found the causes; most follow from stored data ([requirement](../plans/active/yield-reasons/requirement.md)).
+The list and bond page name only the reason code of a missing yield ("Unusual price", "Schedule unclear", "Not yet published"). The owner wants every such bond to read "Not applicable" with a specific reason behind an info mark. A review of 232 such bonds on 2026-12-25 found the causes; most follow from stored data ([requirement](../plans/completed/yield-reasons/requirement.md)).
 
 ## Decision
 

@@ -56,4 +56,83 @@ public record ScreenerSecurityRow(
     @Nullable String industry,
     @Nullable String taxFree,
     @Nullable String issuerCin,
-    @Nullable ScheduleRepair scheduleRepair) {}
+    @Nullable ScheduleRepair scheduleRepair,
+    @Nullable NoYieldFacts noYieldFacts) {
+
+  /** A row without the facts of the no-yield rules: a missing yield gets its fallback sentence. */
+  public ScreenerSecurityRow(
+      Isin isin,
+      @Nullable String issuerName,
+      @Nullable String bseScripCode,
+      @Nullable BigDecimal couponRate,
+      @Nullable LocalDate redemptionDate,
+      @Nullable String issuerOwnershipType,
+      @Nullable String collateralStatus,
+      @Nullable String seniorityRepayment,
+      LastTrade lastTrade,
+      TradedVolumes tradedVolumes,
+      InterestSchedule interestSchedule,
+      @Nullable YieldFigure yieldToMaturity,
+      boolean hasPartialRedemption,
+      @Nullable String bondName,
+      @Nullable String bseShortName,
+      List<String> formerIssuerNames,
+      @Nullable String industry,
+      @Nullable String taxFree,
+      @Nullable String issuerCin,
+      @Nullable ScheduleRepair scheduleRepair) {
+    this(
+        isin,
+        issuerName,
+        bseScripCode,
+        couponRate,
+        redemptionDate,
+        issuerOwnershipType,
+        collateralStatus,
+        seniorityRepayment,
+        lastTrade,
+        tradedVolumes,
+        interestSchedule,
+        yieldToMaturity,
+        hasPartialRedemption,
+        bondName,
+        bseShortName,
+        formerIssuerNames,
+        industry,
+        taxFree,
+        issuerCin,
+        scheduleRepair,
+        null);
+  }
+
+  /**
+   * Returns this row with the facts of the no-yield rules.
+   *
+   * @param facts the facts
+   * @return the row
+   */
+  public ScreenerSecurityRow withNoYieldFacts(NoYieldFacts facts) {
+    return new ScreenerSecurityRow(
+        isin,
+        issuerName,
+        bseScripCode,
+        couponRate,
+        redemptionDate,
+        issuerOwnershipType,
+        collateralStatus,
+        seniorityRepayment,
+        lastTrade,
+        tradedVolumes,
+        interestSchedule,
+        yieldToMaturity,
+        hasPartialRedemption,
+        bondName,
+        bseShortName,
+        formerIssuerNames,
+        industry,
+        taxFree,
+        issuerCin,
+        scheduleRepair,
+        facts);
+  }
+}

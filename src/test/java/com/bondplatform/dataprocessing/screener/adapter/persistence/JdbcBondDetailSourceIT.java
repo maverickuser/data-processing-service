@@ -139,7 +139,8 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
                 null,
                 BondPageFacts.NONE,
                 List.of(),
-                null));
+                null,
+                new BondDetailFacts.NoYieldSecurity(false, null, null, null)));
     assertThat(source.read(Isin.of("INE000000Z01"), TRADE_DATE).scheduledCashFlows()).isEmpty();
   }
 

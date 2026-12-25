@@ -457,7 +457,9 @@ class ScreenerBondsIT extends ScreenerHttpTest {
 
     for (String query : List.of("", "groupBy=issuer", "includeMatured=true&sort=price")) {
       MockHttpServletResponse response = send(get("/v1/screener/bonds?" + query));
-      String body = response.getContentAsString();
+      // Decision 0039: the sentence saying why there is no yield speaks of the yield by name
+      String body =
+          response.getContentAsString().replaceAll("\"noYieldReason\":(null|\"[^\"]*\"),?", "");
 
       assertThat(response.getStatus()).isEqualTo(200);
       assertThat(body.toLowerCase(Locale.ROOT))

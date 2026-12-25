@@ -54,7 +54,8 @@ class ScreenerLoadTest {
 
   @Test
   void copyWithoutAnchorHasNoRows() {
-    ScreenerBond bond = new ScreenerRowBuilder().build(security(ISIN), List.of(), ANCHOR);
+    ScreenerBond bond =
+        new ScreenerRowBuilder(NoYieldFallbacks::explain).build(security(ISIN), List.of(), ANCHOR);
     Instant loadedAt = Instant.parse("2026-11-28T06:00:00Z");
     List<ScreenerBond> rows = new ArrayList<>(List.of(bond));
 

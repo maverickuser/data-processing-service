@@ -7,14 +7,22 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
+import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
+import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
+import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.shared.adapter.web.GlobalExceptionHandler;
 import com.bondplatform.dataprocessing.shared.adapter.web.ProblemDetailFactory;
 import com.bondplatform.dataprocessing.shared.application.Metric;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics.Recorded;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.lang.reflect.Method;
+import java.math.BigInteger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,6 +31,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -70,7 +79,7 @@ class ScreenerCopyHolderTest {
   private final FakeGenerations generations = new FakeGenerations();
   private final ScreenerCopyHolder holder =
       new ScreenerCopyHolder(
-          new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock),
+          new ScreenerCopyLoader(source, new ScreenerRowBuilder(NoYieldFallbacks::explain), clock),
           generations,
           clock,
           metrics);
@@ -468,7 +477,9 @@ class ScreenerCopyHolderTest {
                 "reason", "absent",
                 "rows", "0",
                 "durationMs", "1500",
-                "latestTradeDate", "2026-11-27"));
+                "latestTradeDate", "2026-11-27",
+                "noYieldReasons", "0",
+                "noYieldFallbacks", "0"));
     assertThat(fields(loaded.get(1)))
         .containsExactlyInAnyOrderEntriesOf(
             Map.of(
@@ -477,7 +488,52 @@ class ScreenerCopyHolderTest {
                 "rows", "0",
                 "durationMs", "1500",
                 "latestTradeDate", "2026-11-27",
+                "noYieldReasons", "0",
+                "noYieldFallbacks", "0",
                 "replacedAgeSeconds", "3360"));
+  }
+
+  /** U-SCR-71: the load line counts the bonds with a sentence and those with a fallback. */
+  @Test
+  void loadLogsItsNoYieldSentencesAndFallbacks() {
+    source.next.add(
+        asOfDate ->
+            new ScreenerLoad(
+                ANCHOR, List.of(noRecord("INE000000A01"), noRecord("INE000000B01")), Map.of()));
+
+    holder.current();
+
+    assertThat(fields(lastLoadedLine()))
+        .containsEntry("noYieldReasons", "2")
+        .containsEntry("noYieldFallbacks", "2");
+  }
+
+  private static ScreenerSecurityRow noRecord(String isin) {
+    Map<VolumePeriod, BigInteger> volumes = new EnumMap<>(VolumePeriod.class);
+    for (VolumePeriod period : VolumePeriod.values()) {
+      volumes.put(period, BigInteger.ONE);
+    }
+    return new ScreenerSecurityRow(
+        Isin.of(isin),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        new LastTrade(ANCHOR, null, null, null),
+        new TradedVolumes(volumes),
+        InterestSchedule.NONE,
+        null,
+        false,
+        null,
+        null,
+        List.of(),
+        null,
+        null,
+        null,
+        null);
   }
 
   @Test

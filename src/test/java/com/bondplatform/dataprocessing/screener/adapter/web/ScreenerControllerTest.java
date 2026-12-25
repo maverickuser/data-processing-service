@@ -140,6 +140,7 @@ class ScreenerControllerTest {
           "defaultOnRecord",
           "creditEnhanced",
           "ytm",
+          "noYieldReason",
           "scheduleNote");
   private static final List<String> RATING_PROPERTIES =
       List.of("grade", "notch", "text", "agency", "agencyName", "ratingDate", "outlook");
@@ -1015,7 +1016,8 @@ class ScreenerControllerTest {
     List<String> names = new ArrayList<>();
     collectNames(node, names);
     for (String name : names) {
-      String lower = name.toLowerCase(Locale.ROOT);
+      // Decision 0039: the sentence saying why there is no yield is not a yield figure
+      String lower = name.equals("noYieldReason") ? "" : name.toLowerCase(Locale.ROOT);
       assertThat(FORBIDDEN_WORDS).as(name).noneMatch(lower::contains);
     }
   }

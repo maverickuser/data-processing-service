@@ -1,6 +1,6 @@
 # Why a bond has no yield
 
-Status: design written 2026-12-25 (branch `docs/yield-reasons`).
+Status: completed for this repository 2026-12-25 (branch `feat/yield-reasons`, T1 and T2 in one PR). T3, the site, is tracked by the web plan in bond-screener-web.
 
 - Requirement: [requirement.md](yield-reasons/requirement.md)
 - High-level design: [yield-reasons-hld.md](../../specs/yield-reasons-hld.md)
@@ -40,3 +40,4 @@ flowchart LR
 ## Progress log
 
 - 2026-12-25: design written; nothing merged.
+- 2026-12-25: T1 and T2 built as one PR. Review fixes in LLD 29.2: rule 13 needs a kept partial redemption; rules 21 and 22 say the yield from NSDL's figures is negative; "not yet matured" is judged against the as-of date; rules 5 to 7, 10, 14, 15, 17, 18 and the `INCONSISTENT_SCHEDULE` fallback tightened to what their data proves.
