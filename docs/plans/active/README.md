@@ -14,6 +14,8 @@ Active plans:
 - [yield-near-maturity.md](yield-near-maturity.md): no yield shown for a record settling fewer than 91 days before the final redemption, reason `TOO_CLOSE_TO_MATURITY` (decision 0032, calculation version 4; G2 passed 2026-12-24), with its approved requirement in [yield-near-maturity/](yield-near-maturity/requirement.md).
 - [schedule-repair.md](schedule-repair.md): repair a payment schedule only where the bond's terms prove it (decision 0038, next free calculation version, expected 6; G1 and G2 approved 2026-12-25, G3 pending), with its requirement in [schedule-repair/](schedule-repair/requirement.md).
 
+The no-yield reasons plan (decision 0039) is [completed](../completed/yield-reasons.md) for this repository as of 2026-12-25, with its approved requirement in [yield-reasons/](../completed/yield-reasons/requirement.md).
+
 The partial redemption as final plan (decision 0031, calculation version 3) is [completed](../completed/schedule-partial-as-final.md) as of 2026-12-24, with its approved requirement in [schedule-partial-as-final/](../completed/schedule-partial-as-final/requirement.md).
 
 The screener refresh plan (decision 0033) is [completed](../completed/screener-refresh.md) as of 2026-12-24, with its approved requirement in [screener-refresh/](../completed/screener-refresh/requirement.md).

@@ -18,6 +18,8 @@ import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.FaceValueBasis;
 import com.bondplatform.dataprocessing.screener.domain.Guarantor;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFacts;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.OptionTerms;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
@@ -37,8 +39,10 @@ import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -194,8 +198,7 @@ class GetScreenerBondDetailTest {
             List.of(),
             null);
     SettableHolder holder = new SettableHolder(copy(List.of(unsecured)));
-    GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(holder, (isin, tradeDate) -> withoutCover);
+    GetScreenerBondDetail useCase = detailUseCase(holder, (isin, tradeDate) -> withoutCover);
 
     Optional<BondDetail> detail = useCase.find(unsecured.isin(), 1);
 
@@ -259,8 +262,7 @@ class GetScreenerBondDetailTest {
             List.of(),
             null);
     GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(
-            new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> bare);
+        detailUseCase(new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> bare);
 
     assertThat(useCase.find(bond.isin(), 1).orElseThrow().outstandingFaceValue())
         .isEqualTo(
@@ -292,7 +294,7 @@ class GetScreenerBondDetailTest {
     ScreenerBond live = row(isin(1), null, null, null, null, AS_OF.plusYears(1), 0);
     ScreenerBond matured = row(isin(2), null, null, null, null, AS_OF.minusDays(1), 0);
     GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(
+        detailUseCase(
             new SettableHolder(copy(List.of(live, matured))), (isin, tradeDate) -> redeemed);
 
     assertThat(useCase.find(live.isin(), 1).orElseThrow().outstandingFaceValue())
@@ -310,7 +312,7 @@ class GetScreenerBondDetailTest {
     ScreenerBond bond = row(isin(1), "Acme", null, null, "101.25", AS_OF.plusYears(1), 4);
     List<LocalDate> tradeDates = new ArrayList<>();
     GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(
+        detailUseCase(
             new SettableHolder(copy(List.of(bond))),
             (isin, tradeDate) -> {
               tradeDates.add(tradeDate);
@@ -413,7 +415,7 @@ class GetScreenerBondDetailTest {
   void failingReadReachesTheCaller() {
     ScreenerBond bond = row(isin(1), "Acme", null, null, null, null, 0);
     GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(
+        detailUseCase(
             new SettableHolder(copy(List.of(bond))),
             (isin, tradeDate) -> {
               throw new QueryTimeoutException("timed out");
@@ -530,8 +532,7 @@ class GetScreenerBondDetailTest {
   }
 
   private static BondDetail detailOf(ScreenerBond bond, BondDetailFacts facts) {
-    return new GetScreenerBondDetail(
-            new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts)
+    return detailUseCase(new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts)
         .find(bond.isin(), 1)
         .orElseThrow();
   }
@@ -602,13 +603,12 @@ class GetScreenerBondDetailTest {
   private BondYield yieldOf(BondDetailFacts facts) {
     ScreenerBond bond = row(isin(1), "Acme", null, null, "101.25", AS_OF.plusYears(1), 4);
     GetScreenerBondDetail useCase =
-        new GetScreenerBondDetail(
-            new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts);
+        detailUseCase(new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts);
     return useCase.find(bond.isin(), 1).orElseThrow().yieldToMaturity();
   }
 
   private GetScreenerBondDetail useCase(List<ScreenerBond> rows) {
-    return new GetScreenerBondDetail(
+    return detailUseCase(
         new SettableHolder(copy(rows)),
         (isin, tradeDate) -> {
           reads.add(isin);
@@ -679,5 +679,101 @@ class GetScreenerBondDetailTest {
         TaxTreatment.NOT_KNOWN,
         SharesListed.NOT_KNOWN,
         null);
+  }
+
+  private static GetScreenerBondDetail detailUseCase(
+      ScreenerCopyHolder holder, BondDetailSource source) {
+    return new GetScreenerBondDetail(
+        holder, source, NoYieldFallbacks::explain, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+  }
+
+  /** U-SCR-70: the sentence and the row's yield come from the per-request record. */
+  @Test
+  void wordsNoYieldFromThePerRequestRecordOnTheRequestsDate() {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, "101.25", AS_OF.plusYears(1), 4);
+    List<NoYieldFacts> asked = new ArrayList<>();
+    YieldFigure absent = YieldFigure.absent(YieldReason.NO_CASH_FLOWS);
+    BondYield record =
+        new BondYield(
+            5,
+            AS_OF,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            absent,
+            absent,
+            absent,
+            Instant.EPOCH);
+    BondDetailFacts facts =
+        new BondDetailFacts(
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            record,
+            BondPageFacts.NONE,
+            List.of(),
+            null,
+            new BondDetailFacts.NoYieldSecurity(true, null, null, "Yes"));
+    GetScreenerBondDetail useCase =
+        new GetScreenerBondDetail(
+            new SettableHolder(copy(List.of(bond))),
+            (isin, tradeDate) -> facts,
+            read -> {
+              asked.add(read);
+              return "Because.";
+            },
+            Clock.fixed(Instant.parse("2027-01-01T20:00:00Z"), ZoneOffset.UTC));
+
+    ScreenerBond detail = useCase.find(bond.isin(), 1).orElseThrow().bond();
+
+    assertThat(detail.yieldToMaturity()).isEqualTo(absent);
+    assertThat(detail.noYieldReason()).isEqualTo("Because.");
+    assertThat(asked)
+        .singleElement()
+        .satisfies(
+            read -> {
+              assertThat(read.reason()).isEqualTo(YieldReason.NO_CASH_FLOWS);
+              assertThat(read.asOfDate()).isEqualTo(LocalDate.parse("2027-01-02"));
+              assertThat(read.perpetualText()).isEqualTo("Yes");
+              assertThat(read.settlementDate()).isEqualTo(AS_OF);
+            });
+  }
+
+  /** U-SCR-70: a shown yield has no sentence, whatever the copy's row holds. */
+  @Test
+  void shownYieldHasNoSentence() {
+    ScreenerBond bond = row(isin(1), "Acme", null, null, "101.25", AS_OF.plusYears(1), 4);
+    YieldFigure shown = YieldFigure.shown(new BigDecimal("0.090000000000"));
+    BondYield record =
+        new BondYield(
+            5, AS_OF, null, null, null, null, null, null, null, shown, shown, shown, Instant.EPOCH);
+    BondDetailFacts facts =
+        new BondDetailFacts(
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            record,
+            BondPageFacts.NONE,
+            List.of(),
+            null);
+
+    ScreenerBond detail =
+        detailUseCase(new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> facts)
+            .find(bond.isin(), 1)
+            .orElseThrow()
+            .bond();
+
+    assertThat(detail.yieldToMaturity()).isEqualTo(shown);
+    assertThat(detail.noYieldReason()).isNull();
   }
 }

@@ -69,7 +69,10 @@ final class ScreenerSql {
              latest.security_code, y.xirr, y.xirr_reason, y.schedule_repair::text AS schedule_repair,
              s.security_name, latest.security_short_name, s.former_issuer_name_1,
              s.former_issuer_name_2, s.former_issuer_name_3, s.industry_basic, s.tax_free,
-             s.issuer_cin,
+             s.issuer_cin, s.allotment_date, s.perpetual_in_nature, s.instrument_type,
+             scheduled.found IS NOT NULL AS has_scheduled_cash_flow,
+             dated.found IS NOT NULL AS has_dated_cash_flow,
+             y.settlement_date, y.clean_price, y.dirty_price, y.price_basis, y.price_basis_source,
              %s
       FROM securities_data.securities s
       CROSS JOIN LATERAL (
@@ -90,6 +93,17 @@ final class ScreenerSql {
       LEFT JOIN securities_data.security_yields y
         ON y.isin = s.isin AND y.trade_date = latest.trade_date
        AND y.exchange_name = 'BSE'
+      LEFT JOIN LATERAL (
+        SELECT 1 AS found FROM securities_data.security_cash_flows f
+        WHERE f.isin = s.isin AND f.source_category = 'SCHEDULE'
+        LIMIT 1
+      ) scheduled ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT 1 AS found FROM securities_data.security_cash_flows f
+        WHERE y.xirr_reason = 'NO_CASH_FLOWS'
+          AND f.isin = s.isin AND f.source_category = 'SCHEDULE' AND f.due_date IS NOT NULL
+        LIMIT 1
+      ) dated ON TRUE
       WHERE volumes.summaries > 0
       ORDER BY s.isin
       """
@@ -165,6 +179,27 @@ final class ScreenerSql {
               INTEREST_OF.formatted("c"),
               INTEREST_OF.formatted("p"),
               IN_UNIVERSE.formatted("s.isin"));
+
+  /** Parameter: the securities whose cash flows the no-yield rules read. */
+  static final String ISINS = "isins";
+
+  /**
+   * The scheduled payments of the bonds whose no-yield rules read them (LLD section 29.3): one
+   * index range a bond, sorted a bond at a time. One scan and sort of them all spills to disk.
+   */
+  static final String SCHEDULED_FLOWS =
+      """
+      SELECT f.isin, f.event_type, f.due_date, f.record_date, f.amount_payable, f.new_face_value,
+             f.first_recorded_at
+      FROM unnest(:isins) AS wanted(isin)
+      CROSS JOIN LATERAL (
+        SELECT c.isin, c.event_type, c.due_date, c.record_date, c.amount_payable, c.new_face_value,
+               c.first_recorded_at
+        FROM securities_data.security_cash_flows c
+        WHERE c.isin = wanted.isin AND c.source_category = 'SCHEDULE'
+        ORDER BY c.due_date, c.first_recorded_at, c.id
+      ) f
+      """;
 
   private ScreenerSql() {}
 

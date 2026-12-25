@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bondplatform.dataprocessing.screener.domain.CurrentRatingRow;
 import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
@@ -86,7 +87,7 @@ class ScreenerCopyLoaderTest {
     ScreenerCopyLoader loader =
         new ScreenerCopyLoader(
             failing,
-            new ScreenerRowBuilder(),
+            new ScreenerRowBuilder(NoYieldFallbacks::explain),
             Clock.fixed(Instant.parse("2026-11-28T06:00:00Z"), ZoneOffset.UTC));
 
     assertThatThrownBy(loader::load).isInstanceOf(QueryTimeoutException.class);
@@ -99,7 +100,9 @@ class ScreenerCopyLoaderTest {
           return load;
         };
     return new ScreenerCopyLoader(
-        source, new ScreenerRowBuilder(), Clock.fixed(now, ZoneOffset.UTC));
+        source,
+        new ScreenerRowBuilder(NoYieldFallbacks::explain),
+        Clock.fixed(now, ZoneOffset.UTC));
   }
 
   private static ScreenerLoad load() {

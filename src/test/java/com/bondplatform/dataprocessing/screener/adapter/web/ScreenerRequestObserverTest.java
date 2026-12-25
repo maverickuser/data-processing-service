@@ -32,6 +32,7 @@ import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerGroup;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.OriginSecrets;
 import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
@@ -130,7 +131,8 @@ class ScreenerRequestObserverTest {
   private @Nullable RuntimeException loadFailure;
   private final ScreenerCopyHolder holder =
       new ScreenerCopyHolder(
-          new ScreenerCopyLoader(this::load, new ScreenerRowBuilder(), clock),
+          new ScreenerCopyLoader(
+              this::load, new ScreenerRowBuilder(NoYieldFallbacks::explain), clock),
           () -> 0L,
           clock,
           metrics);

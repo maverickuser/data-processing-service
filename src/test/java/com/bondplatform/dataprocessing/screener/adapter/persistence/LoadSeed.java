@@ -126,14 +126,28 @@ final class LoadSeed {
         """
             .formatted(securities, anchor, REQUEST),
         """
+        INSERT INTO securities_data.security_cash_flows
+          (id, isin, source_category, event_type, due_date, amount_payable,
+           source_request_id, source_file, source_location, first_recorded_at)
+        SELECT gen_random_uuid(), 'INE' || lpad(n::text, 7, '0') || '01', 'SCHEDULE',
+               'Interest', (DATE '%2$s' + make_interval(months => i))::date,
+               20, %3$s, 'load.json', '$.n', now()
+        FROM generate_series(1, %1$d) n
+        CROSS JOIN generate_series(1, 110) i
+        WHERE n %% 10 < 3
+        """
+            .formatted(securities, anchor, REQUEST),
+        """
         INSERT INTO securities_data.security_yields
           (isin, trade_date, exchange_name, calculation_version, settlement_date, clean_price,
            xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield, vwap_yield_reason,
            computed_at)
         SELECT d.isin, d.trade_date, d.exchange_name, 1, d.trade_date + 1, d.close_price,
-               CASE WHEN d.close_price::numeric * 100 % 7 = 0 THEN NULL
+               CASE WHEN substr(d.isin, 4, 7)::int % 10 < 3
+                      OR d.close_price::numeric * 100 % 7 = 0 THEN NULL
                     ELSE round(0.05 + (d.close_price - 95) / 100, 12) END,
-               CASE WHEN d.close_price::numeric * 100 % 7 = 0 THEN 'NO_CASH_FLOWS' END,
+               CASE WHEN substr(d.isin, 4, 7)::int % 10 < 3 THEN 'OUT_OF_RANGE'
+                    WHEN d.close_price::numeric * 100 % 7 = 0 THEN 'NO_CASH_FLOWS' END,
                NULL, 'NO_PRICE', NULL, 'NO_PRICE', now()
         FROM securities_data.security_daily_market_summaries d
         WHERE d.exchange_name = 'BSE'

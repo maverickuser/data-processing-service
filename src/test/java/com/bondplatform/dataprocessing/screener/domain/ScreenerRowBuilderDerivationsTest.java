@@ -27,7 +27,7 @@ class ScreenerRowBuilderDerivationsTest {
           dates("2025-12-15"),
           dates("2025-01-15", "2025-04-15", "2025-07-15", "2025-10-15", "2025-12-15"));
 
-  private final ScreenerRowBuilder builder = new ScreenerRowBuilder();
+  private final ScreenerRowBuilder builder = new ScreenerRowBuilder(NoYieldFallbacks::explain);
 
   @Test
   void derivesTheAttributesOfTheResponseExample() {

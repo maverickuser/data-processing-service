@@ -1,0 +1,133 @@
+{
+  "feature": "yield-reasons",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-25",
+    "G2": null,
+    "G3": null
+  },
+  "stacks": [
+    {
+      "id": "S1",
+      "repo": "data-processing-service",
+      "order": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "S2",
+      "repo": "bond-screener-web",
+      "order": [
+        "T3"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Word why a bond has no yield",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/yield-reasons-rules",
+      "depends_on": [],
+      "estimated_prod_lines": 300,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 29.1, 29.2, 29.5"
+      ],
+      "acceptance": [
+        "AC-4: every reason code gives a sentence and each rule of 29.2 its exact one"
+      ],
+      "test_ids": [
+        "U-YLD-80",
+        "U-YLD-81",
+        "U-YLD-82",
+        "U-YLD-83"
+      ],
+      "nfr": [
+        "logging",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T2",
+      "title": "Send noYieldReason from the list and details and close the service plan",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S1",
+      "branch": "feat/yield-reasons-read",
+      "depends_on": [
+        "T1"
+      ],
+      "estimated_prod_lines": 220,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 29.3, 29.4"
+      ],
+      "acceptance": [
+        "AC-3: noYieldReason is null exactly when the bond has a yield",
+        "The implementation status records the field and the lead plan moves to docs/plans/completed/"
+      ],
+      "test_ids": [
+        "U-SCR-70",
+        "U-SCR-71",
+        "I-READ-21",
+        "I-SCR-31"
+      ],
+      "nfr": [
+        "logging",
+        "performance",
+        "compatibility",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T3",
+      "title": "Show Not applicable with its reason",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S2",
+      "branch": "feat/yield-reasons-mark",
+      "depends_on": [
+        "T2"
+      ],
+      "estimated_prod_lines": 150,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 4.2 Yield: wording"
+      ],
+      "acceptance": [
+        "AC-1, AC-2: a bond without a yield reads Not applicable with a mark holding noYieldReason",
+        "The web design commit (decision 0039, LLD, test IDs, plan) ships in this PR",
+        "The web plan moves to completed and the implementation status records it"
+      ],
+      "test_ids": [
+        "U-WEB-55",
+        "I-WEB-32"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    }
+  ]
+}

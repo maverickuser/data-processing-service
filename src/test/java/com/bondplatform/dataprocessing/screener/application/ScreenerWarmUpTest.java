@@ -7,6 +7,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
@@ -65,7 +66,10 @@ class ScreenerWarmUpTest {
     ScreenerWarmUp warmUp =
         new ScreenerWarmUp(
             new ScreenerCopyHolder(
-                new ScreenerCopyLoader(asOfDate -> countedLoad(), new ScreenerRowBuilder(), clock),
+                new ScreenerCopyLoader(
+                    asOfDate -> countedLoad(),
+                    new ScreenerRowBuilder(NoYieldFallbacks::explain),
+                    clock),
                 () -> 0L,
                 clock,
                 new RecordedMetrics()));
@@ -102,7 +106,8 @@ class ScreenerWarmUpTest {
     Clock clock = Clock.fixed(Instant.parse("2026-11-30T03:00:00Z"), ZoneOffset.UTC);
     return new ScreenerWarmUp(
         new ScreenerCopyHolder(
-            new ScreenerCopyLoader(source, new ScreenerRowBuilder(), clock),
+            new ScreenerCopyLoader(
+                source, new ScreenerRowBuilder(NoYieldFallbacks::explain), clock),
             () -> 0L,
             clock,
             new RecordedMetrics()));

@@ -13,6 +13,7 @@ import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
 import com.bondplatform.dataprocessing.screener.application.ScreenerSource;
 import com.bondplatform.dataprocessing.screener.application.ScreenerWarmUp;
 import com.bondplatform.dataprocessing.screener.application.VolumeSource;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldExplainer;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.shared.application.Metrics;
 import java.time.Clock;
@@ -30,8 +31,8 @@ public class ScreenerConfiguration {
 
   /** Builds screener rows; stateless, so one serves every load. */
   @Bean
-  public ScreenerRowBuilder screenerRowBuilder() {
-    return new ScreenerRowBuilder();
+  public ScreenerRowBuilder screenerRowBuilder(NoYieldExplainer explainer) {
+    return new ScreenerRowBuilder(explainer);
   }
 
   /** Loads a screener copy when called. */
@@ -69,8 +70,8 @@ public class ScreenerConfiguration {
   /** Answers one bond's details over the environment's copy and a per-ISIN read. */
   @Bean
   public GetScreenerBondDetail getScreenerBondDetail(
-      ScreenerCopyHolder holder, BondDetailSource source) {
-    return new GetScreenerBondDetail(holder, source);
+      ScreenerCopyHolder holder, BondDetailSource source, NoYieldExplainer explainer, Clock clock) {
+    return new GetScreenerBondDetail(holder, source, explainer, clock);
   }
 
   /** Answers a bond's position in the list over the environment's copy (decision 0025). */

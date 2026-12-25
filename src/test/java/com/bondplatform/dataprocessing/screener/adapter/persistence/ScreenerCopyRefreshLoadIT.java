@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.adapter.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bondplatform.dataprocessing.bondyield.domain.NoYieldRules;
 import com.bondplatform.dataprocessing.screener.application.ScreenerCopyLoader;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import org.flywaydb.core.Flyway;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -176,7 +180,7 @@ class ScreenerCopyRefreshLoadIT {
                 new NamedParameterJdbcTemplate(readerConnection),
                 new DataSourceTransactionManager(readerConnection),
                 new RecordedMetrics()),
-            new ScreenerRowBuilder(),
+            new ScreenerRowBuilder(new NoYieldRules()),
             Clock.fixed(LOADED_AT, ZoneOffset.UTC));
     List<Measurement> measurements = new ArrayList<>();
     for (int load = 1; load <= LOADS; load++) {
@@ -218,7 +222,17 @@ class ScreenerCopyRefreshLoadIT {
     statements.put("cash flows", ScreenerSql.CASH_FLOWS);
     statements.put("current ratings", ScreenerSql.CURRENT_RATINGS);
     statements.put("universe", ScreenerSql.UNIVERSE);
-    MapSqlParameterSource parameters = loadParameters();
+    statements.put("scheduled flows", ScreenerSql.SCHEDULED_FLOWS);
+    MapSqlParameterSource parameters =
+        loadParameters()
+            .addValue(
+                ScreenerSql.ISINS,
+                new SqlParameterValue(
+                    Types.ARRAY,
+                    IntStream.rangeClosed(1, SECURITIES)
+                        .filter(n -> n % 10 < 3)
+                        .mapToObj(n -> "INE%07d01".formatted(n))
+                        .toArray(String[]::new)));
     List<String> findings = new ArrayList<>();
     NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(readerConnection);
     snapshot.executeWithoutResult(

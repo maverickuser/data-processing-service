@@ -32,7 +32,8 @@ public record BondDetailFacts(
     @Nullable BondYield yieldRecord,
     BondPageFacts page,
     List<Guarantor> guarantors,
-    @Nullable ScheduleRepair scheduleRepair) {
+    @Nullable ScheduleRepair scheduleRepair,
+    @Nullable NoYieldSecurity noYield) {
 
   /** Keeps unmodifiable copies of the lists. */
   public BondDetailFacts {
@@ -40,6 +41,46 @@ public record BondDetailFacts(
     scheduledCashFlows = List.copyOf(scheduledCashFlows);
     guarantors = List.copyOf(guarantors);
   }
+
+  /** Facts without what only the no-yield rules read. */
+  public BondDetailFacts(
+      @Nullable LocalDate allotmentDate,
+      @Nullable BigDecimal originalFaceValue,
+      @Nullable String assetCoverageBasis,
+      @Nullable BigDecimal assetCoverage,
+      List<CollateralAsset> collateralAssets,
+      List<StoredCashFlow> scheduledCashFlows,
+      @Nullable BondYield yieldRecord,
+      BondPageFacts page,
+      List<Guarantor> guarantors,
+      @Nullable ScheduleRepair scheduleRepair) {
+    this(
+        allotmentDate,
+        originalFaceValue,
+        assetCoverageBasis,
+        assetCoverage,
+        collateralAssets,
+        scheduledCashFlows,
+        yieldRecord,
+        page,
+        guarantors,
+        scheduleRepair,
+        null);
+  }
+
+  /**
+   * The security's stored values only the no-yield rules read (LLD section 29.3).
+   *
+   * @param nsdlRecordStored whether a name, instrument type, allotment or redemption date is stored
+   * @param redemptionDate the redemption date, or {@code null}
+   * @param couponRatePercent the coupon rate in percent, or {@code null}
+   * @param perpetualText {@code perpetual_in_nature}, or {@code null}
+   */
+  public record NoYieldSecurity(
+      boolean nsdlRecordStored,
+      @Nullable LocalDate redemptionDate,
+      @Nullable BigDecimal couponRatePercent,
+      @Nullable String perpetualText) {}
 
   /**
    * A recorded collateral asset, as stored.

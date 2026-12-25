@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.13.0
+  version: 1.14.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -998,7 +998,7 @@ components:
         unit: { type: string, enum: [DAYS, MONTHS, YEARS] }
     ScreenerBond:
       type: object
-      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm, bseShortName, industry, taxTreatment, sharesListed, scheduleNote]
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm, bseShortName, industry, taxTreatment, sharesListed, scheduleNote, noYieldReason]
       properties:
         isin: { type: string }
         issuerName: { type: [string, 'null'] }
@@ -1035,6 +1035,7 @@ components:
         ytm:
           description: "The stored XIRR of the latest BSE summary, 12 decimal places, with its percentage for display; never null as a whole, and a bond without an available yield has a reason, never 0 (since 1.8.0)."
           $ref: '#/components/schemas/ScreenerYieldFigure'
+        noYieldReason: { type: [string, 'null'], description: 'Why the bond has no yield, a sentence worded by the service to show as it is; null exactly when ytm.reason is null. On the details it is worded from the same read as yieldToMaturity (since 1.14.0).' }
         scheduleNote:
           description: "What the schedule check did to the bond's payments, worded by the service, amounts per one bond; null when it did nothing (since 1.13.0)."
           oneOf: [{ $ref: '#/components/schemas/ScreenerScheduleNote' }, { type: 'null' }]

@@ -5,6 +5,7 @@ import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.IssuerType;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.Maturity;
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
 import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
@@ -170,7 +171,7 @@ final class ScreenerRows {
       super(
           new ScreenerCopyLoader(
               asOfDate -> ScreenerLoad.NO_ANCHOR,
-              new ScreenerRowBuilder(),
+              new ScreenerRowBuilder(NoYieldFallbacks::explain),
               Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)),
           () -> 0L,
           Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),

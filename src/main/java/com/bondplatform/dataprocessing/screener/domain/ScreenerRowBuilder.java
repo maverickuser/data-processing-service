@@ -17,8 +17,16 @@ public final class ScreenerRowBuilder {
   /** Rupees of yearly income on ₹1,00,000 of face value per percentage point of coupon. */
   private static final BigDecimal INCOME_PER_LAKH_PER_PERCENT = new BigDecimal("1000");
 
-  /** Creates a builder. */
-  public ScreenerRowBuilder() {}
+  private final NoYieldExplainer explainer;
+
+  /**
+   * Creates a builder.
+   *
+   * @param explainer words why a bond has no yield
+   */
+  public ScreenerRowBuilder(NoYieldExplainer explainer) {
+    this.explainer = explainer;
+  }
 
   /**
    * Builds one row.
@@ -59,6 +67,7 @@ public final class ScreenerRowBuilder {
     Structure structure = Structure.of(security.couponRate(), security.hasPartialRedemption());
     YieldFigure stored = security.yieldToMaturity();
     ScheduleRepair repair = security.scheduleRepair();
+    YieldFigure figure = stored == null ? YieldFigure.absent(YieldReason.NOT_YET_COMPUTED) : stored;
     return new ScreenerBond(
         security.isin(),
         security.issuerName(),
@@ -79,7 +88,7 @@ public final class ScreenerRowBuilder {
         IssuerType.forOwnershipType(security.issuerOwnershipType()),
         ratings.stream().anyMatch(rating -> rating.notch() == Notch.D),
         CreditEnhancement.anyMarked(ratings),
-        stored == null ? YieldFigure.absent(YieldReason.NOT_YET_COMPUTED) : stored,
+        figure,
         trimmed(security.bondName()),
         trimmed(security.bseShortName()),
         security.formerIssuerNames().stream()
@@ -89,7 +98,17 @@ public final class ScreenerRowBuilder {
         trimmed(security.industry()),
         TaxTreatment.ofTaxFree(security.taxFree()),
         SharesListed.ofCin(security.issuerCin()),
-        repair == null ? null : ScheduleNote.of(repair, asOfDate));
+        repair == null ? null : ScheduleNote.of(repair, asOfDate),
+        noYieldReason(figure.reason(), security.noYieldFacts()));
+  }
+
+  /** The explainer's sentence, the fallback without facts, or {@code null} with a yield. */
+  private @Nullable String noYieldReason(
+      @Nullable YieldReason reason, @Nullable NoYieldFacts facts) {
+    if (reason == null) {
+      return null;
+    }
+    return facts == null ? NoYieldFallbacks.of(reason) : explainer.explain(facts);
   }
 
   /** Returns a stored text trimmed, or {@code null} when it is {@code null} or blank. */

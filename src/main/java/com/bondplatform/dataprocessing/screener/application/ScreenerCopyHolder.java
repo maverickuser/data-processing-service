@@ -1,6 +1,9 @@
 package com.bondplatform.dataprocessing.screener.application;
 
+import com.bondplatform.dataprocessing.screener.domain.NoYieldFallbacks;
+import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
+import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.application.Metric;
 import com.bondplatform.dataprocessing.shared.application.Metrics;
 import java.time.Clock;
@@ -208,7 +211,20 @@ public class ScreenerCopyHolder {
     if (replaced != null) {
       line = line.addKeyValue("replacedAgeSeconds", ageAt(replaced, startedAt).toSeconds());
     }
-    line.log("Screener copy loaded");
+    long reasons = 0;
+    long fallbacks = 0;
+    for (ScreenerBond bond : loaded.rows()) {
+      YieldReason absent = bond.yieldToMaturity().reason();
+      if (absent != null) {
+        reasons++;
+        if (NoYieldFallbacks.of(absent).equals(bond.noYieldReason())) {
+          fallbacks++;
+        }
+      }
+    }
+    line.addKeyValue("noYieldReasons", reasons)
+        .addKeyValue("noYieldFallbacks", fallbacks)
+        .log("Screener copy loaded");
   }
 
   /** Returns whether the copy is at most {@code lifetime} old at {@code now}. */

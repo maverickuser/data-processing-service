@@ -54,7 +54,8 @@ public class JdbcBondDetailSource implements BondDetailSource {
              subscription_actual_closing_date, income_tax_section, guarantee_status,
              redemption_type, defaulted_redemption, call_option_dates, call_option_deadline,
              call_option_notice, call_option_price_basis, put_option_dates, put_option_deadline,
-             put_option_notice, put_option_price_basis
+             put_option_notice, put_option_price_basis, security_name, issuer_name,
+             instrument_type, redemption_date, coupon_rate_value, perpetual_in_nature
       FROM securities_data.securities
       WHERE isin = :isin
       """;
@@ -146,7 +147,8 @@ public class JdbcBondDetailSource implements BondDetailSource {
                     null,
                     page(row),
                     List.of(),
-                    null));
+                    null,
+                    noYield(row)));
     List<BondDetailFacts.CollateralAsset> assets =
         jdbc.query(
             COLLATERAL_ASSETS,
@@ -216,10 +218,27 @@ public class JdbcBondDetailSource implements BondDetailSource {
         yieldRecords.isEmpty() ? null : yieldRecords.getFirst().figures(),
         scalars.page(),
         guarantors,
-        yieldRecords.isEmpty() ? null : yieldRecords.getFirst().repair());
+        yieldRecords.isEmpty() ? null : yieldRecords.getFirst().repair(),
+        scalars.noYield());
   }
 
   /** Reads the stored bond page fields of decision 0022 from the security's row. */
+  private static BondDetailFacts.NoYieldSecurity noYield(ResultSet row) throws SQLException {
+    LocalDate redemption = row.getObject("redemption_date", LocalDate.class);
+    boolean nsdl =
+        redemption != null
+            || row.getString("security_name") != null
+            || row.getString("issuer_name") != null
+            || row.getString("instrument_type") != null
+            || row.getObject("allotment_date", LocalDate.class) != null;
+    return new BondDetailFacts.NoYieldSecurity(
+        nsdl,
+        redemption,
+        row.getBigDecimal("coupon_rate_value"),
+        row.getString("perpetual_in_nature"));
+  }
+
+  /** Maps the security's bond page facts. */
   private static BondPageFacts page(ResultSet row) throws SQLException {
     return new BondPageFacts(
         row.getString("issuer_cin"),
