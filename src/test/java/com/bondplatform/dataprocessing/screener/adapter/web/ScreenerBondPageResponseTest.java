@@ -127,7 +127,8 @@ class ScreenerBondPageResponseTest {
             List.of(),
             null,
             TaxTreatment.NOT_KNOWN,
-            SharesListed.NOT_KNOWN);
+            SharesListed.NOT_KNOWN,
+            null);
     return ResponseJson.tree(
             ScreenerBondPageResponse.of(
                 new ScreenerBondList(

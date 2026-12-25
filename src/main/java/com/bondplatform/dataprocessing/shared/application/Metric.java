@@ -35,6 +35,12 @@ public enum Metric {
   SCREENER_COPY_LOAD("ScreenerCopyLoad", "Milliseconds", List.of("Trigger")),
 
   /**
+   * One per stored schedule repair that could not be read, counted by the function that read it
+   * (LLD section 28.4).
+   */
+  UNREADABLE_SCHEDULE_REPAIRS("UnreadableScheduleRepairs", "Count", List.of()),
+
+  /**
    * How many yield records a publication or recompute wrote, by what computed them and the headline
    * outcome, and by outcome alone so one alarm covers every trigger (LLD section 24.9).
    */

@@ -58,6 +58,7 @@ public final class ScreenerRowBuilder {
     boolean matured = Maturity.isMatured(redemptionDate, asOfDate);
     Structure structure = Structure.of(security.couponRate(), security.hasPartialRedemption());
     YieldFigure stored = security.yieldToMaturity();
+    ScheduleRepair repair = security.scheduleRepair();
     return new ScreenerBond(
         security.isin(),
         security.issuerName(),
@@ -87,7 +88,8 @@ public final class ScreenerRowBuilder {
             .toList(),
         trimmed(security.industry()),
         TaxTreatment.ofTaxFree(security.taxFree()),
-        SharesListed.ofCin(security.issuerCin()));
+        SharesListed.ofCin(security.issuerCin()),
+        repair == null ? null : ScheduleNote.of(repair, asOfDate));
   }
 
   /** Returns a stored text trimmed, or {@code null} when it is {@code null} or blank. */

@@ -11,6 +11,9 @@ import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
+import com.bondplatform.dataprocessing.screener.domain.RepairedCashFlows;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleNote;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
@@ -65,13 +68,18 @@ public class GetScreenerBondDetail {
     LastTrade lastTrade = bond.lastTrade();
     BondYield stored = facts.yieldRecord();
     BondPageFacts page = facts.page();
+    ScheduleRepair repair = facts.scheduleRepair();
     CashFlowTable table =
-        CashFlowScheduler.schedule(
-            facts.scheduledCashFlows(), facts.originalFaceValue(), copy.asOfDate(), quantity);
+        RepairedCashFlows.apply(
+            CashFlowScheduler.schedule(
+                facts.scheduledCashFlows(), facts.originalFaceValue(), copy.asOfDate(), quantity),
+            repair,
+            copy.asOfDate());
     return new BondDetail(
         copy.anchorDate(),
         copy.asOfDate(),
-        bond,
+        // From the same read as the table and the yield, not from the copy (LLD section 28.4)
+        bond.withScheduleNote(repair == null ? null : ScheduleNote.of(repair, copy.asOfDate())),
         facts.allotmentDate(),
         cover == null ? null : new BondDetail.SecurityCover(cover, facts.assetCoverageBasis()),
         unsecured ? List.of() : facts.collateralAssets(),

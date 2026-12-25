@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  * @param industry the finest industry level ({@code industry_basic}) as stored
  * @param taxFree the {@code tax_free} text as stored
  * @param issuerCin the {@code issuer_cin} as stored
+ * @param scheduleRepair the stored schedule repair of the latest summary, or {@code null}
  */
 public record ScreenerSecurityRow(
     Isin isin,
@@ -54,4 +55,5 @@ public record ScreenerSecurityRow(
     List<String> formerIssuerNames,
     @Nullable String industry,
     @Nullable String taxFree,
-    @Nullable String issuerCin) {}
+    @Nullable String issuerCin,
+    @Nullable ScheduleRepair scheduleRepair) {}

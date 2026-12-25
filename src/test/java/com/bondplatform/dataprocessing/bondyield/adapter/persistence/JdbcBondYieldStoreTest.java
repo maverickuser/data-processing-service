@@ -13,6 +13,7 @@ import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.StreetCompounding;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -39,6 +40,47 @@ class JdbcBondYieldStoreTest {
   private final NamedParameterJdbcOperations jdbc = mock(NamedParameterJdbcOperations.class);
   private final JdbcBondYieldStore store = new JdbcBondYieldStore(jdbc);
 
+  // U-SCR-63 (decision 0038): the column is always bound, NULL without a repair
+  @Test
+  void bindsTheScheduleRepairAsJsonAndNullWithoutOne() {
+    BondYieldRecord plain =
+        new BondYieldRecord(
+            Isin.of("INE000000001"),
+            LocalDate.of(2026, 12, 18),
+            "BSE",
+            2,
+            LocalDate.of(2026, 12, 21),
+            null,
+            null,
+            null,
+            null,
+            null,
+            YieldFigure.absent(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS),
+            YieldFigure.absent(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS),
+            YieldFigure.absent(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS),
+            PriceBasis.CLEAN,
+            PriceBasisSource.DEFAULT,
+            false,
+            false,
+            false,
+            null,
+            new ScheduleRepair(
+                1,
+                List.of(),
+                new ScheduleRepair.Mismatch(
+                    ScheduleRepair.MismatchCode.LONG_PERIOD,
+                    LocalDate.of(2027, 1, 5),
+                    new BigDecimal("73.80"),
+                    null)));
+
+    store.upsert(List.of(plain), COMPUTED_AT);
+
+    assertThat(singleBatch()[0].getValue("scheduleRepair"))
+        .isEqualTo(
+            "{\"frequency\":1,\"mismatch\":{\"code\":\"LONG_PERIOD\",\"dueDate\":\"2027-01-05\","
+                + "\"published\":\"73.80\",\"expected\":null}}");
+  }
+
   @Test
   void bindsEveryColumnOfRecordWithReasonsAsNames() {
     BondYieldRecord record =
@@ -62,6 +104,7 @@ class JdbcBondYieldStoreTest {
     store.upsert(List.of(record), COMPUTED_AT);
 
     SqlParameterSource bound = singleBatch()[0];
+    assertThat(bound.getValue("scheduleRepair")).isNull();
     assertThat(bound.getValue("isin")).isEqualTo("INE000000001");
     assertThat(bound.getValue("tradeDate")).isEqualTo(LocalDate.of(2026, 12, 18));
     assertThat(bound.getValue("exchangeName")).isEqualTo("BSE");

@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.adapter.persistence;
 
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldStore;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.time.Duration;
@@ -17,6 +18,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Stores yield records in {@code securities_data.security_yields} and takes the security row lock,
@@ -34,6 +36,8 @@ public class JdbcBondYieldStore implements BondYieldStore {
       Comparator.comparing((BondYieldRecord record) -> record.isin().value())
           .thenComparing(BondYieldRecord::tradeDate)
           .thenComparing(BondYieldRecord::exchangeName);
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final NamedParameterJdbcOperations jdbc;
 
@@ -91,7 +95,13 @@ public class JdbcBondYieldStore implements BondYieldStore {
         .addValue("vwapYieldReason", nameOf(record.vwapYield()))
         .addValue("priceBasis", nameOf(record.priceBasis()))
         .addValue("priceBasisSource", nameOf(record.priceBasisSource()))
-        .addValue("computedAt", computedAt);
+        .addValue("computedAt", computedAt)
+        // Always written, NULL when empty, so a recompute leaves no stale repair
+        .addValue("scheduleRepair", jsonOf(record.scheduleRepair()));
+  }
+
+  private static @Nullable String jsonOf(@Nullable ScheduleRepair repair) {
+    return repair == null ? null : JSON.writeValueAsString(repair.toStored());
   }
 
   private static @Nullable String nameOf(@Nullable Enum<?> value) {

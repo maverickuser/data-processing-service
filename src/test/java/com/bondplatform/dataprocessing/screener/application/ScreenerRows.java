@@ -93,7 +93,8 @@ final class ScreenerRows {
         List.of(),
         null,
         TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        SharesListed.NOT_KNOWN,
+        null);
   }
 
   /** Returns the row with this yield reason and no yield value. */
@@ -124,7 +125,8 @@ final class ScreenerRows {
         bond.formerIssuerNames(),
         bond.industry(),
         bond.taxTreatment(),
-        bond.sharesListed());
+        bond.sharesListed(),
+        null);
   }
 
   /**

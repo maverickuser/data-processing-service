@@ -28,6 +28,8 @@ public enum YieldReason {
    * when there is one, is stored, not sent.
    */
   TOO_CLOSE_TO_MATURITY,
+  /** NSDL's payments contradict the bond's terms and cannot be repaired (decision 0038). */
+  SCHEDULE_DIFFERS_FROM_TERMS,
   /** The calculation itself failed (a defect, contained per bond). */
   CALCULATION_ERROR,
   /** No record has been computed yet for the summary. */

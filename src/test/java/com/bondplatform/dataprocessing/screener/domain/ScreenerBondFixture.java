@@ -200,6 +200,7 @@ final class ScreenerBondFixture {
         formerIssuerNames,
         industry,
         taxTreatment,
-        sharesListed);
+        sharesListed,
+        null);
   }
 }

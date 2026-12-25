@@ -139,7 +139,8 @@ class ScreenerControllerTest {
           "sharesListed",
           "defaultOnRecord",
           "creditEnhanced",
-          "ytm");
+          "ytm",
+          "scheduleNote");
   private static final List<String> RATING_PROPERTIES =
       List.of("grade", "notch", "text", "agency", "agencyName", "ratingDate", "outlook");
   private static final List<String> GROUP_PROPERTIES =
@@ -1085,7 +1086,8 @@ class ScreenerControllerTest {
         List.of("ABHFL OLD NAME"),
         "Housing Finance Company",
         TaxTreatment.TAXABLE,
-        SharesListed.NOT_LISTED);
+        SharesListed.NOT_LISTED,
+        null);
   }
 
   private static ScreenerBond bond(String isin, @Nullable String scripCode) {
@@ -1118,7 +1120,8 @@ class ScreenerControllerTest {
         List.of(),
         null,
         TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        SharesListed.NOT_KNOWN,
+        null);
   }
 
   /** A row with no value that can be missing: every such property is {@code null}. */
@@ -1149,7 +1152,8 @@ class ScreenerControllerTest {
         List.of(),
         null,
         TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        SharesListed.NOT_KNOWN,
+        null);
   }
 
   private static Map<VolumePeriod, BigInteger> volumes() {

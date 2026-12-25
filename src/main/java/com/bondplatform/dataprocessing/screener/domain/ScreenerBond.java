@@ -45,6 +45,7 @@ import org.jspecify.annotations.Nullable;
  * @param industry the finest industry level, trimmed, or {@code null} when not known
  * @param taxTreatment whether the bond is tax free
  * @param sharesListed whether the issuer's shares are listed
+ * @param scheduleNote the note about its schedule, or {@code null}
  */
 public record ScreenerBond(
     Isin isin,
@@ -72,7 +73,8 @@ public record ScreenerBond(
     List<String> formerIssuerNames,
     @Nullable String industry,
     TaxTreatment taxTreatment,
-    SharesListed sharesListed)
+    SharesListed sharesListed,
+    @Nullable ScheduleNote scheduleNote)
     implements BondSortKey {
 
   /**
@@ -94,6 +96,38 @@ public record ScreenerBond(
   /** Returns the lead rating's grade, or {@link RatingGrade#UNRATED} without a lead rating. */
   public RatingGrade grade() {
     return rating == null ? RatingGrade.UNRATED : rating.grade();
+  }
+
+  /** Returns this row with another schedule note. */
+  public ScreenerBond withScheduleNote(@Nullable ScheduleNote note) {
+    return new ScreenerBond(
+        isin,
+        issuerName,
+        bseScripCode,
+        rating,
+        ratings,
+        ratedBy,
+        couponRate,
+        incomePerLakhFaceValuePerYear,
+        interestFrequency,
+        structure,
+        redemptionDate,
+        matured,
+        lastTrade,
+        tradedVolumes,
+        backing,
+        repaymentPriority,
+        issuerType,
+        defaultOnRecord,
+        creditEnhanced,
+        yieldToMaturity,
+        bondName,
+        bseShortName,
+        formerIssuerNames,
+        industry,
+        taxTreatment,
+        sharesListed,
+        note);
   }
 
   /** Returns the lead rating's notch, or {@code null} when the row is unrated. */

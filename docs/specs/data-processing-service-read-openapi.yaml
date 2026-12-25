@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data Processing Service — Public Read API
-  version: 1.12.0
+  version: 1.13.0
   description: >-
     Design contract, not evidence of deployment. Public, unauthenticated, read-only
     endpoints for job status, error review, the ISIN list, securities, daily market summaries,
@@ -858,8 +858,8 @@ components:
       enum: [GOVERNMENT_PSU, NON_PSU, NOT_KNOWN]
     ScreenerYieldReason:
       type: string
-      description: Why a yield figure has no value (since 1.8.0). TOO_CLOSE_TO_MATURITY (since 1.11.0, decision 0032) when the price settles fewer than 91 days before the bond's final redemption.
-      enum: [NO_PRICE, MATURED, NO_CASH_FLOWS, MISSING_FUTURE_AMOUNTS, INCONSISTENT_SCHEDULE, IRREGULAR_SCHEDULE, NOT_CONVERGED, OUT_OF_RANGE, TOO_CLOSE_TO_MATURITY, CALCULATION_ERROR, NOT_YET_COMPUTED]
+      description: Why a yield figure has no value (since 1.8.0). TOO_CLOSE_TO_MATURITY (since 1.11.0, decision 0032) when the price settles fewer than 91 days before the bond's final redemption. SCHEDULE_DIFFERS_FROM_TERMS (since 1.13.0, decision 0038) when NSDL's payments contradict the bond's terms and cannot be repaired.
+      enum: [NO_PRICE, MATURED, NO_CASH_FLOWS, MISSING_FUTURE_AMOUNTS, INCONSISTENT_SCHEDULE, IRREGULAR_SCHEDULE, NOT_CONVERGED, OUT_OF_RANGE, TOO_CLOSE_TO_MATURITY, SCHEDULE_DIFFERS_FROM_TERMS, CALCULATION_ERROR, NOT_YET_COMPUTED]
     ScreenerYieldCompounding:
       type: string
       description: How often the street yield compounds; not the payout frequency (since 1.8.0).
@@ -998,7 +998,7 @@ components:
         unit: { type: string, enum: [DAYS, MONTHS, YEARS] }
     ScreenerBond:
       type: object
-      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm, bseShortName, industry, taxTreatment, sharesListed]
+      required: [isin, issuerName, bseScripCode, rating, ratings, couponRate, incomePerLakhFaceValuePerYear, interestFrequency, structure, redemptionDate, matured, timeToMaturity, lastTrade, tradedVolume, backing, repaymentPriority, issuerType, defaultOnRecord, creditEnhanced, ytm, bseShortName, industry, taxTreatment, sharesListed, scheduleNote]
       properties:
         isin: { type: string }
         issuerName: { type: [string, 'null'] }
@@ -1035,6 +1035,23 @@ components:
         ytm:
           description: "The stored XIRR of the latest BSE summary, 12 decimal places, with its percentage for display; never null as a whole, and a bond without an available yield has a reason, never 0 (since 1.8.0)."
           $ref: '#/components/schemas/ScreenerYieldFigure'
+        scheduleNote:
+          description: "What the schedule check did to the bond's payments, worded by the service, amounts per one bond; null when it did nothing (since 1.13.0)."
+          oneOf: [{ $ref: '#/components/schemas/ScreenerScheduleNote' }, { type: 'null' }]
+    ScreenerScheduleNote:
+      type: object
+      required: [status, title, text]
+      properties:
+        status: { type: string, enum: [REPAIRED, MISMATCH] }
+        title: { type: string }
+        text: { type: string }
+    ScreenerPaymentRepair:
+      type: object
+      required: [type, publishedInterest, text]
+      properties:
+        type: { type: string, enum: [ADDED, CORRECTED] }
+        publishedInterest: { type: [number, 'null'], description: "NSDL's published interest on one bond, whatever the requested quantity; the old amount for CORRECTED, always null for ADDED because NSDL published no interest." }
+        text: { type: string }
     ScreenerGradeNotch:
       type: object
       required: [grade, notch]
@@ -1104,12 +1121,15 @@ components:
         total: { type: [number, 'null'], description: The amount paid; null when NSDL gives none. }
     ScreenerPayment:
       type: object
-      required: [dueDate, kind, perBond, forQuantity]
+      required: [dueDate, kind, perBond, forQuantity, repair]
       properties:
         dueDate: { type: string, format: date }
         kind: { type: string, enum: [INTEREST, PARTIAL_REDEMPTION, FULL_REDEMPTION, OTHER] }
         perBond: { $ref: '#/components/schemas/ScreenerAmounts' }
         forQuantity: { $ref: '#/components/schemas/ScreenerAmounts' }
+        repair:
+          description: "Set on a coupon the schedule repair added or corrected; the row's amounts and the totals use the repaired coupon (since 1.13.0)."
+          oneOf: [{ $ref: '#/components/schemas/ScreenerPaymentRepair' }, { type: 'null' }]
     ScreenerBondDetail:
       type: object
       description: One bond's details (since 1.3.0, decision 0014).

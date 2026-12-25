@@ -8,6 +8,7 @@ import com.bondplatform.dataprocessing.screener.domain.DataAge;
 import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PaymentAmounts;
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
+import com.bondplatform.dataprocessing.screener.domain.PaymentRepair;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
@@ -92,7 +93,8 @@ record ScreenerBondDetailResponse(
                             payment.dueDate(),
                             payment.kind(),
                             Amounts.of(payment.perBond()),
-                            Amounts.of(payment.forQuantity())))
+                            Amounts.of(payment.forQuantity()),
+                            payment.repair()))
                 .toList(),
             Amounts.of(table.totalPerBond()),
             Amounts.of(table.totalForQuantity()),
@@ -147,7 +149,12 @@ record ScreenerBondDetailResponse(
       PurchaseSums.@Nullable GetBack youGetBack) {}
 
   /** One future payment, on one bond and on the requested number of bonds. */
-  record Payment(LocalDate dueDate, PaymentKind kind, Amounts perBond, Amounts forQuantity) {}
+  record Payment(
+      LocalDate dueDate,
+      PaymentKind kind,
+      Amounts perBond,
+      Amounts forQuantity,
+      @Nullable PaymentRepair repair) {}
 
   /** Rupee amounts; a part that is not known is {@code null}. */
   record Amounts(

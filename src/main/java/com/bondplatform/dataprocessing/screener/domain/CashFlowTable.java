@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.domain;
 
 import java.time.LocalDate;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A bond's future payments for a number of bonds (LLD section 20.12, decision 0014): every value
@@ -43,7 +44,19 @@ public record CashFlowTable(
    * @param kind what the payment is
    * @param perBond the payment on one bond
    * @param forQuantity the payment on the table's number of bonds
+   * @param repair what the schedule repair did to it, or {@code null} as published
    */
   public record Payment(
-      LocalDate dueDate, PaymentKind kind, PaymentAmounts perBond, PaymentAmounts forQuantity) {}
+      LocalDate dueDate,
+      PaymentKind kind,
+      PaymentAmounts perBond,
+      PaymentAmounts forQuantity,
+      @Nullable PaymentRepair repair) {
+
+    /** Creates a payment as published. */
+    public Payment(
+        LocalDate dueDate, PaymentKind kind, PaymentAmounts perBond, PaymentAmounts forQuantity) {
+      this(dueDate, kind, perBond, forQuantity, null);
+    }
+  }
 }

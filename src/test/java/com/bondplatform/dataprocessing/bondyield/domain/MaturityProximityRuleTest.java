@@ -49,7 +49,8 @@ class MaturityProximityRuleTest {
         false,
         false,
         false,
-        redemption);
+        redemption,
+        null);
   }
 
   private static BondYieldRecord daysBefore(

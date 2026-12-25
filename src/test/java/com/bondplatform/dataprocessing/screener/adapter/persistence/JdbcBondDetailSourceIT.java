@@ -130,7 +130,16 @@ class JdbcBondDetailSourceIT extends PostgresIntegrationTest {
     assertThat(facts)
         .isEqualTo(
             new BondDetailFacts(
-                null, null, null, null, List.of(), List.of(), null, BondPageFacts.NONE, List.of()));
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                null,
+                BondPageFacts.NONE,
+                List.of(),
+                null));
     assertThat(source.read(Isin.of("INE000000Z01"), TRADE_DATE).scheduledCashFlows()).isEmpty();
   }
 

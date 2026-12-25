@@ -249,6 +249,85 @@ class ScreenerYieldIT extends ScreenerHttpTest {
         .isEmpty();
   }
 
+  /**
+   * Test cases I-SCR-30 and I-READ-20 (decision 0038): the note, the labelled rows and totals read
+   * from PostgreSQL, and one unreadable stored value, all holding to the read OpenAPI.
+   */
+  @Test
+  void servesStoredScheduleRepairsAndSurvivesAnUnreadableOne() throws Exception {
+    LocalDate coupon = asOf().plusYears(1);
+    for (String isin : List.of(HIGH, LOW, NONE)) {
+      yieldBond(isin, "0.090000000000", null);
+      scheduled(isin, "Interest", coupon, "73.80");
+    }
+    repair(
+        HIGH,
+        "{\"frequency\":1,\"adjustments\":[{\"dueDate\":\""
+            + coupon
+            + "\",\"code\":\"FINAL_COUPON_PRORATED\",\"published\":\"73.80\","
+            + "\"coupon\":\"3.63\",\"recordDate\":null,\"periodStart\":null,\"days\":18,"
+            + "\"rate\":\"7.38\"}]}");
+    repair(
+        LOW,
+        "{\"frequency\":2,\"mismatch\":{\"code\":\"PAYMENT_DATES\",\"dueDate\":\""
+            + coupon
+            + "\",\"published\":null,\"expected\":null}}");
+    repair(NONE, "{\"frequency\":7}");
+    jdbc.sql(
+            "UPDATE securities_data.security_yields SET xirr = NULL,"
+                + " xirr_reason = 'SCHEDULE_DIFFERS_FROM_TERMS' WHERE isin = :isin")
+        .param("isin", LOW)
+        .update();
+
+    JsonNode page = bonds("sort=ytm");
+
+    // The two without a yield keep ISIN order after the repaired bond
+    assertThat(isins(page)).containsExactly(HIGH, NONE, LOW);
+    assertThat(page.at("/items/0/scheduleNote/title").asString()).isEqualTo("Schedule repaired");
+    assertThat(page.at("/items/1/scheduleNote").isNull()).isTrue();
+    assertThat(page.at("/items/1/ytm/reason").asString()).isEqualTo("CALCULATION_ERROR");
+    assertThat(page.at("/items/2/scheduleNote/status").asString()).isEqualTo("MISMATCH");
+    assertThat(page.at("/items/2/ytm/reason").asString()).isEqualTo("SCHEDULE_DIFFERS_FROM_TERMS");
+    JsonNode repaired = details(HIGH);
+    assertThat(repaired.at("/bond/scheduleNote/status").asString()).isEqualTo("REPAIRED");
+    assertThat(repaired.at("/cashFlows/payments/0/repair/type").asString()).isEqualTo("CORRECTED");
+    assertThat(repaired.at("/cashFlows/payments/0/repair/publishedInterest").toString())
+        .isEqualTo("73.80");
+    assertThat(repaired.at("/cashFlows/totalPerBond/total").toString()).isEqualTo("3.63");
+    JsonNode unreadable = details(NONE);
+    assertThat(unreadable.at("/bond/scheduleNote").isNull()).isTrue();
+    assertThat(unreadable.at("/cashFlows/payments/0/repair").isNull()).isTrue();
+    assertThat(unreadable.at("/cashFlows/totalPerBond/total").toString()).isEqualTo("73.80");
+    assertThat(unreadable.at("/yieldToMaturity/reason").asString()).isEqualTo("CALCULATION_ERROR");
+    assertHolds("/v1/screener/bonds", "/v1/screener/bonds?sort=ytm");
+    for (String isin : List.of(HIGH, LOW, NONE)) {
+      assertHolds("/v1/screener/bonds/{isin}", "/v1/screener/bonds/" + isin);
+    }
+  }
+
+  private void repair(String isin, String json) {
+    jdbc.sql(
+            "UPDATE securities_data.security_yields SET schedule_repair = CAST(:json AS jsonb)"
+                + " WHERE isin = :isin")
+        .param("json", json)
+        .param("isin", isin)
+        .update();
+  }
+
+  private void scheduled(String isin, String eventType, LocalDate dueDate, String amount) {
+    jdbc.sql(
+            "INSERT INTO securities_data.security_cash_flows (isin, source_category, event_type,"
+                + " due_date, amount_payable, id, source_request_id, source_file, source_location,"
+                + " first_recorded_at) VALUES (:isin, 'SCHEDULE', :eventType, :dueDate,"
+                + " CAST(:amount AS NUMERIC), gen_random_uuid(), gen_random_uuid(), 'a.json',"
+                + " '$.s', now())")
+        .param("isin", isin)
+        .param("eventType", eventType)
+        .param("dueDate", dueDate)
+        .param("amount", amount)
+        .update();
+  }
+
   private void yieldBond(String isin, String xirr, @Nullable String reason) {
     security(isin, "YIELD ISSUER " + isin, "8", asOf().plusYears(3), null, null, null);
     traded(isin);

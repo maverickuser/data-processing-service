@@ -133,6 +133,7 @@ class ScreenerCopyLoaderTest {
         List.of(),
         null,
         null,
+        null,
         null);
   }
 }

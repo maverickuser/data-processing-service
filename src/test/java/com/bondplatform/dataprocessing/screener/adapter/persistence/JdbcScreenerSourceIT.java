@@ -26,6 +26,7 @@ import com.bondplatform.dataprocessing.screener.domain.TaxTreatment;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -578,7 +579,8 @@ class JdbcScreenerSourceIT extends PostgresIntegrationTest {
         .when(spied)
         .queryForObject(eq(ScreenerSql.ANCHOR), anyMap(), eq(LocalDate.class));
 
-    ScreenerLoad load = new JdbcScreenerSource(spied, transactionManager).load(AS_OF);
+    ScreenerLoad load =
+        new JdbcScreenerSource(spied, transactionManager, new RecordedMetrics()).load(AS_OF);
 
     assertThat(load.anchorDate()).isEqualTo(LocalDate.parse("2026-06-12"));
     assertThat(load.securities()).extracting(row -> row.isin().value()).containsExactly(A);

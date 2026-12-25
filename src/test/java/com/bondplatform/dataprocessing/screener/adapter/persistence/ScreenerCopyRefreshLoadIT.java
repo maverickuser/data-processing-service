@@ -7,6 +7,7 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.github.dockerjava.api.model.Info;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -173,7 +174,8 @@ class ScreenerCopyRefreshLoadIT {
         new ScreenerCopyLoader(
             new JdbcScreenerSource(
                 new NamedParameterJdbcTemplate(readerConnection),
-                new DataSourceTransactionManager(readerConnection)),
+                new DataSourceTransactionManager(readerConnection),
+                new RecordedMetrics()),
             new ScreenerRowBuilder(),
             Clock.fixed(LOADED_AT, ZoneOffset.UTC));
     List<Measurement> measurements = new ArrayList<>();
