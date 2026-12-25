@@ -659,6 +659,18 @@ class ScheduleCheckTest {
         .extracting(Adjustment::code)
         .containsExactly(AdjustmentCode.FINAL_COUPON_ADDED);
     assertThat(mismatch(longGap).code()).isEqualTo(MismatchCode.LONG_PERIOD);
+
+    // 400 days of interest at 8% on a face of 10 is about 0.88, also within a rupee of nothing
+    ScheduleOutcome longFinal =
+        ScheduleCheck.check(
+            ANNUAL,
+            face,
+            ScheduleFixtures.payments(
+                interest("2026-03-01", "0.8"),
+                interest("2027-03-01", "0.8"),
+                redemption("2028-04-04", "10")),
+            date(SETTLEMENT));
+    assertThat(mismatch(longFinal).code()).isEqualTo(MismatchCode.LONG_PERIOD);
   }
 
   @ParameterizedTest

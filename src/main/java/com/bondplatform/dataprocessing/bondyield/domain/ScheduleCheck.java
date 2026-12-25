@@ -265,6 +265,7 @@ public final class ScheduleCheck {
       BigDecimal amount,
       Position position) {
     if (position == Position.FINAL
+        && amount.signum() > 0
         && arithmetic.proRata(amount, ChronoUnit.DAYS.between(start, date))) {
       return;
     }
