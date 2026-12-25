@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
  * @param isin the security
  * @param reason the headline yield's reason
  * @param cashFlows the {@code SCHEDULE} cash flows; empty when the reason needs none
+ * @param datedFlowStored whether a {@code SCHEDULE} cash flow with a due date is stored, read for
+ *     {@code NO_CASH_FLOWS}
  * @param nsdlRecordStored whether an NSDL record is stored for the bond
  * @param allotmentDate the allotment date, or {@code null}
  * @param redemptionDate the redemption date, or {@code null}
@@ -32,6 +34,7 @@ public record NoYieldFacts(
     YieldReason reason,
     List<StoredCashFlow> cashFlows,
     boolean nsdlRecordStored,
+    boolean datedFlowStored,
     @Nullable LocalDate allotmentDate,
     @Nullable LocalDate redemptionDate,
     @Nullable BigDecimal couponRatePercent,
@@ -63,6 +66,7 @@ public record NoYieldFacts(
         reason,
         flows,
         nsdlRecordStored,
+        datedFlowStored,
         allotmentDate,
         redemptionDate,
         couponRatePercent,

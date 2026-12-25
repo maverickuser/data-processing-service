@@ -15,10 +15,13 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -78,6 +81,7 @@ public final class NoYieldRules implements NoYieldExplainer {
       case MATURED -> matured(facts);
       case NO_CASH_FLOWS ->
           perpetual(facts)
+              .or(() -> arrivedLater(facts))
               .or(
                   () ->
                       Optional.of(
@@ -97,6 +101,15 @@ public final class NoYieldRules implements NoYieldExplainer {
     return repair == null || repair.mismatch() == null
         ? Optional.empty()
         : Optional.of(ScheduleNote.of(repair, facts.asOfDate()).text());
+  }
+
+  /** The record found no schedule, but dated payments are stored now. */
+  private static Optional<String> arrivedLater(NoYieldFacts facts) {
+    return facts.datedFlowStored()
+        ? Optional.of(
+            "NSDL's payment schedule for this bond arrived after the yield was last worked out, "
+                + "so there is no yield yet.")
+        : Optional.empty();
   }
 
   private static Optional<String> perpetual(NoYieldFacts facts) {
@@ -185,7 +198,7 @@ public final class NoYieldRules implements NoYieldExplainer {
     if (schedule.due().isEmpty() && facts.reason() != YieldReason.OUT_OF_RANGE) {
       return noFuturePayments(schedule);
     }
-    if (schedule.kept().isEmpty()) {
+    if (schedule.kept().isEmpty() || onlyFinalInterestIsLarge(schedule)) {
       return Optional.empty();
     }
     return largeInterest(schedule)
@@ -215,17 +228,35 @@ public final class NoYieldRules implements NoYieldExplainer {
         : Optional.empty();
   }
 
-  /** Rule 8. */
-  private static Optional<String> largeInterest(Schedule schedule) {
+  /** The kept interest amounts as large as the face value, of a bond that is not cumulative. */
+  private static List<StoredCashFlow> largeInterests(Schedule schedule) {
     BigDecimal face = schedule.face();
     if (schedule.cumulative() || face == null) {
-      return Optional.empty();
+      return List.of();
     }
-    boolean large =
-        schedule.kept().stream()
-            .filter(flow -> PaymentKind.of(flow.eventType()) == PaymentKind.INTEREST)
-            .anyMatch(flow -> flow.amount() != null && flow.amount().compareTo(face) >= 0);
-    return large
+    return ofKind(schedule.kept(), PaymentKind.INTEREST).stream()
+        .filter(flow -> flow.amount() != null && flow.amount().compareTo(face) >= 0)
+        .toList();
+  }
+
+  /**
+   * Whether the only large interest is paid with the last payment at the redemption date: it may be
+   * the interest of the whole term, so nothing is claimed.
+   */
+  private static boolean onlyFinalInterestIsLarge(Schedule schedule) {
+    List<StoredCashFlow> large = largeInterests(schedule);
+    LocalDate redemption = schedule.facts().redemptionDate();
+    if (large.isEmpty() || redemption == null) {
+      return false;
+    }
+    LocalDate last = due(schedule.kept().getLast());
+    return large.stream().allMatch(flow -> due(flow).equals(last))
+        && daysApart(large.getFirst(), redemption);
+  }
+
+  /** Rule 8. */
+  private static Optional<String> largeInterest(Schedule schedule) {
+    return !largeInterests(schedule).isEmpty()
         ? Optional.of(
             "NSDL's schedule shows an interest payment as large as the bond's face value, which "
                 + "cannot be right, so no yield can be worked out.")
@@ -280,7 +311,7 @@ public final class NoYieldRules implements NoYieldExplainer {
             && last != null
             && last.partialConfirmedBy(kept, face, schedule.day().exemptionFinalRedemption());
     if (fulls.isEmpty() && !promoted) {
-      return ofKind(schedule.day().payments(), PaymentKind.FULL_REDEMPTION).isEmpty()
+      return noFinalRepaymentIsProven(schedule)
           ? Optional.of(
               "NSDL's schedule does not show a final repayment of this bond, so no yield can be "
                   + "worked out.")
@@ -307,6 +338,21 @@ public final class NoYieldRules implements NoYieldExplainer {
         : Optional.empty();
   }
 
+  /**
+   * Whether rule 14 may speak: no full redemption at all, no principal repaid, ex-interest or
+   * without an amount, and none near the redemption date that could be the final one.
+   */
+  private static boolean noFinalRepaymentIsProven(Schedule schedule) {
+    LocalDate redemption = schedule.facts().redemptionDate();
+    return ofKind(schedule.day().payments(), PaymentKind.FULL_REDEMPTION).isEmpty()
+        && !AccrualTimeline.hasRepaidOrExInterestRedemption(schedule.day(), schedule.settlement())
+        && schedule.day().payments().stream()
+            .filter(NoYieldRules::isRedemption)
+            .noneMatch(
+                flow ->
+                    flow.amount() == null || (redemption != null && daysApart(flow, redemption)));
+  }
+
   /** Rule 13, with no kept full redemption: partial ones that miss the face value. */
   private static boolean instalmentsMiss(Schedule schedule) {
     List<StoredCashFlow> partials = ofKind(schedule.kept(), PaymentKind.PARTIAL_REDEMPTION);
@@ -314,10 +360,8 @@ public final class NoYieldRules implements NoYieldExplainer {
     if (face == null
         || partials.isEmpty()
         || partials.stream().anyMatch(flow -> flow.amount() == null)
-        // one the seller receives is part of the listed repayments, so the total would not be
-        // NSDL's
-        || schedule.due().stream()
-            .anyMatch(flow -> isRedemption(flow) && !schedule.kept().contains(flow))) {
+        // repaid or ex-interest principal is already out of the face value the total is held to
+        || AccrualTimeline.hasRepaidOrExInterestRedemption(schedule.day(), schedule.settlement())) {
       return false;
     }
     BigDecimal tolerance = TOLERANCE_PER_PARTIAL.multiply(BigDecimal.valueOf(partials.size()));
@@ -356,12 +400,18 @@ public final class NoYieldRules implements NoYieldExplainer {
     if (built.reason() != null) {
       return Optional.empty();
     }
-    BigDecimal total = stillToBePaid(built, facts.scheduleRepair(), schedule.settlement());
+    SortedMap<LocalDate, BigDecimal> payments =
+        buyersPayments(built, facts.scheduleRepair(), schedule.settlement());
+    BigDecimal total = sum(payments.values());
+    int added =
+        total.compareTo(sum(built.cashFlows().stream().map(flow -> flow.amount()).toList()));
+    String owed = owed(total, built.scaled(), added);
     String price = "%s on %s".formatted(rupees(close), date(facts.priceDate()));
     BigDecimal coupon = facts.couponRatePercent();
     String sentence;
     if (built.couponDates().isEmpty()
         && (coupon == null || coupon.signum() == 0)
+        && added == 0
         && total.compareTo(close) < 0) {
       sentence =
           ("NSDL lists no interest payments for this bond, and only %s still to be paid, below its "
@@ -370,56 +420,97 @@ public final class NoYieldRules implements NoYieldExplainer {
               .formatted(rupees(total), price);
     } else if (dirty.compareTo(total) < 0) {
       sentence =
-          ("The last trade (%s) is so far below the %s NSDL's schedule lists as still to be paid "
-                  + "that the yield would be above 50%% a year, too extreme to be a reliable "
-                  + "figure.")
-              .formatted(price, rupees(total));
+          aboveHalf(payments, schedule.settlement(), dirty)
+              ? ("The last trade (%s) is so far below the %s%s that the yield would be above 50%% "
+                      + "a year, too extreme to be a reliable figure.")
+                  .formatted(price, owed, built.scaled() || added != 0 ? "," : "")
+              : ("The yield last worked out from the trade of %s was outside the range we show, "
+                      + "so it is not shown.")
+                  .formatted(price);
     } else if (dirty.compareTo(total) == 0) {
       return Optional.empty();
-    } else if (basis == PriceBasis.CLEAN && close.compareTo(total) < 0) {
-      sentence =
-          facts.priceBasisSource() == PriceBasisSource.DEFAULT
-              ? ("The last traded price (%s) may already include interest, but the trading record "
-                      + "cannot show that, so we do not show a yield.")
-                  .formatted(price)
-              : ("The last traded price (%s) plus the interest owed to the seller is more than the "
-                      + "%s NSDL's schedule lists as still to be paid, so the yield worked out "
-                      + "from NSDL's figures is negative, and we do not show it.")
-                  .formatted(price, rupees(total));
     } else {
-      sentence =
-          ("At the last traded price (%s) you would pay more than the %s NSDL's schedule lists as "
-                  + "still to be paid, so the yield worked out from NSDL's figures is negative, "
-                  + "and we do not show it.")
-              .formatted(price, rupees(total));
+      String negative =
+          "so the yield worked out from %s is negative, and we do not show it."
+              .formatted(added == 0 ? "NSDL's figures" : "these figures");
+      if (basis == PriceBasis.CLEAN && close.compareTo(total) < 0) {
+        sentence =
+            facts.priceBasisSource() == PriceBasisSource.DEFAULT
+                ? ("The last traded price (%s) may already include interest, but the trading "
+                        + "record cannot show that, so we do not show a yield.")
+                    .formatted(price)
+                : ("The last traded price (%s) plus the interest owed to the seller is more than "
+                        + "the %s, %s")
+                    .formatted(price, owed, negative);
+      } else {
+        sentence =
+            "At the last traded price (%s) you would pay more than the %s, %s"
+                .formatted(price, owed, negative);
+      }
     }
     StoredCashFlow next = schedule.due().getFirst();
     boolean toSeller = !schedule.kept().contains(next) && due(next).isAfter(facts.asOfDate());
     return Optional.of(toSeller ? sentence + SELLER : sentence);
   }
 
-  /** {@code T}: the cash flows' total, plus what a stored repair adds for the buyer. */
-  private static BigDecimal stillToBePaid(
+  /**
+   * The payments {@code T} adds up, by date: the cash flows', plus what a stored repair adds for
+   * the buyer.
+   */
+  private static SortedMap<LocalDate, BigDecimal> buyersPayments(
       YieldCashFlows built, @Nullable ScheduleRepair repair, LocalDate settlement) {
-    BigDecimal total = BigDecimal.ZERO;
+    SortedMap<LocalDate, BigDecimal> payments = new TreeMap<>();
     for (YieldCashFlows.CashFlow flow : built.cashFlows()) {
-      total = total.add(flow.amount());
+      payments.merge(flow.dueDate(), flow.amount(), BigDecimal::add);
     }
     if (repair == null) {
-      return total;
+      return payments;
     }
     for (ScheduleRepair.Adjustment adjustment : repair.adjustments()) {
       LocalDate record = adjustment.recordDate();
       if (adjustment.dueDate().isAfter(settlement)
           && (record == null || record.isAfter(settlement))) {
         BigDecimal published = adjustment.published();
-        total =
-            total
-                .add(adjustment.coupon())
-                .subtract(published == null ? BigDecimal.ZERO : published);
+        payments.merge(
+            adjustment.dueDate(),
+            adjustment.coupon().subtract(published == null ? BigDecimal.ZERO : published),
+            BigDecimal::add);
       }
     }
-    return total;
+    return payments;
+  }
+
+  private static BigDecimal sum(Collection<BigDecimal> amounts) {
+    return amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  /** What is still to be paid, attributed to NSDL only as far as it is NSDL's figure. */
+  private static String owed(BigDecimal total, boolean scaled, int added) {
+    if (!scaled && added == 0) {
+      return rupees(total) + " NSDL's schedule lists as still to be paid";
+    }
+    String text = rupees(total) + " still to be paid";
+    if (scaled) {
+      text += ", worked out per bond from NSDL's schedule";
+    }
+    if (added > 0) {
+      text += ", including interest we added from the bond's terms";
+    } else if (added < 0) {
+      text += ", after we corrected its interest from the bond's terms";
+    }
+    return text;
+  }
+
+  /** Whether the price is below the payments' value at 50% a year, so the yield is above it. */
+  private static boolean aboveHalf(
+      SortedMap<LocalDate, BigDecimal> payments, LocalDate settlement, BigDecimal dirty) {
+    List<Integer> days =
+        payments.keySet().stream()
+            .map(date -> Math.toIntExact(ChronoUnit.DAYS.between(settlement, date)))
+            .toList();
+    XirrPresentValue present =
+        new XirrPresentValue(new DecimalMath(), List.copyOf(payments.values()), days);
+    return dirty.compareTo(present.evaluate(HALF).value()) < 0;
   }
 
   private static boolean isRedemption(StoredCashFlow flow) {

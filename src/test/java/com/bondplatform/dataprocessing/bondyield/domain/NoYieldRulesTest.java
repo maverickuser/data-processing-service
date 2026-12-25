@@ -42,6 +42,7 @@ class NoYieldRulesTest {
     private final YieldReason reason;
     private List<StoredCashFlow> flows = List.of();
     private boolean nsdl = true;
+    private boolean arrived;
     private @Nullable LocalDate redemption = MATURITY;
     private @Nullable BigDecimal coupon = new BigDecimal("10");
     private @Nullable String perpetual;
@@ -77,6 +78,7 @@ class NoYieldRulesTest {
           reason,
           flows,
           nsdl,
+          arrived,
           LocalDate.of(2026, 2, 5),
           redemption,
           coupon,
@@ -166,6 +168,67 @@ class NoYieldRulesTest {
         .isEqualTo(
             "We do not have this bond's details from the depository (NSDL) yet, so a yield can't "
                 + "be worked out.");
+  }
+
+  @Test
+  void statesScheduleThatArrivedAfterTheRecord() {
+    Bond bond = new Bond(YieldReason.NO_CASH_FLOWS);
+    bond.arrived = true;
+
+    assertThat(explain(bond))
+        .isEqualTo(
+            "NSDL's payment schedule for this bond arrived after the yield was last worked out, so "
+                + "there is no yield yet.");
+  }
+
+  @Test
+  void statesNoInstalmentsOnceSomePrincipalIsRepaid() {
+    Bond bond =
+        new Bond(YieldReason.INCONSISTENT_SCHEDULE)
+            .flows(flow(PARTIAL, "2026-02-05", "400"), flow(PARTIAL, "2028-02-05", "300"));
+
+    assertFallback(bond);
+  }
+
+  @Test
+  void claimsNoFinalRepaymentOnlyWhenNoPrincipalCouldBeIt() {
+    Bond bond = new Bond(YieldReason.INCONSISTENT_SCHEDULE);
+    bond.face = null;
+
+    assertThat(explain(bond.flows(flow(PARTIAL, "2028-02-05", "300"))))
+        .startsWith("NSDL's schedule does not show a final repayment");
+    // without an amount, near the redemption date, ex-interest
+    assertFallback(bond.flows(flow(PARTIAL, "2028-02-05", null)));
+    assertFallback(bond.flows(flow(PARTIAL, "2029-02-01", "300")));
+    assertFallback(
+        bond.flows(
+            flow(PARTIAL, "2026-12-30", "2026-12-15", "300"), flow(INTEREST, "2028-02-05", "1")));
+  }
+
+  @Test
+  void claimsNothingFromOneLargeInterestAtMaturity() {
+    Bond bond =
+        new Bond(YieldReason.OUT_OF_RANGE)
+            .flows(
+                flow(INTEREST, "2028-02-05", "100"),
+                flow(INTEREST, "2029-02-05", "1500"),
+                flow(FULL, "2029-02-05", "1000"))
+            .price("100", "100", PriceBasis.DIRTY);
+
+    assertFallback(bond);
+  }
+
+  @Test
+  void claimsAboveHalfOnlyWhenTheseFlowsShowIt() {
+    Bond bond =
+        new Bond(YieldReason.OUT_OF_RANGE)
+            .flows(flow(FULL, "2029-02-05", "1000"))
+            .price("900", "900", PriceBasis.DIRTY);
+
+    assertThat(explain(bond))
+        .isEqualTo(
+            "The yield last worked out from the trade of ₹900.00 on 21 Dec 2026 was outside the "
+                + "range we show, so it is not shown.");
   }
 
   @Test
@@ -316,7 +379,10 @@ class NoYieldRulesTest {
             .price("100", "100", PriceBasis.DIRTY);
 
     assertThat(explain(bond))
-        .startsWith("The last trade (₹100.00 on 21 Dec 2026) is so far below the ₹1300.00 ");
+        .isEqualTo(
+            "The last trade (₹100.00 on 21 Dec 2026) is so far below the ₹1300.00 still to be "
+                + "paid, worked out per bond from NSDL's schedule, that the yield would be above "
+                + "50% a year, too extreme to be a reliable figure.");
   }
 
   @Test
@@ -390,8 +456,11 @@ class NoYieldRulesTest {
             null);
 
     assertThat(explain(bond))
-        .contains("the ₹1200.00 NSDL's schedule lists")
-        .endsWith(NEGATIVE + " The next payment goes to the seller, not to you.");
+        .contains(
+            "the ₹1200.00 still to be paid, including interest we added from the bond's terms,")
+        .endsWith(
+            " so the yield worked out from these figures is negative, and we do not show it. The "
+                + "next payment goes to the seller, not to you.");
   }
 
   @Test

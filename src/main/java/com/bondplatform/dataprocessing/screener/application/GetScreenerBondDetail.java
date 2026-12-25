@@ -145,6 +145,7 @@ public class GetScreenerBondDetail {
             reason,
             facts.scheduledCashFlows(),
             security.nsdlRecordStored() || !facts.scheduledCashFlows().isEmpty(),
+            facts.scheduledCashFlows().stream().anyMatch(flow -> flow.dueDate() != null),
             facts.allotmentDate(),
             security.redemptionDate(),
             security.couponRatePercent(),

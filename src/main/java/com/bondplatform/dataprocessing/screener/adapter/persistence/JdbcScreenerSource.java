@@ -186,6 +186,7 @@ public class JdbcScreenerSource implements ScreenerSource {
               reason,
               List.of(),
               nsdl,
+              row.getBoolean("has_dated_cash_flow"),
               date(row, "allotment_date"),
               security.redemptionDate(),
               security.couponRate(),
