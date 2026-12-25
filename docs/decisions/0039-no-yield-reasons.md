@@ -10,7 +10,8 @@ The list and bond page name only the reason code of a missing yield ("Unusual pr
 
 - The service words the reason: `noYieldReason`, a string on every screener bond, `null` exactly when `ytm.reason` is `null`. The site renders it and computes nothing.
 - It is chosen by the ordered rules of LLD section 29 from stored data, when the screener copy loads and when one bond's details are read. Nothing new is stored: no migration, no recompute, no calculation version.
-- No text is written for one ISIN. A rule states only what the stored data shows; where none applies, the reason code's fallback sentence is used. Causes the code cannot detect (market-linked returns, day and month swapped) get the fallback or the price sentence their figures support.
+- No text is written for one ISIN. A rule states only what the stored data shows; where none applies, the reason code's fallback sentence is used. Causes the code cannot detect get the fallback or the price sentence their figures support; market-linked bonds are one such case, as are day and month swapped.
+- A sentence attributes amounts and schedules to NSDL, and names NSDL only where its record is stored.
 - The rules live in `bondyield`, behind a port in `screener.domain`, so they read the same resolved payments as the calculation.
 
 ## Consequences

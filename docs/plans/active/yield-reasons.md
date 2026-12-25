@@ -20,8 +20,8 @@ Status: design written 2026-12-25 (branch `docs/yield-reasons`).
 | Task | Scope | Test IDs |
 |---|---|---|
 | T1 | port, rules and sentences, not yet called (carries these design documents) | U-YLD-80 to U-YLD-83 |
-| T2 | load, field, OpenAPI, log counts | U-SCR-70, U-SCR-71, I-READ-21, I-SCR-31 |
-| T3 | site: resync, "Not applicable" and info mark | U-WEB-55, I-WEB-32 |
+| T2 | load, field, OpenAPI, log counts, implementation status; closes this plan into `completed/`, leaving T3 to the web plan | U-SCR-70, U-SCR-71, I-READ-21, I-SCR-31 |
+| T3 | site: its design commit, resync, "Not applicable" and info mark; closes the web plan and updates its status file | U-WEB-55, I-WEB-32 |
 
 Every merge deploys. T3 starts after T2 is merged and a live response carries the field.
 

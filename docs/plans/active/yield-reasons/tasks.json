@@ -67,7 +67,7 @@
     },
     {
       "id": "T2",
-      "title": "Send noYieldReason from the list and details",
+      "title": "Send noYieldReason from the list and details and close the service plan",
       "repo": "data-processing-service",
       "type": "contract",
       "stack": "S1",
@@ -80,7 +80,8 @@
         "docs/specs/structured-file-processing-lld.md 29.3, 29.4"
       ],
       "acceptance": [
-        "AC-3: noYieldReason is null exactly when the bond has a yield"
+        "AC-3: noYieldReason is null exactly when the bond has a yield",
+        "The implementation status records the field and the lead plan moves to docs/plans/completed/"
       ],
       "test_ids": [
         "U-SCR-70",
@@ -113,7 +114,9 @@
         "docs/specs/bond-screener-web-lld.md 4.2 Yield: wording"
       ],
       "acceptance": [
-        "AC-1, AC-2: a bond without a yield reads Not applicable with a mark holding noYieldReason"
+        "AC-1, AC-2: a bond without a yield reads Not applicable with a mark holding noYieldReason",
+        "The web design commit (decision 0039, LLD, test IDs, plan) ships in this PR",
+        "The web plan moves to completed and the implementation status records it"
       ],
       "test_ids": [
         "U-WEB-55",

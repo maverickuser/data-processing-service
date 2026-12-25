@@ -57,7 +57,7 @@ None stored or migrated.
 ## 6. Non-functional design
 
 - Observability: one WARN and two fields on the copy load log (LLD 29.5). No metric, alarm or runbook entry: the failure mode is a generic sentence. Tracing: not applicable, no new boundary.
-- Reliability: a rule defect never fails a load or request (29.5); the new statement is inside the existing transaction and 10-second timeout.
+- Reliability: a defect in a rule never fails a load or request (29.5). The new statement is not contained: inside the existing transaction and 10-second timeout, its failure fails the load like any other load statement (I-SCR-31).
 - Performance: one more statement, limited to bonds needing flows; I-SCR-31 holds the existing load budget (29.3).
 - Security: no new IAM, route, secret or input. The text holds only values already public in the API.
 - Compatibility: additive field; service first. Configuration: none.
