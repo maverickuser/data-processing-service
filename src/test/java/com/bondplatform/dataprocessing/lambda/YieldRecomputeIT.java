@@ -239,7 +239,7 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
         .isEqualTo(Map.of("AVAILABLE", 1, "TOO_CLOSE_TO_MATURITY", 1));
     Map<String, Object> near = yieldOf("INE000000005");
     Map<String, Object> far = yieldOf("INE000000006");
-    assertThat(near).containsEntry("calculation_version", 4);
+    assertThat(near).containsEntry("calculation_version", 5);
     for (String figure : List.of("xirr", "street_yield")) {
       assertThat(near.get(figure)).as(figure).isNotNull();
       assertThat(near).containsEntry(figure + "_reason", "TOO_CLOSE_TO_MATURITY");
@@ -324,7 +324,7 @@ class YieldRecomputeIT extends PostgresIntegrationTest {
 
     assertThat(first)
         .hasSize(8)
-        .allSatisfy(row -> assertThat(row).startsWith("4 ").doesNotContain("null"));
+        .allSatisfy(row -> assertThat(row).startsWith("5 ").doesNotContain("null"));
     assertThat(first)
         .filteredOn(row -> row.contains("INE000000001"))
         .allSatisfy(row -> assertThat(row).endsWith("DIRTY SOURCE"));
