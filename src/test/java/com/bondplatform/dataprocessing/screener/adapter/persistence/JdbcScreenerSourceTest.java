@@ -20,6 +20,7 @@ import com.bondplatform.dataprocessing.screener.domain.LastTrade;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerLoad;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerSecurityRow;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -68,7 +69,8 @@ class JdbcScreenerSourceTest {
   private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final TransactionStatus status = new SimpleTransactionStatus();
   private final ResultSet universeRow = mock(ResultSet.class);
-  private final JdbcScreenerSource source = new JdbcScreenerSource(jdbc, transactions);
+  private final JdbcScreenerSource source =
+      new JdbcScreenerSource(jdbc, transactions, new RecordedMetrics());
 
   @Test
   void creatingTheSourceReadsNothing() {

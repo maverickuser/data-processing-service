@@ -11,6 +11,7 @@ import com.bondplatform.dataprocessing.screener.domain.Notch;
 import com.bondplatform.dataprocessing.screener.domain.RatingAgencyGroup;
 import com.bondplatform.dataprocessing.screener.domain.RatingGrade;
 import com.bondplatform.dataprocessing.screener.domain.RepaymentPriority;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleNote;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRating;
 import com.bondplatform.dataprocessing.screener.domain.SharesListed;
@@ -87,7 +88,8 @@ record ScreenerBondPageResponse(
       SharesListed sharesListed,
       boolean defaultOnRecord,
       boolean creditEnhanced,
-      YieldFigureResponse ytm) {
+      YieldFigureResponse ytm,
+      @Nullable ScheduleNote scheduleNote) {
 
     static Bond of(ScreenerBond bond, VolumePeriod period, LocalDate asOfDate) {
       ScreenerRating lead = bond.rating();
@@ -117,7 +119,8 @@ record ScreenerBondPageResponse(
           bond.sharesListed(),
           bond.defaultOnRecord(),
           bond.creditEnhanced(),
-          YieldFigureResponse.of(bond.yieldToMaturity()));
+          YieldFigureResponse.of(bond.yieldToMaturity()),
+          bond.scheduleNote());
     }
   }
 

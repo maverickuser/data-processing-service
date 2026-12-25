@@ -91,6 +91,7 @@ class ScreenerLoadTest {
         List.of(),
         null,
         null,
+        null,
         null);
   }
 }

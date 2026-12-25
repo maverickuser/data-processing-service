@@ -95,7 +95,8 @@ public final class BondYieldCalculator {
         built.partialAsFinal(),
         built.scaled(),
         built.lowRedemptionTotal(),
-        built.finalRedemptionDate());
+        built.finalRedemptionDate(),
+        null);
   }
 
   /** The close plus the accrued interest, or {@code null} without either. */

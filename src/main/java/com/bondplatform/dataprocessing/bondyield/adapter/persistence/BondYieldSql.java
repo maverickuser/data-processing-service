@@ -88,12 +88,12 @@ final class BondYieldSql {
         (isin, trade_date, exchange_name, calculation_version, settlement_date, clean_price,
          accrued_interest, dirty_price, vwap_price, street_yield_compounding,
          xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield, vwap_yield_reason,
-         price_basis, price_basis_source, computed_at)
+         price_basis, price_basis_source, computed_at, schedule_repair)
       VALUES
         (:isin, :tradeDate, :exchangeName, :calculationVersion, :settlementDate, :cleanPrice,
          :accruedInterest, :dirtyPrice, :vwapPrice, :streetYieldCompounding,
          :xirr, :xirrReason, :streetYield, :streetYieldReason, :vwapYield, :vwapYieldReason,
-         :priceBasis, :priceBasisSource, :computedAt)
+         :priceBasis, :priceBasisSource, :computedAt, CAST(:scheduleRepair AS jsonb))
       ON CONFLICT (isin, trade_date, exchange_name) DO UPDATE SET
         calculation_version = EXCLUDED.calculation_version,
         settlement_date = EXCLUDED.settlement_date,
@@ -110,7 +110,8 @@ final class BondYieldSql {
         price_basis = EXCLUDED.price_basis,
         price_basis_source = EXCLUDED.price_basis_source,
         vwap_yield_reason = EXCLUDED.vwap_yield_reason,
-        computed_at = EXCLUDED.computed_at
+        computed_at = EXCLUDED.computed_at,
+        schedule_repair = EXCLUDED.schedule_repair
       """;
 
   /** The stored price basis decisions of the listed bonds, by primary key (LLD section 26.6). */

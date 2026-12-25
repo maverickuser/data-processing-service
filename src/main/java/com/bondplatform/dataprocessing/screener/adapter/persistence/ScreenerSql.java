@@ -66,7 +66,7 @@ final class ScreenerSql {
       SELECT s.isin, s.issuer_name, s.coupon_rate_value, s.redemption_date,
              s.issuer_ownership_type, s.collateral_status, s.seniority_repayment,
              latest.trade_date, latest.close_price, latest.face_value, latest.traded_volume,
-             latest.security_code, y.xirr, y.xirr_reason,
+             latest.security_code, y.xirr, y.xirr_reason, y.schedule_repair::text AS schedule_repair,
              s.security_name, latest.security_short_name, s.former_issuer_name_1,
              s.former_issuer_name_2, s.former_issuer_name_3, s.industry_basic, s.tax_free,
              s.issuer_cin,

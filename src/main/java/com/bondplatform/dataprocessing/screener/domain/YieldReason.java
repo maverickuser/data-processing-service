@@ -29,6 +29,7 @@ public enum YieldReason {
    */
   TOO_CLOSE_TO_MATURITY,
   /** The calculation itself failed (a defect, contained per bond). */
+  SCHEDULE_DIFFERS_FROM_TERMS,
   CALCULATION_ERROR,
   /** No record has been computed yet for the summary. */
   NOT_YET_COMPUTED

@@ -10,6 +10,7 @@ import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -52,11 +53,15 @@ public class JdbcScreenerSource implements ScreenerSource {
 
   private final NamedParameterJdbcOperations jdbc;
   private final TransactionTemplate readOnlySnapshot;
+  private final StoredScheduleRepairs repairs;
 
   /** Creates the source; nothing is read until {@link #load} is called. */
   public JdbcScreenerSource(
-      NamedParameterJdbcOperations jdbc, PlatformTransactionManager transactionManager) {
+      NamedParameterJdbcOperations jdbc,
+      PlatformTransactionManager transactionManager,
+      Metrics metrics) {
     this.jdbc = jdbc;
+    this.repairs = new StoredScheduleRepairs(metrics);
     this.readOnlySnapshot = new TransactionTemplate(transactionManager);
     readOnlySnapshot.setReadOnly(true);
     readOnlySnapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -131,8 +136,8 @@ public class JdbcScreenerSource implements ScreenerSource {
     return parameters;
   }
 
-  private static ScreenerSecurityRow security(ResultSet row, CashFlowFacts cashFlows)
-      throws SQLException {
+  private ScreenerSecurityRow security(ResultSet row, CashFlowFacts cashFlows) throws SQLException {
+    StoredScheduleRepairs.Read stored = repairs.read(isin(row), row.getString("schedule_repair"));
     return new ScreenerSecurityRow(
         isin(row),
         row.getString("issuer_name"),
@@ -149,14 +154,15 @@ public class JdbcScreenerSource implements ScreenerSource {
             wholeNumber(row, "traded_volume")),
         tradedVolumes(row),
         cashFlows.schedule(),
-        yieldFigure(row),
+        stored.unreadable() ? YieldFigure.absent(YieldReason.CALCULATION_ERROR) : yieldFigure(row),
         cashFlows.hasPartialRedemption(),
         row.getString("security_name"),
         row.getString("security_short_name"),
         formerIssuerNames(row),
         row.getString("industry_basic"),
         row.getString("tax_free"),
-        row.getString("issuer_cin"));
+        row.getString("issuer_cin"),
+        stored.repair());
   }
 
   /** The former issuer names that are set, first to third (decision 0024). */

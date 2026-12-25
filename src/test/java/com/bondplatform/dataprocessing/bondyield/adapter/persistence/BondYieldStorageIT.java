@@ -193,6 +193,24 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
         .isTrue();
   }
 
+  // I-DB-20 (decision 0038): the upsert leaves no stale repair behind
+  @Test
+  void upsertOverStoredRepairWritesNull() {
+    insertValidYield();
+    jdbc.sql(
+            "UPDATE securities_data.security_yields"
+                + " SET schedule_repair = '{\"frequency\":1}'::jsonb")
+        .update();
+
+    new JdbcBondYieldStore(asRecompute().template).upsert(List.of(fullRecord()), COMPUTED_AT);
+
+    assertThat(
+            jdbc.sql("SELECT schedule_repair IS NULL FROM securities_data.security_yields")
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+  }
+
   // I-YLD-08
   @Test
   void recordWithNothingButReasonsIsStored() {

@@ -290,6 +290,7 @@ class ScreenerRowBuilderTest {
             List.of(),
             null,
             null,
+            null,
             null);
 
     ScreenerBond bond = builder.build(security, List.of(), AS_OF);
@@ -432,7 +433,8 @@ class ScreenerRowBuilderTest {
         formerNames,
         industry,
         base.taxFree(),
-        base.issuerCin());
+        base.issuerCin(),
+        null);
   }
 
   private static ScreenerSecurityRow withTexts(
@@ -456,7 +458,8 @@ class ScreenerRowBuilderTest {
         base.formerIssuerNames(),
         base.industry(),
         taxFree,
-        issuerCin);
+        issuerCin,
+        null);
   }
 
   private static ScreenerSecurityRow withYield(@Nullable YieldFigure figure) {
@@ -478,6 +481,7 @@ class ScreenerRowBuilderTest {
         null,
         null,
         List.of(),
+        null,
         null,
         null,
         null);
@@ -533,6 +537,7 @@ class ScreenerRowBuilderTest {
         null,
         null,
         List.of(),
+        null,
         null,
         null,
         null);

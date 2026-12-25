@@ -8,10 +8,12 @@ import com.bondplatform.dataprocessing.screener.domain.BondYield;
 import com.bondplatform.dataprocessing.screener.domain.Guarantor;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldCompounding;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
+import com.bondplatform.dataprocessing.shared.application.Metrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,6 +22,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
@@ -77,7 +80,7 @@ public class JdbcBondDetailSource implements BondDetailSource {
       SELECT calculation_version, settlement_date, clean_price, accrued_interest, dirty_price,
              vwap_price, street_yield_compounding, xirr, xirr_reason, street_yield,
              street_yield_reason, vwap_yield, vwap_yield_reason, computed_at,
-             price_basis, price_basis_source
+             price_basis, price_basis_source, schedule_repair::text AS schedule_repair
       FROM securities_data.security_yields
       WHERE isin = :isin AND trade_date = :trade_date AND exchange_name = 'BSE'
       """;
@@ -93,11 +96,15 @@ public class JdbcBondDetailSource implements BondDetailSource {
 
   private final NamedParameterJdbcOperations jdbc;
   private final TransactionTemplate readOnlySnapshot;
+  private final StoredScheduleRepairs repairs;
 
   /** Creates the source; nothing is read until {@link #read} is called. */
   public JdbcBondDetailSource(
-      NamedParameterJdbcOperations jdbc, PlatformTransactionManager transactionManager) {
+      NamedParameterJdbcOperations jdbc,
+      PlatformTransactionManager transactionManager,
+      Metrics metrics) {
     this.jdbc = jdbc;
+    this.repairs = new StoredScheduleRepairs(metrics);
     this.readOnlySnapshot = new TransactionTemplate(transactionManager);
     readOnlySnapshot.setReadOnly(true);
     readOnlySnapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -138,7 +145,8 @@ public class JdbcBondDetailSource implements BondDetailSource {
                     List.of(),
                     null,
                     page(row),
-                    List.of()));
+                    List.of(),
+                    null));
     List<BondDetailFacts.CollateralAsset> assets =
         jdbc.query(
             COLLATERAL_ASSETS,
@@ -165,11 +173,15 @@ public class JdbcBondDetailSource implements BondDetailSource {
                   row.getBigDecimal("new_face_value"),
                   recordedAt.toInstant());
             });
-    List<BondYield> yieldRecords =
+    List<YieldRow> yieldRecords =
         jdbc.query(
             YIELD_RECORD,
             Map.of("isin", isin.value(), "trade_date", tradeDate),
-            (row, rowNumber) -> yieldRecord(row));
+            (row, rowNumber) -> {
+              StoredScheduleRepairs.Read stored =
+                  repairs.read(isin, row.getString("schedule_repair"));
+              return new YieldRow(yieldRecord(row, stored.unreadable()), stored.repair());
+            });
     List<Guarantor> guarantors =
         jdbc.query(
             GUARANTEES,
@@ -183,7 +195,16 @@ public class JdbcBondDetailSource implements BondDetailSource {
     BondDetailFacts scalars =
         security.isEmpty()
             ? new BondDetailFacts(
-                null, null, null, null, List.of(), List.of(), null, BondPageFacts.NONE, List.of())
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                null,
+                BondPageFacts.NONE,
+                List.of(),
+                null)
             : security.getFirst();
     return new BondDetailFacts(
         scalars.allotmentDate(),
@@ -192,9 +213,10 @@ public class JdbcBondDetailSource implements BondDetailSource {
         scalars.assetCoverage(),
         assets,
         cashFlows,
-        yieldRecords.isEmpty() ? null : yieldRecords.getFirst(),
+        yieldRecords.isEmpty() ? null : yieldRecords.getFirst().figures(),
         scalars.page(),
-        guarantors);
+        guarantors,
+        yieldRecords.isEmpty() ? null : yieldRecords.getFirst().repair());
   }
 
   /** Reads the stored bond page fields of decision 0022 from the security's row. */
@@ -229,7 +251,9 @@ public class JdbcBondDetailSource implements BondDetailSource {
         row.getString(prefix + "price_basis"));
   }
 
-  private static BondYield yieldRecord(ResultSet row) throws SQLException {
+  private static BondYield yieldRecord(ResultSet row, boolean unreadableRepair)
+      throws SQLException {
+    YieldFigure error = YieldFigure.absent(YieldReason.CALCULATION_ERROR);
     String compounding = row.getString("street_yield_compounding");
     String basis = row.getString("price_basis");
     String basisSource = row.getString("price_basis_source");
@@ -248,14 +272,17 @@ public class JdbcBondDetailSource implements BondDetailSource {
           compounding == null ? null : YieldCompounding.valueOf(compounding),
           basis == null ? null : PriceBasis.valueOf(basis),
           basisSource == null ? null : PriceBasisSource.valueOf(basisSource),
-          figure(row, "xirr"),
-          figure(row, "street_yield"),
-          figure(row, "vwap_yield"),
+          unreadableRepair ? error : figure(row, "xirr"),
+          unreadableRepair ? error : figure(row, "street_yield"),
+          unreadableRepair ? error : figure(row, "vwap_yield"),
           computedAt.toInstant());
     } catch (IllegalArgumentException e) {
       throw new DataRetrievalFailureException("A stored yield column has an unknown value", e);
     }
   }
+
+  /** The stored yield record and the schedule repair stored with it. */
+  private record YieldRow(BondYield figures, @Nullable ScheduleRepair repair) {}
 
   private static YieldFigure figure(ResultSet row, String column) throws SQLException {
     String reason = row.getString(column + "_reason");

@@ -83,6 +83,7 @@ class ScreenerBondTest {
         List.of(),
         null,
         TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        SharesListed.NOT_KNOWN,
+        null);
   }
 }

@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param page the stored bond page fields (decision 0024); {@link BondPageFacts#NONE} when the
  *     security is no longer stored
  * @param guarantors the stored guarantees as guarantors, in recording order (decision 0024)
+ * @param scheduleRepair the schedule repair stored with the yield record, or {@code null}
  */
 public record BondDetailFacts(
     @Nullable LocalDate allotmentDate,
@@ -30,7 +31,8 @@ public record BondDetailFacts(
     List<StoredCashFlow> scheduledCashFlows,
     @Nullable BondYield yieldRecord,
     BondPageFacts page,
-    List<Guarantor> guarantors) {
+    List<Guarantor> guarantors,
+    @Nullable ScheduleRepair scheduleRepair) {
 
   /** Keeps unmodifiable copies of the lists. */
   public BondDetailFacts {

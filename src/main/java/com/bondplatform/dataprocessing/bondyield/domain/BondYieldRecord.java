@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -41,6 +42,7 @@ import org.jspecify.annotations.Nullable;
  * @param finalRedemptionDate the due date of the final redemption the figures were built on
  *     (version 4, LLD section 24.1), or {@code null} when no cash flows were built; read by {@link
  *     MaturityProximityRule}, never stored or sent
+ * @param scheduleRepair what the schedule check did (LLD section 28.4), or {@code null}
  */
 public record BondYieldRecord(
     Isin isin,
@@ -61,7 +63,8 @@ public record BondYieldRecord(
     boolean partialAsFinal,
     boolean scaledAmounts,
     boolean lowRedemptionTotal,
-    @Nullable LocalDate finalRedemptionDate) {
+    @Nullable LocalDate finalRedemptionDate,
+    @Nullable ScheduleRepair scheduleRepair) {
 
   private static final int PAISE_SCALE = 2;
 
@@ -138,6 +141,7 @@ public record BondYieldRecord(
         false,
         false,
         false,
+        null,
         null);
   }
 
@@ -170,7 +174,8 @@ public record BondYieldRecord(
         partialAsFinal,
         scaledAmounts,
         lowRedemptionTotal,
-        finalRedemptionDate);
+        finalRedemptionDate,
+        scheduleRepair);
   }
 
   /**

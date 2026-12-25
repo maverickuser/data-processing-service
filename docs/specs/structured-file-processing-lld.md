@@ -3695,7 +3695,7 @@ Task order and merge conditions are in the plan; the cross-repository order is t
 
 ## 28. Schedule repair
 
-Proposed design (decision 0038; [HLD](schedule-repair-hld.md); [plan](../plans/active/schedule-repair.md)). It takes the next free calculation version at merge, expected 6. Only term storage (28.1, task T1) is built; wherever sections 20, 22 and 24 describe the rest of decision 0038, that behaviour is planned until tasks T2 to T6 merge. It does not wait for decision 0034 or 0037: each takes a following version when it merges, and decision 0034 then adds its own clauses to section 28.2.
+Proposed design (decision 0038; [HLD](schedule-repair-hld.md); [plan](../plans/active/schedule-repair.md)). It takes the next free calculation version at merge, expected 6. Term storage (28.1, task T1), the stored repair and the read fields (28.4, tasks T2 and T3) are built; nothing writes a repair yet, and wherever sections 20, 22 and 24 describe the rest of decision 0038, that behaviour is planned until tasks T4 to T6 merge. It does not wait for decision 0034 or 0037: each takes a following version when it merges, and decision 0034 then adds its own clauses to section 28.2.
 
 ### 28.1 Terms
 
@@ -3775,11 +3775,11 @@ Examples: `INE906B07DF8` adds 78.39; `INE020B07GX4` 73.80 becomes 3.63; `INE053F
 
 ### 28.4 Record, table and API
 
-- `screener.domain.ScheduleRepair`: either `adjustments` (due date, `ADDED` or `CORRECTED`, published coupon, coupon used, record date, period start, days, rate) or one `mismatch` (code, due date, published, expected or none). `BondYieldRecord` carries it; stored as `security_yields.schedule_repair` `JSONB`. **Amounts and rates are JSON strings** holding the exact plain decimal, read back as `BigDecimal`.
+- `screener.domain.ScheduleRepair`: the terms' payments a year `frequency` (the texts name it), and either `adjustments` (due date, code `FINAL_COUPON_ADDED`, `MISSING_COUPON_ADDED` (both type `ADDED`) or `FINAL_COUPON_PRORATED` (`CORRECTED`), published coupon or none, coupon used, record date, period start, days, rate) or one `mismatch` (code, due date, published, expected or none). `BondYieldRecord` carries it; stored as `security_yields.schedule_repair` `JSONB`. **Amounts and rates are JSON strings** holding the exact plain decimal, read back as `BigDecimal`.
 - **Every upsert writes the column** (from task T2, `NULL` when there is nothing), so a recompute after a rollback leaves no stale repair.
-- **Unreadable value** (bad JSON, unknown code or action): never fails a request or a copy load. That record's figures answer `CALCULATION_ERROR`, its note is `null`, the table is as published, a WARN `Stored schedule repair unreadable` names the ISIN, and the count metric `UnreadableScheduleRepairs` (no dimension) is recorded by the function that read it.
+- **Unreadable value** (bad JSON, unknown code, a missing or wrongly typed member): never fails a request or a copy load. That record's figures answer `CALCULATION_ERROR`, its note is `null`, the table is as published, a WARN `Stored schedule repair unreadable` names the ISIN, and the count metric `UnreadableScheduleRepairs` (no dimension) is recorded by the function that read it.
 - **Table.** `CashFlowScheduler` output is adjusted per bond before the `forQuantity` and total sums: an existing `INTEREST` row takes the coupon; otherwise the `FULL_REDEMPTION` row of that date takes `interest` = coupon; otherwise an `INTEREST` row is inserted. An adjusted row's `total` is its published total plus (coupon used − published coupon), an inserted row's total is the coupon, and principal is unchanged. `youReceive`, `youEarn` and totals follow. An adjustment whose date is not after the as-of date is ignored.
-- **API** (next read OpenAPI version): each bond row gains `scheduleNote`: `null` or `{status: REPAIRED | MISMATCH, title, text}`. Each payment gains `repair`: `null` or `{type: ADDED | CORRECTED, publishedInterest, text}`. Reason `SCHEDULE_DIFFERS_FROM_TERMS`.
+- **API** (next read OpenAPI version): each bond row gains `scheduleNote`: `null` or `{status: REPAIRED | MISMATCH, title, text}`. Each payment gains `repair`: `null` or `{type: ADDED | CORRECTED, publishedInterest, text}`; `publishedInterest` is per one bond and `null` for `ADDED`. Reason `SCHEDULE_DIFFERS_FROM_TERMS`.
 - **One source per response.** The list's note comes from the serving copy, as its `ytm` does. The details' `bond.scheduleNote`, payments and yield all come from the per-request record.
 - **Texts** are built by the service from the stored values, amounts per one bond, dates as `5 Feb 2029`:
 

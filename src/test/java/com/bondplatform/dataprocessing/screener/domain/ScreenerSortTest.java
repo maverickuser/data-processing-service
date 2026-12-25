@@ -133,6 +133,9 @@ class ScreenerSortTest {
     ScreenerBond outOfRange = bond("INE00000006H").outOfRangeYield("0.600000000000").build();
     ScreenerBond failed = bond("INE00000006I").noYield(YieldReason.CALCULATION_ERROR).build();
     ScreenerBond tooClose = bond("INE00000006J").tooCloseYield("0.332600000000").build();
+    // U-SCR-62 (decision 0038): a refused schedule has no yield, so it sorts last
+    ScreenerBond refused =
+        bond("INE00000006K").noYield(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS).build();
 
     ScreenerBond aaa = bond("INE00000005A").rated("CRISIL", "CRISIL AAA").build();
     ScreenerBond bbbMinus = bond("INE00000005B").rated("CARE", "CARE BBB-").build();
@@ -175,7 +178,8 @@ class ScreenerSortTest {
                 matured,
                 outOfRange,
                 failed,
-                tooClose)),
+                tooClose,
+                refused)),
         Arguments.of(
             ScreenerSort.YTM,
             SortOrder.ASC,
@@ -189,7 +193,8 @@ class ScreenerSortTest {
                 matured,
                 outOfRange,
                 failed,
-                tooClose)),
+                tooClose,
+                refused)),
         Arguments.of(ScreenerSort.RATING, SortOrder.ASC, List.of(aaa, bbbMinus, unrated, unrated2)),
         Arguments.of(
             ScreenerSort.RATING, SortOrder.DESC, List.of(bbbMinus, aaa, unrated, unrated2)));

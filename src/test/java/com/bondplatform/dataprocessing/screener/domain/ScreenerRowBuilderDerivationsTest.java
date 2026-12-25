@@ -131,6 +131,7 @@ class ScreenerRowBuilderDerivationsTest {
             List.of(),
             null,
             null,
+            null,
             null);
 
     ScreenerBond bond = builder.build(psu, List.of(), AS_OF);
@@ -163,6 +164,7 @@ class ScreenerRowBuilderDerivationsTest {
         null,
         null,
         List.of(),
+        null,
         null,
         null,
         null);

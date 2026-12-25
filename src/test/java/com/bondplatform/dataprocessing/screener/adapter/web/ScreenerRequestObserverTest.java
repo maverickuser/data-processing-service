@@ -842,7 +842,8 @@ class ScreenerRequestObserverTest {
         List.of(),
         null,
         TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        SharesListed.NOT_KNOWN,
+        null);
   }
 
   private ScreenerLoad load(LocalDate asOfDate) {

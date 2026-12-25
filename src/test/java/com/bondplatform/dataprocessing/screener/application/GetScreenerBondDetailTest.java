@@ -23,6 +23,8 @@ import com.bondplatform.dataprocessing.screener.domain.OutstandingFaceValue;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.PurchaseSums;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleNote;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerBond;
 import com.bondplatform.dataprocessing.screener.domain.SharesListed;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
@@ -72,7 +74,8 @@ class GetScreenerBondDetailTest {
                   Instant.parse("2026-01-01T00:00:00Z"))),
           null,
           BondPageFacts.NONE,
-          List.of());
+          List.of(),
+          null);
 
   private final List<Isin> reads = new ArrayList<>();
 
@@ -124,6 +127,48 @@ class GetScreenerBondDetailTest {
     assertThat(detail.cashFlows().totalForQuantity().interest()).isEqualByComparingTo("180");
   }
 
+  // U-SCR-62 (decision 0038): the note, the labelled row and totals all follow the per-bond read
+  @Test
+  void noteAndRepairedPaymentsComeFromTheReadOfTheBond() {
+    ScreenerBond bond = row("INE831R08076", "ISSUER", null, "8", "100", AS_OF.plusYears(2), 1);
+    LocalDate due = AS_OF.plusYears(1);
+    ScheduleRepair repair =
+        new ScheduleRepair(
+            1,
+            List.of(
+                new ScheduleRepair.Adjustment(
+                    due,
+                    ScheduleRepair.AdjustmentCode.MISSING_COUPON_ADDED,
+                    null,
+                    new BigDecimal("80"),
+                    null,
+                    null,
+                    365,
+                    new BigDecimal("8"))),
+            null);
+    BondDetailFacts facts =
+        new BondDetailFacts(
+            null,
+            new BigDecimal("1000"),
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            BondPageFacts.NONE,
+            List.of(),
+            repair);
+
+    BondDetail detail = detailOf(bond, facts);
+
+    assertThat(detail.bond().scheduleNote()).isEqualTo(ScheduleNote.of(repair, AS_OF));
+    assertThat(detail.cashFlows().payments())
+        .singleElement()
+        .satisfies(payment -> assertThat(payment.repair()).isNotNull());
+    assertThat(detail.cashFlows().totalPerBond().total()).isEqualByComparingTo("80");
+    assertThat(detail.purchase().youReceive()).isEqualByComparingTo("80");
+  }
+
   @Test
   void bondOutsideTheCopyHasNoDetailsAndNothingIsRead() {
     GetScreenerBondDetail useCase =
@@ -146,7 +191,8 @@ class GetScreenerBondDetailTest {
             List.of(),
             null,
             BondPageFacts.NONE,
-            List.of());
+            List.of(),
+            null);
     SettableHolder holder = new SettableHolder(copy(List.of(unsecured)));
     GetScreenerBondDetail useCase =
         new GetScreenerBondDetail(holder, (isin, tradeDate) -> withoutCover);
@@ -202,7 +248,16 @@ class GetScreenerBondDetailTest {
     ScreenerBond bond = withLastTrade(row(isin(1), null, null, null, null, null, 0), "1000.00");
     BondDetailFacts bare =
         new BondDetailFacts(
-            null, null, null, null, List.of(), List.of(), null, BondPageFacts.NONE, List.of());
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            BondPageFacts.NONE,
+            List.of(),
+            null);
     GetScreenerBondDetail useCase =
         new GetScreenerBondDetail(
             new SettableHolder(copy(List.of(bond))), (isin, tradeDate) -> bare);
@@ -232,7 +287,8 @@ class GetScreenerBondDetailTest {
                 flow("Full Redemption", fullOn, "600", null)),
             null,
             BondPageFacts.NONE,
-            List.of());
+            List.of(),
+            null);
     ScreenerBond live = row(isin(1), null, null, null, null, AS_OF.plusYears(1), 0);
     ScreenerBond matured = row(isin(2), null, null, null, null, AS_OF.minusDays(1), 0);
     GetScreenerBondDetail useCase =
@@ -490,7 +546,8 @@ class GetScreenerBondDetailTest {
         FACTS.scheduledCashFlows(),
         null,
         page,
-        guarantors);
+        guarantors,
+        null);
   }
 
   private static ScreenerBond withPageValues(
@@ -524,7 +581,8 @@ class GetScreenerBondDetailTest {
         formerIssuerNames,
         "Housing",
         taxTreatment,
-        sharesListed);
+        sharesListed,
+        null);
   }
 
   private static BondDetailFacts withRecord(BondYield record) {
@@ -537,7 +595,8 @@ class GetScreenerBondDetailTest {
         FACTS.scheduledCashFlows(),
         record,
         BondPageFacts.NONE,
-        List.of());
+        List.of(),
+        null);
   }
 
   private BondYield yieldOf(BondDetailFacts facts) {
@@ -618,6 +677,7 @@ class GetScreenerBondDetailTest {
         List.of(),
         null,
         TaxTreatment.NOT_KNOWN,
-        SharesListed.NOT_KNOWN);
+        SharesListed.NOT_KNOWN,
+        null);
   }
 }
