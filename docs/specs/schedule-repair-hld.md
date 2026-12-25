@@ -1,6 +1,6 @@
 # Schedule repair — high-level design
 
-Status: proposed (G2 pending) · Requirement: [requirement.md](../plans/active/schedule-repair/requirement.md) · Decision: [0038](../decisions/0038-schedule-repair.md) · This repository's design: [LLD](structured-file-processing-lld.md) section 28.
+Status: proposed (G2 approved 2026-12-25) · Requirement: [requirement.md](../plans/active/schedule-repair/requirement.md) · Decision: [0038](../decisions/0038-schedule-repair.md) · This repository's design: [LLD](structured-file-processing-lld.md) section 28.
 
 ## 1. Problem and goals
 
@@ -21,7 +21,7 @@ The yield is built by `YieldCashFlows.build` from the stored `SCHEDULE` rows (LL
 
 ## 4. Design
 
-This design and its gates cover data-processing-service. The site's design (its plan and decision record) is not written; T3, the merge that first writes a repair or the new reason, is held until that design is approved and the site is released.
+This design and its gates cover data-processing-service. The site's design (its plan and decision record) is not written; T6, the merge that turns the rule on, is held until the site, planned by its own design run, is released (hold R-WEB).
 
 ### 4.1 Components and responsibilities
 
@@ -90,18 +90,22 @@ Small tests for parsing, completeness, each repair and each mismatch (AC-1 to AC
 
 ## 8. Rollout and merge order
 
-Each merge to this service's `main` deploys (`deploy.yml`, then `smoke.yml`).
+Each merge to this service's `main` runs `deploy.yml` then `smoke.yml`. Task ids are the plan's.
 
-| # | Merge or step | Effect | Holds |
+| Task | Merge or step | Effect | Holds |
 |---|---|---|---|
-| 1 | T1: contract v6, migration, term storage | terms captured from now | no NSDL job queued; quiet window of LLD 27.2; **deployed by 2027-01-15** with step 2 |
-| 2 | Owner: "Reprocess sources", `NSDL`, a new label | terms for bonds with stored files | done by 2027-01-15 |
-| 3 | T2: reason value, record column written as `NULL`, read fields | API ready | |
-| 4 | Web design, then web release | texts, info mark, row labels | |
-| 5 | T3: the rule, calculation version 7 | new records use it | decision 0034 on `main` (not 0037, which is proposed); next free calculation version taken at merge (expected 7); web released; not 20:00 to 22:00 IST |
-| 6 | Owner: "Recompute yields", then the runbook of LLD 28.9 | all records version 7 | |
+| T0 | design documents | none | must not delay T1 |
+| T1 | contract v6, migration, term storage | terms captured from now | owner confirms the quiet window (no NSDL job queued, LLD 27.2); **merged by 2027-01-08** |
+| R1 | owner: "Reprocess sources", `NSDL`, a new label | terms for bonds with stored files | **done by 2027-01-15** |
+| T2 | stored repair value, new reason, upsert writes `schedule_repair` | nothing writes a repair yet | |
+| T3 | `scheduleNote`, repaired table, texts, OpenAPI | API ready | |
+| T4, T5 | parsing and check; term reads and recompute triggers | no figure changes | |
+| R-WEB | web release from its own design run | info mark, texts, row labels | holds T6 |
+| T6 | the rule, next free calculation version (expected 6) | new records use it | R-WEB done; not 20:00 to 22:00 IST |
+| R2 | owner: "Recompute yields", then the runbook of LLD 28.9 | all records on the new version | |
+| T7 | close | none | |
 
-Rollback: revert T3 and rerun the recompute. T2's upsert always writes `schedule_repair`, so the recompute clears every stored repair. T1 and T2 stay. No feature flag. Fetching missing NSDL files again is deferred and not part of this release; a bond without stored terms is unchanged.
+Rollback: revert T6 and recompute. T2's upsert always writes `schedule_repair`, so the recompute clears every stored repair. The earlier merges stay. No feature flag. Fetching missing NSDL files again is deferred and not part of this release; a bond without stored terms is unchanged.
 
 **File expiry.** The fetch service keeps run files 30 days. From local records (no AWS call for this design): 819 NSDL coupon files listed on 2026-12-20 expire about 2027-01-19; manual runs recorded since (15 on 21 Dec, 127 on 22 Dec, 87 on 23 Dec, 55 on 24 Dec; possibly incomplete) expire about 20 to 23 January. Reprocessing skips a job submitted more than 29 days before (from 18 January for the 20 December jobs), so 15 January is the latest safe date. A group whose latest completed job is itself an earlier reprocess (decision 0026) carries that later submission date while its files are the original ones: it is admitted and may fail `SOURCE_NOT_FOUND`, changing nothing. Whether such jobs exist is `pending` (the owner's run records).
 
@@ -110,16 +114,16 @@ Rollback: revert T3 and rerun the recompute. T2's upsert always writes `schedule
 | Risk | Mitigation |
 |---|---|
 | A bond that shows a yield today is refused | Narrow eligibility, tolerance of LLD 28.3, per-bond log line and the owner's reading of it after the recompute |
-| NSDL files expire before the reprocess | T1 is first and small; unreprocessed bonds behave as today |
+| NSDL files expire before the reprocess | T1 is first, merged by 2027-01-08; R1 by 2027-01-15; unreprocessed bonds behave as today |
 | About half the screener's ISINs may have no stored file | Unchanged behaviour; refetch deferred |
 | Free-text terms parsed wrongly | Closed patterns; a repair also needs the stored rate and a published full coupon to agree |
 | The price basis moves for some bonds | Visible in `Price basis changed`; read after the recompute (LLD 28.9) |
-| Parallel designs: decision 0034 (version 6 per decision 0035) and decision 0037 (proposed) edit the same sections and numbers | T3 last; numbers taken at merge |
+| Parallel designs: decisions 0034 and 0037 edit the same sections and numbers | This feature does not wait for them: numbers are taken at merge, and 0034 adds its own clauses to LLD 28.2 when it merges |
 
 **Open questions: none.** Each was settled on the design's cautious default under the owner's standing instruction of 2026-12-25; none was answered one by one, so the owner may revisit them.
 
 1. A rate stated two ways: only a missing coupon or a full coupon for a short period is refused.
-2. REC `INE020B07IG5` and `INE020B07IH3` (redemption record date years early): no third repair here. Today they stay "Schedule unclear". Decision 0034's second pass (version 6) reads that record date as not stored, so they build, and this rule then corrects the final coupon (₹88.80 to the pro-rated amount).
+2. REC `INE020B07IG5` and `INE020B07IH3` (redemption record date years early): no third repair here. They stay "Schedule unclear" until decision 0034.
 3. Day count not published: incomplete terms, unchanged (`INE020B07HT0`, `INE523H07BQ9`).
 4. Amortising, issue-level, partial-as-final, premium bonds: not checked.
 5. Bonds that show a yield today may show none: accepted.

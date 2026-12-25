@@ -1,0 +1,440 @@
+{
+  "feature": "schedule-repair",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-25",
+    "G2": "2026-12-25",
+    "G3": null
+  },
+  "external_preconditions": [
+    "T1 merge: the owner confirms the quiet window (no NSDL job queued, LLD 27.2)",
+    "T1: merged by 2027-01-08",
+    "R1: done by 2027-01-15 (NSDL file expiry)"
+  ],
+  "stacks": [
+    {
+      "id": "S1",
+      "repo": "data-processing-service",
+      "order": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    {
+      "id": "S2",
+      "repo": "data-processing-service",
+      "order": [
+        "T4",
+        "T5"
+      ]
+    },
+    {
+      "id": "S-R1",
+      "repo": "data-processing-service",
+      "order": [
+        "R1"
+      ]
+    },
+    {
+      "id": "S-WEB",
+      "repo": "bond-screener-web",
+      "order": [
+        "R-WEB"
+      ]
+    },
+    {
+      "id": "S3",
+      "repo": "data-processing-service",
+      "order": [
+        "T6"
+      ]
+    },
+    {
+      "id": "S-R2",
+      "repo": "data-processing-service",
+      "order": [
+        "R2"
+      ]
+    },
+    {
+      "id": "S4",
+      "repo": "data-processing-service",
+      "order": [
+        "T7"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Design: HLD, LLD 28, decision 0038, test IDs, plan, task DAG",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S1",
+      "branch": "docs/schedule-repair",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/schedule-repair-hld.md",
+        "docs/specs/structured-file-processing-lld.md section 28",
+        "docs/decisions/0038-schedule-repair.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Docs PR prepared by the orchestrator (cc935ca). Docs only, so it must not delay T1."
+    },
+    {
+      "id": "T1",
+      "title": "NSDL contract v6, migration and term storage",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S1",
+      "branch": "feat/schedule-repair-terms",
+      "depends_on": [
+        "T0"
+      ],
+      "estimated_prod_lines": 370,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 28.1, 28.5, 27.2",
+        "HLD section 8 step 1"
+      ],
+      "acceptance": [
+        "AC-5: the ten terms are stored; an absent, -, N.A. or blank input erases nothing, so bonds with incomplete terms stay as today",
+        "AC-9: a reprocess adds terms without changing stored cash flows",
+        "Failure: a missing stored file fails SOURCE_NOT_FOUND and changes nothing",
+        "Failure: a held lock fails the migration with nothing applied; the previous release's upsert still works"
+      ],
+      "test_ids": [
+        "U-CON-12",
+        "U-MAP-10",
+        "I-JSON-20",
+        "I-DB-20"
+      ],
+      "nfr": [
+        "compatibility",
+        "reliability",
+        "security",
+        "config"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "URGENT: must be deployed early enough for R1 to finish by 2027-01-15. Deploy (merge) only with no NSDL job queued, in the quiet window of LLD 27.2; queued v5 jobs fail after release and are rerun with force. Migration takes the next free Flyway number (V20 expected) and includes schedule_repair and the widened checks. Term texts are never logged. Estimate includes the copied v6 contract and mapping YAML (about 250 lines). Merging deploys: it needs the owner's confirmation of the quiet window first, and T1 must be merged by 2027-01-08 so R1 can finish by 2027-01-15. I-DB-20 here: migration, checks, grants, previous release's upsert, held lock."
+    },
+    {
+      "id": "T2",
+      "title": "Stored repair value; yield upsert writes schedule_repair",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/schedule-repair-record",
+      "depends_on": [
+        "T1"
+      ],
+      "estimated_prod_lines": 230,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 28.4, 28.5"
+      ],
+      "acceptance": [
+        "Failure: a recompute after a rollback leaves no stale repair (every upsert writes the column, NULL when empty)",
+        "Failure: unreadable stored JSON, unknown code or action is detected by the codec, never thrown to a request"
+      ],
+      "test_ids": [
+        "U-SCR-63",
+        "I-DB-20"
+      ],
+      "nfr": [
+        "compatibility",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "ScheduleRepair value, JSON codec (amounts and rates as strings), BondYieldRecord field, upsert. I-DB-20 here: T2's upsert over a stored repair writes NULL. U-SCR-63 here: NULL reads as none, exact round trip, unreadable value detected by the codec. The new reason enum value is in T3."
+    },
+    {
+      "id": "T3",
+      "title": "Read fields: scheduleNote, repaired payment table, texts and OpenAPI",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/schedule-repair-read",
+      "depends_on": [
+        "T2"
+      ],
+      "estimated_prod_lines": 380,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 28.4, 28.6"
+      ],
+      "acceptance": [
+        "AC-4: reason SCHEDULE_DIFFERS_FROM_TERMS exists in the enum and the read OpenAPI, and sorts last",
+        "AC-6: list and details carry scheduleNote with title and text",
+        "AC-7: added and corrected rows are labelled, show the published interest, and totals include the amounts used",
+        "AC-8: the API sends flags, amounts and built texts",
+        "Failure: an unreadable stored repair gives CALCULATION_ERROR figures, no note, the published table, a WARN and UnreadableScheduleRepairs; the copy still loads"
+      ],
+      "test_ids": [
+        "U-SCR-60",
+        "U-SCR-61",
+        "U-SCR-62",
+        "U-SCR-63",
+        "I-READ-20",
+        "I-SCR-30"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "compatibility",
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Read OpenAPI takes the next free version (1.12.0 expected). Tight against the budget: if it passes 400, split the table and texts (domain) from the API fields. Adds the enum value SCHEDULE_DIFFERS_FROM_TERMS with its OpenAPI entry and updates YieldRangeTest and ScreenerSortTest. U-SCR-63 here: CALCULATION_ERROR figures, no note, published table, WARN, UnreadableScheduleRepairs, copy still loads."
+    },
+    {
+      "id": "T4",
+      "title": "Coupon terms parsing and the schedule check (pure domain, not yet called)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S2",
+      "branch": "feat/schedule-repair-check",
+      "depends_on": [
+        "T2"
+      ],
+      "estimated_prod_lines": 350,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 28.1, 28.3"
+      ],
+      "acceptance": [
+        "AC-1: a required missing final coupon is added",
+        "AC-2: a missing interim coupon is added only when the next published coupon confirms it",
+        "AC-3: a short final period paid in full is pro-rated",
+        "AC-4: each mismatch code; nothing repaired in part",
+        "Failure: RATE_NOT_SINGLE, RATE_NOT_CONFIRMED and NO_RECORD_DATE refuse the repair"
+      ],
+      "test_ids": [
+        "U-YLD-60",
+        "U-YLD-62",
+        "U-YLD-63",
+        "U-YLD-64",
+        "U-YLD-65",
+        "U-YLD-66",
+        "U-YLD-67",
+        "U-YLD-70",
+        "U-YLD-71",
+        "U-YLD-72"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Changes no behaviour. Needs T2's ScheduleRepair type, not T3. U-YLD-62 and U-YLD-63 here: the added coupons, record dates and refusals in the check; accrual, street-period and cash-flow cases are in T6."
+    },
+    {
+      "id": "T5",
+      "title": "Read the terms into the yield inputs; recompute when a term or coupon type changes",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S2",
+      "branch": "feat/schedule-repair-inputs",
+      "depends_on": [
+        "T1",
+        "T4"
+      ],
+      "estimated_prod_lines": 180,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 24.1, 24.7, 28.1, 28.2"
+      ],
+      "acceptance": [
+        "AC-5: incomplete or absent stored terms read as incomplete",
+        "AC-9: the read changes no stored cash flow",
+        "Failure: a publication that changes only a term field or couponType recomputes the bond"
+      ],
+      "test_ids": [
+        "U-YLD-74"
+      ],
+      "nfr": [
+        "compatibility",
+        "reliability",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Input-read work: BondYieldSql and JdbcBondYieldInputs select the ten term columns, coupon_type and the stored coupon_rate_value; YieldInputs carries the parsed CouponTerms; the NSDL recompute triggers gain the term fields and couponType. The rule is not yet called, so no figure changes and it need not wait for the web release. Term texts are never logged."
+    },
+    {
+      "id": "T6",
+      "title": "Apply the rule: eligibility, wiring, new calculation version, observability, runbook",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S3",
+      "branch": "feat/schedule-repair-rule",
+      "depends_on": [
+        "T5",
+        "R-WEB"
+      ],
+      "estimated_prod_lines": 220,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 28.2, 28.3, 28.6, 28.9, 24.7"
+      ],
+      "acceptance": [
+        "AC-1: INE906B07DF8 adds 78.39 on the write path",
+        "AC-3: INE020B07GX4 73.80 becomes 3.63",
+        "AC-4: a mismatched bond stores SCHEDULE_DIFFERS_FROM_TERMS for all three figures",
+        "AC-5: every exclusion of 28.2 leaves today's cash flows",
+        "AC-9: stored cash flows unchanged",
+        "Failure: a defect in the check is contained as CALCULATION_ERROR with no repair",
+        "Failure: a failing yield upsert rolls the publication back; a part-way recompute resumes",
+        "Performance: I-YLD-07 gates unchanged"
+      ],
+      "test_ids": [
+        "U-YLD-61",
+        "U-YLD-62",
+        "U-YLD-63",
+        "U-YLD-68",
+        "U-YLD-69",
+        "U-YLD-73",
+        "I-YLD-25",
+        "I-YLD-26",
+        "I-YLD-07"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "runbook",
+        "performance",
+        "reliability",
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Held until R-WEB is done. Does not wait for decision 0034 or 0037: takes the next free calculation version at merge; decision 0034 adds its LLD 28.2 clauses and takes the following version when it merges. Not 20:00 to 22:00 IST. U-YLD-62 here: ex-interest when the record date is at or before S, INE906B07DF8 through the build. U-YLD-63 here: grid dates on or before S are coupon dates but not cash flows, read by accrued interest and street periods."
+    },
+    {
+      "id": "R1",
+      "title": "Owner: Reprocess sources, NSDL, new label",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R1",
+      "branch": "release/schedule-repair-reprocess",
+      "depends_on": [
+        "T1"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "HLD section 8 step 2 and File expiry",
+        "docs/specs/structured-file-processing-lld.md 28.9"
+      ],
+      "acceptance": [
+        "AC-5: bonds with stored files get terms"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Owner only; agents never run it. Deadline 2027-01-15. Never 20:00 to 22:00 IST."
+    },
+    {
+      "id": "R-WEB",
+      "title": "Hold: web release from its own design run (info mark, texts, row labels, new reason)",
+      "repo": "bond-screener-web",
+      "type": "release",
+      "stack": "S-WEB",
+      "branch": "release/schedule-repair-web",
+      "depends_on": [
+        "T3"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "HLD sections 4 and 8 step 4",
+        "docs/specs/structured-file-processing-lld.md 28.4"
+      ],
+      "acceptance": [
+        "AC-6: the info mark shows on the list and bond page",
+        "AC-7: rows are labelled",
+        "AC-8: the browser computes and words nothing"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Only a hold on merging T6. The web design and code are planned by a separate design run in bond-screener-web."
+    },
+    {
+      "id": "R2",
+      "title": "Owner: Recompute yields, then the LLD 28.9 checks",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S-R2",
+      "branch": "release/schedule-repair-recompute",
+      "depends_on": [
+        "T6",
+        "R1"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 28.9"
+      ],
+      "acceptance": [
+        "AC-4: the owner reads each Schedule checked and Price basis changed line"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "runbook"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Owner only; agents never run it. Rollback: revert T6 and recompute."
+    },
+    {
+      "id": "T7",
+      "title": "Close: record results, move the plan to completed, update the status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S4",
+      "branch": "docs/schedule-repair-close",
+      "depends_on": [
+        "R2"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/schedule-repair.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Also marks decision 0038 and LLD 28 as delivered."
+    }
+  ]
+}

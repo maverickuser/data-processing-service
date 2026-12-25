@@ -316,14 +316,23 @@ Extended by decision 0033: U-SCR-15 (the holder takes a `DataGenerationSource`; 
 
 ### Schedule repair (`bondyield`, `screener`, `contract`, `mapping`, decision 0038)
 
-IDs reserved; delivered by T1 to T3 of the schedule-repair plan.
+IDs reserved. Delivering tasks of the schedule-repair plan:
+
+| Task | IDs |
+|---|---|
+| T1 | U-CON-12, U-MAP-10, I-JSON-20, I-DB-20 |
+| T2 | U-SCR-63 (`NULL`, exact round trip, unreadable decoding), I-DB-20 (upsert writes `NULL` over a stored repair) |
+| T3 | U-SCR-60 to U-SCR-63 (U-SCR-63 read behaviour), I-READ-20, I-SCR-30 |
+| T4 | U-YLD-60, U-YLD-62 to U-YLD-67, U-YLD-70 to U-YLD-72 (the accrual and street cases of U-YLD-62 and U-YLD-63 are completed in T6) |
+| T5 | U-YLD-74 |
+| T6 | U-YLD-61, U-YLD-68, U-YLD-69, U-YLD-73, I-YLD-25, I-YLD-26, I-YLD-07 |
 
 | ID | Case | LLD |
 |---|---|---|
 | U-CON-12 | NSDL contract v6 loads with the ten term scalars and extracts them; `-`, `N.A.` and blank give no update | 28.1 |
 | U-MAP-10 | Mapping v6 maps the terms to the security | 28.1 |
 | U-YLD-60 | Frequency and rate parsing: each class, hyphenated and joined forms (`HALF-YEARLY`, `SEMI-ANNUALLY`, `SEMIANNUAL`), `QUARTERLY ... EVERY YEAR`, `THRICE`, none, over 500 characters; one rate, `(7.04/7.54)%`, two categories | 28.1 |
-| U-YLD-61 | Each exclusion of 28.2 leaves the existing cash flows unchanged (incomplete terms, reset text, partial, `OTHER`, premium, redemption below face, stored premium text, no `redemption_type` with an excess, an excess with interest due from `F − 14` to `F`, scaled, unit redemption, partial-as-final, cumulative, perpetual, STRPP, compounding, face differs, moved payment, existing reason) | 28.2 |
+| U-YLD-61 | Each exclusion of 28.2 leaves the existing cash flows unchanged (incomplete terms, reset text, partial, `OTHER`, premium, redemption below face, stored premium text, no `redemption_type` with an excess, an excess with interest due from `F − 14` to `F`, scaled, partial-as-final, cumulative, perpetual, STRPP, compounding, face differs, moved payment, existing reason) | 28.2 |
 | U-YLD-62 | Final coupon added, short and regular; record date from the offset, ex-interest when at or before `S`; `INE906B07DF8` | 28.3 |
 | U-YLD-63 | Interim coupons added, several in one gap; grid dates on or before `S` become coupon dates, not cash flows, and accrued interest and street periods read them; refused when the next coupon is not one full coupon | 28.3 |
 | U-YLD-64 | Short final paid in full is pro-rated (`INE020B07GX4`, 365 and 366); redemption principal is the face value; a coupon on its own row leaves the redemption as published; a correct pro-rata agrees | 28.3 |
@@ -335,7 +344,7 @@ IDs reserved; delivered by T1 to T3 of the schedule-repair plan.
 | U-YLD-70 | Long final: paid pro rata agrees; off-grid adds only when `F` pays exactly the stub; 0 on `F` after a long gap is `LONG_PERIOD` | 28.3 |
 | U-YLD-71 | A coupon within 14 days before `F` with none on `F` is the final coupon (no 0 judged on `F`); with one on both, the `F` coupon is the short final; an excess over face with a coupon in that window is a premium, not checked | 28.3 |
 | U-YLD-72 | No published offset, or one outside 0 to 60 days: `NO_RECORD_DATE`, but none needed for a coupon added on or before `S`; last full coupon disagreeing or absent: `RATE_NOT_CONFIRMED` | 28.3 |
-| U-YLD-73 | Version 7 can move a bond's price basis (repaired accrual, refused days) and recomputes its records | 28.3 |
+| U-YLD-73 | The new version can move a bond's price basis (repaired accrual, refused days) and recomputes its records | 28.3 |
 | U-YLD-74 | An NSDL publication that changes only a term field or `couponType` recomputes the bond | 24.7 |
 | U-SCR-60 | The repair applied to the table: row corrected, coupon added into a redemption row, row inserted; each adjusted row carries the amount the yield used, and each adjusted total is the published total plus (coupon used − published coupon), and table totals, `forQuantity` and purchase sums change by exactly those amounts; past dates ignored | 28.4 |
 | U-SCR-61 | Every text and title; no repair gives `null` | 28.4 |

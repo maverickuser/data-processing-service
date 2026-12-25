@@ -1,6 +1,6 @@
 # 0038. Repair a payment schedule only where the bond's terms prove it
 
-Date: 2026-12-25. Status: proposed. Calculation version: the next free one at merge (expected 7; decisions 0034 and 0037 both claim 6).
+Date: 2026-12-25. Status: proposed. Calculation version: the next free one at merge (expected 6).
 
 ## Context
 
@@ -15,4 +15,4 @@ NSDL's payment rows sometimes contradict the bond's terms (NHAI `INE906B07DF8` l
 
 ## Consequences
 
-Bonds that show a yield today can lose it. Terms reach only bonds whose NSDL files are reprocessed or fetched again; others are unchanged. Generated amounts are rounded to paise, unlike source amounts, which are stored exactly. `REC` bonds with a wrong record date stay refused until decision 0034's second pass (version 6) builds them; this rule then checks them. Repaired accrual and refused days can move a bond's price basis (LLD 26), which recomputes all its records. New contract version, migration, read OpenAPI version and recompute (LLD 28.9).
+Bonds that show a yield today can lose it. Terms reach only bonds whose NSDL files are reprocessed or fetched again; others are unchanged. Generated amounts are rounded to paise, unlike source amounts, which are stored exactly. `INE020B07IG5` and `INE020B07IH3`, whose record dates are wrong, stay "Schedule unclear" until decision 0034. This decision does not wait for 0034 or 0037; each takes a following calculation version when it merges. Repaired accrual and refused days can move a bond's price basis (LLD 26), which recomputes all its records. New contract version, migration, read OpenAPI version and recompute (LLD 28.9).
