@@ -83,7 +83,56 @@ class SecurityFieldMapperTest {
                 Map.entry("taxFree", new SecurityValue.Text("No")),
                 Map.entry("guaranteeStatus", new SecurityValue.Text("Not guaranteed")),
                 Map.entry("redemptionType", new SecurityValue.Text("Full Redemption")),
-                Map.entry("defaultedRedemption", new SecurityValue.Text("Not applicable"))));
+                Map.entry("defaultedRedemption", new SecurityValue.Text("Not applicable")),
+                Map.entry("couponBasis", new SecurityValue.Text("Fixed Interest")),
+                Map.entry("couponRateText", new SecurityValue.Text("8.94%")),
+                Map.entry(
+                    "interestFrequencyText",
+                    new SecurityValue.Text(
+                        "PAYABLE ANNUALLY ON 10-JUN-20, 10-JUN-21 AND SO ON TILL REDEMPTION.")),
+                Map.entry("perpetualInNature", new SecurityValue.Text("No")),
+                Map.entry(
+                    "instrumentDescription",
+                    new SecurityValue.Text(
+                        "8.94% UNSECURED   RATED LISTED REDEEMABLE NON CONVERTIBLE SUBORDINATE"
+                            + " TIER II DEBENTURES ABHFL SUB DEBT SERIES SD C1 FY2019-20. DATE OF"
+                            + " MATURITY 08/06/2029."))));
+  }
+
+  // U-MAP-10
+  @Test
+  void theTermsMapToTheSecurity() {
+    String json =
+        """
+        {"coupensVo": {"couponDetails": {"couponBasis": "Fixed Interest", "couponRate": "8.94%",
+           "couponResetProcess": "Annual reset", "interestPaymentFrequency": "Payable annually",
+           "dayCountConvention": "Actual/actual"},
+           "stepStatus": {"stepUpAvail": "Yes", "stepDownAvail": "No"}},
+         "redemptionPremiumDetails": "At 2%",
+         "instrumentsVo": {"instruments": {"perpetualInNature": "No",
+           "instrumentDesc": "8.94% NCD"}}}
+        """;
+    var resolved =
+        ScalarPrecedenceResolver.resolve(
+            List.of(
+                new ScalarPrecedenceResolver.ScalarSource(
+                    "nsdl/job-1/INE831R08076_coupon-details.json",
+                    Instant.EPOCH,
+                    NsdlContract.canonical(json).scalars())));
+
+    Map<String, SecurityValue> values = values(mapper.map(JOB, resolved));
+
+    assertThat(values)
+        .containsEntry("couponBasis", new SecurityValue.Text("Fixed Interest"))
+        .containsEntry("couponRateText", new SecurityValue.Text("8.94%"))
+        .containsEntry("couponResetText", new SecurityValue.Text("Annual reset"))
+        .containsEntry("interestFrequencyText", new SecurityValue.Text("Payable annually"))
+        .containsEntry("dayCountConvention", new SecurityValue.Text("Actual/actual"))
+        .containsEntry("stepUpAvailable", new SecurityValue.Text("Yes"))
+        .containsEntry("stepDownAvailable", new SecurityValue.Text("No"))
+        .containsEntry("redemptionPremium", new SecurityValue.Text("At 2%"))
+        .containsEntry("perpetualInNature", new SecurityValue.Text("No"))
+        .containsEntry("instrumentDescription", new SecurityValue.Text("8.94% NCD"));
   }
 
   // U-MAP-03: each value keeps its own file and JSONPath
@@ -120,7 +169,7 @@ class SecurityFieldMapperTest {
     MappingContract contract =
         new MappingContract(
             NsdlContract.PINNED.mapping().id(),
-            "nsdl-security-json-v5",
+            "nsdl-security-json-v6",
             new MappingContract.RecordMapping(
                 InternalModel.SECURITIES, Map.of("issuer_name", "issuer")),
             List.of());

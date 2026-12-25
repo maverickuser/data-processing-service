@@ -49,7 +49,7 @@ class LoadManifestTest {
           .load(
               List.of(
                   new ContractPair("bse-debt-bhavcopy-csv-v3", "bse-debt-bhavcopy-mapping-v3"),
-                  new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")));
+                  new ContractPair("nsdl-security-json-v6", "nsdl-security-mapping-v6")));
 
   private final List<Long> requestedLimits = new ArrayList<>();
   private final List<List<ManifestFile>> saved = new ArrayList<>();

@@ -128,10 +128,10 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     List<Long> built = indexIds();
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
         .as("the later migrations follow")
-        .isEqualTo("applied migrations=5 schemaVersion=19");
+        .isEqualTo("applied migrations=6 schemaVersion=20");
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
         .as("re-running migrate changes nothing")
-        .isEqualTo("applied migrations=0 schemaVersion=19");
+        .isEqualTo("applied migrations=0 schemaVersion=20");
     assertThat(indexIds()).isEqualTo(built);
   }
 
@@ -195,7 +195,7 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
     database.sql("DROP INDEX " + OTHER_INDEX).update();
 
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
-        .isEqualTo("applied migrations=8 schemaVersion=19");
+        .isEqualTo("applied migrations=9 schemaVersion=20");
     assertThat(history("12")).containsExactly("12 success=true");
     assertThat(invalidIndexes()).isEmpty();
     assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);
@@ -227,7 +227,7 @@ class ScreenerIndexMigrationsIT extends PostgresIntegrationTest {
                 + V12_INDEX
                 + " removedMigrations=none alignedMigrations=none");
     assertThat(migration.handleRequest(Map.of(), new FixedLambdaContext()))
-        .isEqualTo("applied migrations=8 schemaVersion=19");
+        .isEqualTo("applied migrations=9 schemaVersion=20");
     assertThat(history("12")).containsExactly("12 success=true");
     assertThat(invalidIndexes()).isEmpty();
     assertThat(validIndexes()).containsExactlyInAnyOrder(V12_INDEX, V13_INDEX, V14_INDEX);

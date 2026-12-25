@@ -18,7 +18,7 @@ Goal: a yield is solved over payments that agree with the bond's terms: provable
 |---|---|---|
 | G1 | Requirement | approved 2026-12-25 (owner's standing "just do it", recorded on the orchestrator's instruction) |
 | G2 | HLD, LLD section 28, decision 0038, test IDs, this plan | approved 2026-12-25 |
-| G3 | Task DAG and stack layout | pending |
+| G3 | Task DAG and stack layout | approved 2026-12-25 |
 
 ## Scope in merge order
 
@@ -85,3 +85,4 @@ flowchart LR
 
 - 2026-12-25: design written; nothing merged.
 - 2026-12-25: critique round 1 answered; rebased on `main` at `8f06e13` (#183, version 5).
+- 2026-12-25: T1 implemented on `docs/schedule-repair` (contract v6, migration V20); in review.

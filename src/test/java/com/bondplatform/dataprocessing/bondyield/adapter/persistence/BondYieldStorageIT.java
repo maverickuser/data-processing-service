@@ -149,7 +149,9 @@ class BondYieldStorageIT extends PostgresIntegrationTest {
             "computed_at timestamp with time zone NOT NULL",
             // V17 (decision 0028)
             "price_basis text",
-            "price_basis_source text");
+            "price_basis_source text",
+            // V20 (decision 0038)
+            "schedule_repair jsonb");
   }
 
   // I-YLD-08, AC-1

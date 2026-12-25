@@ -26,6 +26,6 @@ class JsonCanonicalRunTest {
 
   private static JsonCanonicalRun run(int attempt) {
     return new JsonCanonicalRun(
-        JOB, attempt, Isin.of("INE831R08076"), "nsdl-security-json-v5", "nsdl-security-mapping-v5");
+        JOB, attempt, Isin.of("INE831R08076"), "nsdl-security-json-v6", "nsdl-security-mapping-v6");
   }
 }

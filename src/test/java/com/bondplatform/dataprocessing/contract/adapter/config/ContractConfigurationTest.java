@@ -14,7 +14,7 @@ class ContractConfigurationTest {
     ContractConfiguration configuration = new ContractConfiguration();
     ContractProperties properties =
         new ContractProperties(
-            List.of(new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")));
+            List.of(new ContractPair("nsdl-security-json-v6", "nsdl-security-mapping-v6")));
 
     ContractRegistry registry =
         configuration.contractRegistry(properties, configuration.ruleRegistry());

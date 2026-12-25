@@ -98,7 +98,7 @@ class TooCloseToMaturityMigrationIT extends PostgresIntegrationTest {
 
     String applied = migrate();
 
-    assertThat(applied).endsWith("schemaVersion=19");
+    assertThat(applied).endsWith("schemaVersion=20");
     Map<String, String> after = checks();
     assertThat(after).containsKeys(ADDED.toArray(String[]::new));
     assertThat(after).doesNotContainKeys(REPLACED.toArray(String[]::new));
@@ -150,7 +150,7 @@ class TooCloseToMaturityMigrationIT extends PostgresIntegrationTest {
     }
 
     assertThat(checks()).isEqualTo(before);
-    assertThat(migrate()).as("rerun once the lock is free").endsWith("schemaVersion=19");
+    assertThat(migrate()).as("rerun once the lock is free").endsWith("schemaVersion=20");
   }
 
   // I-DB-10: a check under another name fails the deploy and applies nothing

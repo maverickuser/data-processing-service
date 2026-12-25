@@ -3713,6 +3713,8 @@ NSDL contract v6 adds these scalars (all `text`, stored on `securities` as nulla
 | `perpetual_in_nature` | `$.instrumentsVo.instruments.perpetualInNature` | `Yes` excludes |
 | `instrument_description` | `$.instrumentsVo.instruments.instrumentDesc` | the word `STRPP` or `STRPPS` excludes |
 
+`coupon_rate_text` reads the same path as `coupon_rate`, so from v6 a contract may read one scalar path once per type (the same path twice with one type is still refused at startup).
+
 The stored `coupon_type` must not be `Compounding`. Text comparisons trim and ignore case. A frequency or rate text longer than 500 characters is not parsed (incomplete): the patterns are for short terms. The stored texts need no column limit: they are bounded by the file limit of the source contract, and are never sent or logged.
 
 - **Frequency `m`.** Hyphens read as spaces. Classes, whole words: 12 (`MONTHLY`, `TWELVE TIMES`, `EVERY MONTH`, `EACH MONTH`), 4 (`QUARTERLY`, `QUARTER BASIS`, `FOUR TIMES`), 2 (`HALF YEARLY`, `HALFYEARLY`, `SEMI ANNUAL`, `SEMI ANNUALLY`, `SEMIANNUAL`, `SEMIANNUALLY`, `TWICE A YEAR`), 1 (`ANNUAL`, `ANNUALLY`, `ONCE A YEAR`, `EVERY YEAR`, `EACH YEAR`). Class 2 phrases are removed before class 1 is matched; `EVERY YEAR` and `EACH YEAR` count only when no other class matches. Exactly one class, and no `THRICE`: that `m`. Otherwise the terms are incomplete.

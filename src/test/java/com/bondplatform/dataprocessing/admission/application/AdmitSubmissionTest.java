@@ -43,7 +43,7 @@ class AdmitSubmissionTest {
           .load(
               List.of(
                   new ContractPair("bse-debt-bhavcopy-csv-v3", "bse-debt-bhavcopy-mapping-v3"),
-                  new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")));
+                  new ContractPair("nsdl-security-json-v6", "nsdl-security-mapping-v6")));
 
   private final InMemoryRequests requests = new InMemoryRequests();
   private final List<NewOutboxEvent> outbox = new ArrayList<>();
@@ -75,8 +75,8 @@ class AdmitSubmissionTest {
     assertThat(stored.inputsJson()).isEqualTo("{\"isin_code\":\"INE121A07QY9\"}");
     assertThat(stored.manifest().key()).isEqualTo("runs/run_202/manifest.json");
     assertThat(stored.submissionEventJson()).startsWith("{\"data\":{").contains("\"specversion\"");
-    assertThat(stored.contracts().source().name()).isEqualTo("nsdl-security-json-v5");
-    assertThat(stored.contracts().mapping().name()).isEqualTo("nsdl-security-mapping-v5");
+    assertThat(stored.contracts().source().name()).isEqualTo("nsdl-security-json-v6");
+    assertThat(stored.contracts().mapping().name()).isEqualTo("nsdl-security-mapping-v6");
     assertThat(stored.contracts().sourceHash()).startsWith("sha256:");
     assertThat(stored.contracts().mappingHash()).isNotEqualTo(stored.contracts().sourceHash());
     assertThat(stored.submittedAt()).isEqualTo(NOW);

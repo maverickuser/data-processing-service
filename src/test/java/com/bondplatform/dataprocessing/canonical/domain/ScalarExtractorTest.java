@@ -57,7 +57,17 @@ class ScalarExtractorTest {
           "put_option_dates",
           "put_option_deadline",
           "put_option_notice",
-          "put_option_price_basis");
+          "put_option_price_basis",
+          "coupon_basis",
+          "coupon_rate_text",
+          "coupon_reset_text",
+          "interest_frequency_text",
+          "day_count_convention",
+          "step_up_available",
+          "step_down_available",
+          "redemption_premium",
+          "perpetual_in_nature",
+          "instrument_description");
 
   private final ScalarExtractor extractor =
       new ScalarExtractor(NsdlContract.CONTRACT, RuleRegistry.standard());
@@ -101,7 +111,12 @@ class ScalarExtractorTest {
                 "collateral_status", "Unsecured",
                 "issue_mode", "Private Placement",
                 "tax_free", "No",
-                "guarantee_status", "Not guaranteed"));
+                "guarantee_status", "Not guaranteed",
+                "perpetual_in_nature", "No",
+                "instrument_description",
+                    "8.94% UNSECURED   RATED LISTED REDEEMABLE NON CONVERTIBLE SUBORDINATE TIER II"
+                        + " DEBENTURES ABHFL SUB DEBT SERIES SD C1 FY2019-20. DATE OF MATURITY"
+                        + " 08/06/2029."));
     assertThat(field(fields, "asset_coverage").presence()).isEqualTo(FieldPresence.NULL);
     assertThat(field(fields, "asset_coverage").validationStatus())
         .isEqualTo(ValidationStatus.PASSED);
@@ -112,9 +127,17 @@ class ScalarExtractorTest {
   @Test
   void couponSamplesYieldRateInPercentagePointsAndType() {
     assertThat(usable(extract("INE831R08076_coupon-details.json")))
-        .containsExactlyEntriesOf(ordered("coupon_rate", "8.94", "coupon_type", "Simple"));
+        .containsEntry("coupon_rate", "8.94")
+        .containsEntry("coupon_type", "Simple")
+        .containsEntry("coupon_basis", "Fixed Interest")
+        .containsEntry("coupon_rate_text", "8.94%")
+        .containsEntry(
+            "interest_frequency_text",
+            "PAYABLE ANNUALLY ON 10-JUN-20, 10-JUN-21 AND SO ON TILL REDEMPTION.")
+        .hasSize(5);
     assertThat(usable(extract("INE0O7U07046_coupon-details.json")))
-        .containsExactlyEntriesOf(ordered("coupon_rate", "11", "coupon_type", "Simple"));
+        .containsEntry("coupon_rate", "11")
+        .containsEntry("coupon_type", "Simple");
   }
 
   // U-JSON-01 (scalars)

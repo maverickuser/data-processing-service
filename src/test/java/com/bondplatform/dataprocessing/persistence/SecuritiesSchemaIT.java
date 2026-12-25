@@ -115,7 +115,17 @@ class SecuritiesSchemaIT extends PostgresIntegrationTest {
             "put_option_dates text",
             "put_option_deadline text",
             "put_option_notice text",
-            "put_option_price_basis text");
+            "put_option_price_basis text",
+            "coupon_basis text",
+            "coupon_rate_text text",
+            "coupon_reset_text text",
+            "interest_frequency_text text",
+            "day_count_convention text",
+            "step_up_available text",
+            "step_down_available text",
+            "redemption_premium text",
+            "perpetual_in_nature text",
+            "instrument_description text");
     assertThat(schema.indexes(SCHEMA, "securities"))
         .containsExactly(
             "CREATE UNIQUE INDEX securities_pkey ON securities_data.securities"

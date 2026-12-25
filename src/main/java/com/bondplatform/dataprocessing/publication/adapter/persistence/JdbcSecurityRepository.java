@@ -109,7 +109,17 @@ public class JdbcSecurityRepository implements SecurityRepository {
           new Column("putOptionDates", FieldType.TEXT, "put_option_dates", null),
           new Column("putOptionDeadline", FieldType.TEXT, "put_option_deadline", null),
           new Column("putOptionNotice", FieldType.TEXT, "put_option_notice", null),
-          new Column("putOptionPriceBasis", FieldType.TEXT, "put_option_price_basis", null));
+          new Column("putOptionPriceBasis", FieldType.TEXT, "put_option_price_basis", null),
+          new Column("couponBasis", FieldType.TEXT, "coupon_basis", null),
+          new Column("couponRateText", FieldType.TEXT, "coupon_rate_text", null),
+          new Column("couponResetText", FieldType.TEXT, "coupon_reset_text", null),
+          new Column("interestFrequencyText", FieldType.TEXT, "interest_frequency_text", null),
+          new Column("dayCountConvention", FieldType.TEXT, "day_count_convention", null),
+          new Column("stepUpAvailable", FieldType.TEXT, "step_up_available", null),
+          new Column("stepDownAvailable", FieldType.TEXT, "step_down_available", null),
+          new Column("redemptionPremium", FieldType.TEXT, "redemption_premium", null),
+          new Column("perpetualInNature", FieldType.TEXT, "perpetual_in_nature", null),
+          new Column("instrumentDescription", FieldType.TEXT, "instrument_description", null));
 
   /** Locks in ISIN order, the same order {@link #INSERT_MISSING} takes, so it cannot deadlock. */
   static final String LOCK =

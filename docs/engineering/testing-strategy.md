@@ -56,7 +56,7 @@ Following Google's small/medium/large split:
 | U-CON-03 | Dataset URN resolves to its source and mapping contracts; unknown URN is rejected | 2.1 |
 | U-CON-04 | Contract content hash is stable for identical content and changes when content changes | 6.2 |
 | U-CON-05 | A CSV `percent` field may fill the row's security through `securityFields`; an unmapped, doubly mapped, undeclared or wrongly typed security field, an `onInvalid: ignoreValue` field that is required or a row-rule operand, and a percent normalizer in CSV are each reported | 5.2, 15.3 |
-| U-CON-06 | Contract versions of decisions 0022 and 0023: the NSDL URN resolves to v5 and the BSE URN to v3; v5 selects exactly the paths of LLD 13.2 and maps `guarantees` to `security_guarantees`; v3 selects `sc_name` as `security_short_name`; the earlier versions' content hashes are unchanged. Delivered by D-1b for NSDL: `NsdlV5ContractTest` (the URN resolves to v5; v5 holds the v4 paths plus exactly the added ones and `guarantees`; only the three guarantor text fields withhold; the pinned SHA-256 of the shipped v4 files). The same test pins the SHA-256 of the shipped BSE v2 files. The v2 and v4 files stay in `contracts/` unedited and `scripts/check_contracts.rb` expects all eight contracts (ten since the reported-trades pair of D-1b1). The BSE v3 selection check is in `YamlContractLoaderTest`. | 13.1, 13.2, 2.2 |
+| U-CON-06 | Contract versions of decisions 0022 and 0023: the NSDL URN resolves to v5 (v6 since decision 0038, U-CON-12) and the BSE URN to v3; v5 selects exactly the paths of LLD 13.2 and maps `guarantees` to `security_guarantees`; v3 selects `sc_name` as `security_short_name`; the earlier versions' content hashes are unchanged. Delivered by D-1b for NSDL: `NsdlV5ContractTest` (the URN resolves to v5; v5 holds the v4 paths plus exactly the added ones and `guarantees`; only the three guarantor text fields withhold; the pinned SHA-256 of the shipped v4 files). The same test pins the SHA-256 of the shipped BSE v2 files. The v2 and v4 files stay in `contracts/` unedited and `scripts/check_contracts.rb` expects all eight contracts (ten since the reported-trades pair of D-1b1). The BSE v3 selection check is in `YamlContractLoaderTest`. | 13.1, 13.2, 2.2 |
 
 ### CSV stage 1 (`canonical.csv`)
 
@@ -316,7 +316,7 @@ Extended by decision 0033: U-SCR-15 (the holder takes a `DataGenerationSource`; 
 
 ### Schedule repair (`bondyield`, `screener`, `contract`, `mapping`, decision 0038)
 
-IDs reserved. Delivering tasks of the schedule-repair plan:
+T1 is delivered (`NsdlV6ContractTest`, `ContractValidatorTest`, `SecurityFieldMapperTest`, `NsdlProcessingIT`, `ReadmitStoredJobsIT`, `ScheduleRepairMigrationIT`; I-DB-20 without T2's upsert case); the other IDs are reserved. Delivering tasks of the schedule-repair plan:
 
 | Task | IDs |
 |---|---|
@@ -329,7 +329,7 @@ IDs reserved. Delivering tasks of the schedule-repair plan:
 
 | ID | Case | LLD |
 |---|---|---|
-| U-CON-12 | NSDL contract v6 loads with the ten term scalars and extracts them; `-`, `N.A.` and blank give no update | 28.1 |
+| U-CON-12 | NSDL contract v6 loads with the ten term scalars and extracts them; `-`, `N.A.` and blank give no update; one scalar path may be read once per type | 28.1 |
 | U-MAP-10 | Mapping v6 maps the terms to the security | 28.1 |
 | U-YLD-60 | Frequency and rate parsing: each class, hyphenated and joined forms (`HALF-YEARLY`, `SEMI-ANNUALLY`, `SEMIANNUAL`), `QUARTERLY ... EVERY YEAR`, `THRICE`, none, over 500 characters; one rate, `(7.04/7.54)%`, two categories | 28.1 |
 | U-YLD-61 | Each exclusion of 28.2 leaves the existing cash flows unchanged (incomplete terms, reset text, partial, `OTHER`, premium, redemption below face, stored premium text, no `redemption_type` with an excess, an excess with interest due from `F − 14` to `F`, scaled, partial-as-final, cumulative, perpetual, STRPP, compounding, face differs, moved payment, existing reason) | 28.2 |

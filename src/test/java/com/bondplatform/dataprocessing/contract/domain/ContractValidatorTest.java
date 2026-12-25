@@ -38,6 +38,22 @@ class ContractValidatorTest {
     assertThat(validator.problemsIn(contract)).containsExactly("duplicate field 'isin'");
   }
 
+  // U-CON-12: couponRate is read as a percent and as its text
+  @Test
+  void oneScalarPathMayBeReadOncePerType() {
+    SourceContract contract =
+        new SourceContract.Json(
+            new ContractId("sample-json", "v1"),
+            DATASET,
+            100,
+            List.of(
+                new JsonField("rate", "$.couponRate", FieldType.PERCENT, false),
+                new JsonField("rate_text", "$.couponRate", FieldType.TEXT, false)),
+            List.of());
+
+    assertThat(validator.problemsIn(contract)).isEmpty();
+  }
+
   @Test
   void duplicateJsonNamesAndPathsAreReported() {
     JsonField issuer = new JsonField("issuer_name", "$.issuerName", FieldType.TEXT, false);

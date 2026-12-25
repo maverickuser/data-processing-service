@@ -3,7 +3,7 @@
 | Document | Role | Authority |
 |---|---|---|
 | [specs/structured-file-processing-lld.md](specs/structured-file-processing-lld.md) | Low-level design | Authoritative for behaviour. Its sections agree; a contradiction between them is a defect to fix |
-| [../contracts/](../contracts) | The YAML processing contracts: two stages per dataset, with the shipped NSDL v4 files kept beside v5 | Authoritative for field paths, rules, and mappings; override the YAML snippets in LLD section 6 |
+| [../contracts/](../contracts) | The YAML processing contracts: two stages per dataset, with the shipped NSDL v4 and v5 files kept beside v6 | Authoritative for field paths, rules, and mappings; override the YAML snippets in LLD section 6 |
 | [specs/data-processing-service-openapi.yaml](specs/data-processing-service-openapi.yaml) (and `.json`) | Submission API, shared with data-fetch-service | Authoritative for `POST /v1/event-ingestions` |
 | [specs/data-processing-service-read-openapi.yaml](specs/data-processing-service-read-openapi.yaml) (and `.json`) | Public read API | Authoritative for the six `GET` endpoints and, since 1.1.0, the two screener endpoints (decision 0011) |
 | [specs/bond-screener-webapp-hld.md](specs/bond-screener-webapp-hld.md) | High-level design of the bond screener across this repository and bond-screener-web | Authoritative for the cross-repository design of that feature; the LLD is authoritative for this service's behaviour |
