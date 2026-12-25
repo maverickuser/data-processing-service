@@ -3843,7 +3843,7 @@ Decision 0039. Read-time only: nothing here is stored, and `ytm`, `yieldToMaturi
 | Type | Responsibility |
 |---|---|
 | `screener.domain.NoYieldExplainer` | Port: given a `NoYieldFacts`, returns the sentence, never `null` |
-| `screener.domain.NoYieldFacts` | ISIN, the `xirr` reason, scheduled cash flows, allotment and redemption dates, coupon rate, perpetual text, and of the latest summary its price date, face value and record's settlement date, clean price, dirty price, price basis and source and schedule repair |
+| `screener.domain.NoYieldFacts` | ISIN, the `xirr` reason, scheduled cash flows, allotment and redemption dates, coupon rate, perpetual text, whether an NSDL record is stored, the as-of date, and of the latest summary its price date, face value and record's settlement date, clean price, dirty price, price basis and source and schedule repair |
 | `bondyield.domain.NoYieldRules` | Implements the port with the rules below, over `ResolvedPayments` and `YieldCashFlows`; pure |
 
 `ScreenerRowBuilder` and `GetScreenerBondDetail` call the port when the headline reason is set; `BondYieldConfiguration` declares the bean. No new dependency edge: `bondyield.domain` already depends on `screener.domain`, and `screener` still not on `bondyield` (U-ARCH-02 family).
@@ -3858,30 +3858,32 @@ The first rule that matches wins; rule numbers are not stored or sent. `S` is th
 | 2 | `NO_CASH_FLOWS`, `INCONSISTENT_SCHEDULE`, `MISSING_FUTURE_AMOUNTS`, `OUT_OF_RANGE` | perpetual: `perpetual_in_nature` is `Yes` (trimmed, case ignored), or the redemption date is in year 9999 | This is a perpetual bond with no fixed repayment date, so a yield to maturity does not exist. |
 | 3 | `NO_CASH_FLOWS` | an NSDL record is stored for the bond | The depository (NSDL) has not published a payment schedule for this bond. |
 | 4 | `NO_CASH_FLOWS` | no NSDL record is stored | We do not have this bond's details from the depository (NSDL) yet, so a yield can't be worked out. |
-| 5 | `MATURED` | redemption date after `S`, and a redemption due after `S` has a record date at or before `S` | This bond repays on {redemption} and the cut-off date to receive that payment has passed, so a new buyer gets no payments. |
-| 6 | `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | no payment is due after `S`, and the stored redemption date is after `S` | The published payment schedule has no future payments, although the bond has not yet matured. |
-| 7 | `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | no payment is due after `S`, and no redemption date is stored | The published payment schedule has no future payments. |
+| 5 | `MATURED` | redemption date after `S` and after the as-of date, no kept payment, and a redemption due after `S`, within 14 days of the redemption date, has a record date at or before `S` | This bond repays on {redemption} and the cut-off date to receive that payment has passed, so a new buyer gets no payments. |
+| 6 | `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | no payment is due after `S` or after the as-of date, and the stored redemption date is after the as-of date | The published payment schedule has no future payments, although the bond has not yet matured. |
+| 7 | `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | no payment is due after `S` or after the as-of date, and no redemption date is stored | The published payment schedule has no future payments. |
 | 8 | `OUT_OF_RANGE`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | the bond is not cumulative at `S` (section 24.3, step 3) and a kept interest amount is at least `F` | NSDL's schedule shows an interest payment as large as the bond's face value, which cannot be right, so no yield can be worked out. |
 | 9 | `MISSING_FUTURE_AMOUNTS` | no kept payment has an amount | The depository (NSDL) lists the payment dates but not the amounts, so we cannot work out a yield without guessing. |
-| 10 | `MISSING_FUTURE_AMOUNTS` | no kept payment is a redemption | NSDL's schedule does not list the repayment of the bond's principal, so no yield can be worked out. |
+| 10 | `MISSING_FUTURE_AMOUNTS` | no payment due after `S` is a redemption | NSDL's schedule does not list the repayment of the bond's principal, so no yield can be worked out. |
 | 11 | `MISSING_FUTURE_AMOUNTS` | every kept amount known and the kept redemptions total below half of `F` | NSDL lists a repayment of only ₹{redeemed} on a bond with a face value of ₹{F}, so the repayment amount looks incomplete. |
 | 12 | `INCONSISTENT_SCHEDULE` | the kept redemptions total more than five times `F` | NSDL's amounts do not look like amounts for one bond, so no yield can be worked out. |
-| 13 | `INCONSISTENT_SCHEDULE` | no kept full redemption; every kept partial redemption has an amount, and their total differs from `F` by more than ₹0.01 for each of them | NSDL lists repayments of ₹{redeemed} in instalments on a bond with a face value of ₹{F}. They do not match, so no yield can be worked out. |
-| 14 | `INCONSISTENT_SCHEDULE` | no kept full redemption, and no partial one the calculation accepts as final (section 24.3, step 5.3) | NSDL's schedule does not show a final repayment of this bond, so no yield can be worked out. |
-| 15 | `INCONSISTENT_SCHEDULE` | a kept payment is due after the final repayment | NSDL's schedule has a payment dated after the bond has been repaid, so it cannot be relied on. |
+| 13 | `INCONSISTENT_SCHEDULE` | at least one kept partial redemption and no kept full one; every kept partial redemption has an amount, their total differs from `F` by more than ₹0.01 for each of them, and no redemption due after `S` goes to the seller | NSDL lists repayments of ₹{redeemed} in instalments on a bond with a face value of ₹{F}. They do not match, so no yield can be worked out. |
+| 14 | `INCONSISTENT_SCHEDULE` | no full redemption in the resolved set, and no partial one the calculation accepts as final (section 24.3, step 5.3) | NSDL's schedule does not show a final repayment of this bond, so no yield can be worked out. |
+| 15 | `INCONSISTENT_SCHEDULE` | a kept payment is due after the final repayment | NSDL's schedule has a payment dated after the bond's final repayment, so it cannot be relied on. |
 | 16 | `INCONSISTENT_SCHEDULE` | the final repayment is more than 14 days from the redemption date | NSDL's schedule ends on {final}, but the bond's repayment date is {redemption}, so the payment dates cannot be relied on. |
-| 17 | `INCONSISTENT_SCHEDULE` | `F` stored, and several kept full redemptions that fail the instalment check of step 5.5 | NSDL's listed repayments do not add up to the bond's face value, so no yield can be worked out. |
-| 18 | `OUT_OF_RANGE` | no coupon date (section 24.3, step 3), coupon rate 0 or not stored, and `T` below `{close}` | This bond pays no interest, and NSDL lists only ₹{T} still to be paid, below its last traded price (₹{close} on {priceDate}). The maturity amount looks unpublished, so no yield can be worked out. |
+| 17 | `INCONSISTENT_SCHEDULE` | `F` stored, several kept full redemptions that fail the instalment check of step 5.5, and their kept redemption total is not `F` | NSDL's listed repayments do not add up to the bond's face value, so no yield can be worked out. |
+| 18 | `OUT_OF_RANGE` | no coupon date (section 24.3, step 3), coupon rate 0 or not stored, and `T` below `{close}` | NSDL lists no interest payments for this bond, and only ₹{T} still to be paid, below its last traded price (₹{close} on {priceDate}). The maturity amount looks unpublished, so no yield can be worked out. |
 | 19 | `OUT_OF_RANGE` | dirty price below `T` (so the yield is above 50%) | The last trade (₹{close} on {priceDate}) is so far below the ₹{T} NSDL's schedule lists as still to be paid that the yield would be above 50% a year, too extreme to be a reliable figure. |
 | 20 | `OUT_OF_RANGE` | dirty price above `T`, basis `CLEAN` from `DEFAULT`, clean price below `T` | The last traded price (₹{close} on {priceDate}) may already include interest, but the trading record cannot show that, so we do not show a yield. |
-| 21 | `OUT_OF_RANGE` | dirty price above `T`, basis `CLEAN` proven, clean price below `T` | The last traded price (₹{close} on {priceDate}) plus the interest owed to the seller is more than the ₹{T} NSDL's schedule lists as still to be paid, so there is no positive yield. |
-| 22 | `OUT_OF_RANGE` | dirty price above `T`, otherwise | At the last traded price (₹{close} on {priceDate}) you would pay more than the ₹{T} NSDL's schedule lists as still to be paid, so there is no positive yield. |
+| 21 | `OUT_OF_RANGE` | dirty price above `T`, basis `CLEAN` proven, clean price below `T` | The last traded price (₹{close} on {priceDate}) plus the interest owed to the seller is more than the ₹{T} NSDL's schedule lists as still to be paid, so the yield worked out from NSDL's figures is negative, and we do not show it. |
+| 22 | `OUT_OF_RANGE` | dirty price above `T`, otherwise | At the last traded price (₹{close} on {priceDate}) you would pay more than the ₹{T} NSDL's schedule lists as still to be paid, so the yield worked out from NSDL's figures is negative, and we do not show it. |
 
+- **The as-of date** is the copy's, and on details the request's (IST). "Not yet matured" and "repays on" compare the redemption date with it, not with `S`.
+- Rules 8 to 22 need a kept payment. A quotient of a scaled amount with more than 4 decimals is shown to the paisa.
 - **The resolved set.** Every rule reads the one set the calculation uses (section 24.3): `ResolvedPayments.of` the flows, then scaled to one bond where step 5.0 proves the schedule issue-level for `S` and `F`. Kept payments are that set's payments due after `S` whose record date is after `S` or not stored. `F` is the latest summary's face value; a rule that names `F` needs it stored and above 0. `{redeemed}` is the kept redemption total.
 - **NSDL record stored** means any of `security_name`, `issuer_name`, `instrument_type`, `allotment_date` or `redemption_date` is set, or the bond has a scheduled cash flow (a bhavcopy writes only the coupon rate).
 - `T` is the sum of the cash flows `YieldCashFlows.build` gives for the record's settlement date, price and face value, plus, for each adjustment of a stored repair due after `S` whose record date is after `S` or absent, the coupon used less the published coupon (section 28.4). If the build gives a reason, rules 18 to 22 do not apply.
 - `dirty price` and `clean price` are the record's. `{close}` is the price BSE quoted: the clean price on a `CLEAN` basis, otherwise the dirty price. A dirty price equal to `T` uses the fallback.
-- Rules 19 to 22 append " The next payment goes to the seller, not to you." when a payment due after `S` has a record date at or before `S`.
+- Rules 19 to 22 append " The next payment goes to the seller, not to you." when the first payment due after `S` has a record date at or before `S` and is due after the as-of date.
 
 | Reason | Fallback sentence (no rule above applies, a needed value is missing, or the rules fail) |
 |---|---|
@@ -3889,7 +3891,7 @@ The first rule that matches wins; rule numbers are not stored or sent. `S` is th
 | `MATURED` | This bond has no payment left for a new buyer to receive. |
 | `NO_CASH_FLOWS` | No payment schedule is on record for this bond, so a yield can't be worked out. |
 | `MISSING_FUTURE_AMOUNTS` | NSDL has not published all the future payment amounts, and we do not estimate them. |
-| `INCONSISTENT_SCHEDULE` | NSDL's payment schedule for this bond contradicts itself or the bond's details, so no yield is shown. |
+| `INCONSISTENT_SCHEDULE` | We could not work out a yield from NSDL's payment schedule for this bond and its details, so no yield is shown. |
 | `IRREGULAR_SCHEDULE` | The payments are not at a regular interval, so this yield is not worked out. |
 | `NOT_CONVERGED` | No yield could be worked out from this price. |
 | `OUT_OF_RANGE` | The last traded price gives a yield outside the range we show, so it is not shown. |

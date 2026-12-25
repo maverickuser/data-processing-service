@@ -359,7 +359,7 @@ Reserved. T1: U-YLD-80 to U-YLD-83. T2: U-SCR-70, U-SCR-71, I-READ-21, I-SCR-31.
 
 | ID | Case | LLD |
 |---|---|---|
-| U-YLD-80 | Rules 1 to 7 and 9 to 17, one real-shaped schedule each, exact sentence; no NSDL record; a matured bond without a record-dated redemption falls back; no redemption date never says "not yet matured"; a `NULL` perpetual flag; rule 17 needs `F`; order: perpetual beats no-schedule, an implausible interest amount beats a price rule | 29.2 |
+| U-YLD-80 | Rules 1 to 7 and 9 to 17, one real-shaped schedule each, exact sentence; rule 13 needs a kept partial redemption; "not yet matured" is judged against the as-of date; no NSDL record; a matured bond without a record-dated redemption falls back; no redemption date never says "not yet matured"; a `NULL` perpetual flag; rule 17 needs `F`; order: perpetual beats no-schedule, an implausible interest amount beats a price rule | 29.2 |
 | U-YLD-81 | Rules 8 and 18 to 22: a cumulative bond with interest of at least `F` does not match rule 8; an issue-level schedule is judged on scaled amounts; a no-coupon bond priced above the maturity amount; above 50%, unproven and proven interest, price above payments, dirty equal to `T`, the seller suffix, a stored repair adjusting `T` | 29.2 |
 | U-YLD-82 | Every `YieldReason` has a fallback; a missing record value or a refused build falls back; a shown yield is never asked | 29.2 |
 | U-YLD-83 | A rule that throws gives the fallback and the WARN, without amounts | 29.5 |
