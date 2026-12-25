@@ -3695,7 +3695,7 @@ Task order and merge conditions are in the plan; the cross-repository order is t
 
 ## 28. Schedule repair
 
-Proposed design (decision 0038; [HLD](schedule-repair-hld.md); [plan](../plans/active/schedule-repair.md)). It takes the next free calculation version at merge, expected 6. Term storage (28.1, task T1), the stored repair and the read fields (28.4, tasks T2 and T3) are built; nothing writes a repair yet, and wherever sections 20, 22 and 24 describe the rest of decision 0038, that behaviour is planned until tasks T4 to T6 merge. It does not wait for decision 0034 or 0037: each takes a following version when it merges, and decision 0034 then adds its own clauses to section 28.2.
+Proposed design (decision 0038; [HLD](schedule-repair-hld.md); [plan](../plans/active/schedule-repair.md)). It takes the next free calculation version at merge, expected 6. Term storage (28.1, task T1), the stored repair and the read fields (28.4, tasks T2 and T3) are built; the term parsing, the conditions of 28.2 and the check of 28.3 (task T4) are built but not called; nothing writes a repair yet, and wherever sections 20, 22 and 24 describe the rest of decision 0038, that behaviour is planned until tasks T5 and T6 merge. It does not wait for decision 0034 or 0037: each takes a following version when it merges, and decision 0034 then adds its own clauses to section 28.2.
 
 ### 28.1 Terms
 
@@ -3717,8 +3717,8 @@ NSDL contract v6 adds these scalars (all `text`, stored on `securities` as nulla
 
 The stored `coupon_type` must not be `Compounding`. Text comparisons trim and ignore case. A frequency or rate text longer than 500 characters is not parsed (incomplete): the patterns are for short terms. The stored texts need no column limit: they are bounded by the file limit of the source contract, and are never sent or logged.
 
-- **Frequency `m`.** Hyphens read as spaces. Classes, whole words: 12 (`MONTHLY`, `TWELVE TIMES`, `EVERY MONTH`, `EACH MONTH`), 4 (`QUARTERLY`, `QUARTER BASIS`, `FOUR TIMES`), 2 (`HALF YEARLY`, `HALFYEARLY`, `SEMI ANNUAL`, `SEMI ANNUALLY`, `SEMIANNUAL`, `SEMIANNUALLY`, `TWICE A YEAR`), 1 (`ANNUAL`, `ANNUALLY`, `ONCE A YEAR`, `EVERY YEAR`, `EACH YEAR`). Class 2 phrases are removed before class 1 is matched; `EVERY YEAR` and `EACH YEAR` count only when no other class matches. Exactly one class, and no `THRICE`: that `m`. Otherwise the terms are incomplete.
-- **Rates.** Every number token of the text. One distinct value above 0 and below 50: the single rate (`8.88% (REFER REMARKS)` is 8.88). Several: **not single** (`(7.04/7.54)%`, `8.1% ... 0.2% additn`). None: incomplete. A single rate is also **not single** when the stored `coupon_rate_value` (section 15.3, which may be the bhavcopy's) differs from it.
+- **Frequency `m`.** Hyphens read as spaces. Classes, whole words: 12 (`MONTHLY`, `TWELVE TIMES`, `EVERY MONTH`, `EACH MONTH`), 4 (`QUARTERLY`, `QUARTER BASIS`, `FOUR TIMES`), 2 (`HALF YEARLY`, `HALFYEARLY`, `SEMI ANNUAL`, `SEMI ANNUALLY`, `SEMIANNUAL`, `SEMIANNUALLY`, `TWICE A YEAR`), 1 (`ANNUAL`, `ANNUALLY`, `ONCE A YEAR`, `EVERY YEAR`, `EACH YEAR`). Class 2 phrases are removed before class 1 is matched; `EVERY YEAR` and `EACH YEAR` count only when no other class matches. Exactly one class, no `THRICE` and no `BI` prefix (`BI-ANNUAL`, `BI-MONTHLY`): that `m`. Otherwise the terms are incomplete.
+- **Rates.** Every number token of the text. One distinct value above 0 and below 50: the single rate (`8.88% (REFER REMARKS)` is 8.88). Several: **not single** (`(7.04/7.54)%`, `8.1% ... 0.2% additn`). None: incomplete. A single rate is also **not single** when the stored `coupon_rate_value` (section 15.3, which may be the bhavcopy's) differs from it. An absent stored rate is not a different one, but it confirms nothing: no repair (28.3).
 
 ### 28.2 Which bonds are checked
 
@@ -3758,7 +3758,7 @@ The first row that applies ("final" is the final coupon date):
 
 **A repair needs both** (else the outcome is the mismatch shown, and no yield):
 
-- the rate confirmed by the latest published coupon, other than the one being corrected, whose period from its previous coupon date is within `g` of `L`: it is within `t` of `full` or pro rata (`RATE_NOT_CONFIRMED`, also when there is none);
+- the rate confirmed by the stored `coupon_rate_value` (decision 0038: absent, it is `RATE_NOT_CONFIRMED`, so no payment is added or altered) and by the latest published coupon, other than the one being corrected, whose period from its previous coupon date is within `g` of `L`: it is within `t` of `full` or pro rata (`RATE_NOT_CONFIRMED`, also when there is none);
 - for each coupon **added after `S`**, a record date (one added on or before `S` is never a cash flow and needs none): its due date less the offset `due date − record date` of the latest published `INTEREST` payment that has a record date, an offset from 0 to 60 days (`NO_RECORD_DATE`). A corrected coupon keeps its own record date; one split out of a redemption takes the redemption's.
 
 **Added dates on or before `S`** are inserted too, as coupon dates: they are never cash flows (step 4), but accrual (24.4), the cumulative test and street periods must see them. An added coupon after `S` whose record date is on or before `S` is ex-interest, like any payment.
@@ -3766,6 +3766,20 @@ The first row that applies ("final" is the final coupon date):
 With a rate that is **not single**: amounts are not judged, except that a missing date (a gap, or a coupon of 0 on `F`) and a final coupon within `t` of a full coupon at any stated number on a period shorter than `L − g` are mismatch `RATE_NOT_SINGLE`; other date cases are as above.
 
 Any mismatch refuses the whole summary (`SCHEDULE_DIFFERS_FROM_TERMS` for all three figures, the earliest mismatching date recorded); nothing is repaired in part.
+
+How the check reads the cases the table leaves open:
+
+- The bound of one full coupon on an excess redemption (28.2, condition 5) uses the largest stated rate.
+- Rate not single, long final period: pro rata at any stated rate agrees; otherwise a whole gap, or an off-grid stub at any stated rate, is `RATE_NOT_SINGLE`; otherwise `LONG_PERIOD`.
+- Rate not single, a coupon of 0 on `F`: `RATE_NOT_SINGLE` whatever the period's length.
+- The stated rates are the numbers of the text only, also when the stored rate differs.
+- `RATE_NOT_CONFIRMED` (dated at the earliest adjustment) and `NO_RECORD_DATE` (at the earliest added date needing one) compete by date with judged mismatches; on a tie the judged one comes first, then `RATE_NOT_CONFIRMED`.
+- A mismatch's expected coupon is set only for `COUPON_AMOUNT`: the full coupon, or the stub on a short final period.
+- An `INTEREST` row of amount 0 is not a coupon date, but is an `INTEREST` payment due from `F − 14` to `F` (28.2, condition 5).
+- The perpetual year (28.2, condition 3) is read on both `F` and `redemption_date`.
+- A coupon of 0 never agrees and never fills a gap, even when a full coupon is within `t` of it.
+- A frequency text with a `BI` prefix (`BI-ANNUAL`, `BI-MONTHLY`) is incomplete terms.
+- An excess above one full coupon is a premium, so with a long final period paid inside the redemption the whole bond is not checked, no date of it; a long final period is judged only on its own `INTEREST` row.
 
 A repaired set replaces the resolved payments, like step 5.0's scaling. A correction of a coupon inside the redemption splits it: the redemption becomes the face value (its principal, never less) and an `INTEREST` payment carries the corrected coupon. A coupon added on `F` is a new `INTEREST` payment; the redemption stays as published. A coupon on its own row is changed there and the redemption is untouched.
 
