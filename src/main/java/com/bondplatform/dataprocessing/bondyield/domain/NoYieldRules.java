@@ -41,6 +41,7 @@ public final class NoYieldRules implements NoYieldExplainer {
   private static final BigDecimal TOLERANCE_PER_PARTIAL = new BigDecimal("0.01");
   private static final long REDEMPTION_TOLERANCE_DAYS = 14;
   private static final int PERPETUAL_YEAR = 9999;
+  private static final int LAST_REAL_YEAR = 2100;
   private static final int LONGEST_EXACT_SCALE = 4;
   private static final String SELLER = " The next payment goes to the seller, not to you.";
 
@@ -104,7 +105,9 @@ public final class NoYieldRules implements NoYieldExplainer {
     boolean perpetual =
         (text != null && text.strip().equalsIgnoreCase("Yes"))
             || (redemption != null && redemption.getYear() == PERPETUAL_YEAR);
-    return perpetual
+    // a real repayment date is shown on the page, so "no fixed repayment date" would contradict it
+    boolean dated = redemption != null && redemption.getYear() <= LAST_REAL_YEAR;
+    return perpetual && !dated
         ? Optional.of(
             "This is a perpetual bond with no fixed repayment date, so a yield to maturity does "
                 + "not exist.")

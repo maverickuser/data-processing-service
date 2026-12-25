@@ -136,16 +136,22 @@ class NoYieldRulesTest {
 
   @Test
   void statesPerpetualBeforeMissingSchedule() {
-    String sentence =
+    final String sentence =
         "This is a perpetual bond with no fixed repayment date, so a yield to maturity does not "
             + "exist.";
     Bond flagged = new Bond(YieldReason.NO_CASH_FLOWS);
     flagged.perpetual = " yes ";
+    flagged.redemption = null;
     Bond dated = new Bond(YieldReason.OUT_OF_RANGE);
     dated.redemption = LocalDate.of(9999, 12, 31);
 
     assertThat(explain(flagged)).isEqualTo(sentence);
     assertThat(explain(dated)).isEqualTo(sentence);
+    flagged.redemption = LocalDate.of(2101, 1, 1);
+    assertThat(explain(flagged)).isEqualTo(sentence);
+    // flagged perpetual, but a real repayment date is stored and shown
+    flagged.redemption = LocalDate.of(2100, 12, 31);
+    assertThat(explain(flagged)).doesNotContain("perpetual");
   }
 
   @Test

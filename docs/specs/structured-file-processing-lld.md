@@ -3855,7 +3855,7 @@ The first rule that matches wins; rule numbers are not stored or sent. `S` is th
 | # | Reason | Condition (kept, `F` and the resolved set: see below the table) | `noYieldReason` |
 |---|---|---|---|
 | 1 | `SCHEDULE_DIFFERS_FROM_TERMS` | a stored mismatch | the `scheduleNote.text` of section 28.4 |
-| 2 | `NO_CASH_FLOWS`, `INCONSISTENT_SCHEDULE`, `MISSING_FUTURE_AMOUNTS`, `OUT_OF_RANGE` | perpetual: `perpetual_in_nature` is `Yes` (trimmed, case ignored), or the redemption date is in year 9999 | This is a perpetual bond with no fixed repayment date, so a yield to maturity does not exist. |
+| 2 | `NO_CASH_FLOWS`, `INCONSISTENT_SCHEDULE`, `MISSING_FUTURE_AMOUNTS`, `OUT_OF_RANGE` | perpetual: `perpetual_in_nature` is `Yes` (trimmed, case ignored), or the redemption date is in year 9999; and in either case no real redemption date is stored (none, or one after year 2100) | This is a perpetual bond with no fixed repayment date, so a yield to maturity does not exist. |
 | 3 | `NO_CASH_FLOWS` | an NSDL record is stored for the bond | The depository (NSDL) has not published a payment schedule for this bond. |
 | 4 | `NO_CASH_FLOWS` | no NSDL record is stored | We do not have this bond's details from the depository (NSDL) yet, so a yield can't be worked out. |
 | 5 | `MATURED` | redemption date after `S` and after the as-of date, no kept payment, and a redemption due after `S`, within 14 days of the redemption date, has a record date at or before `S` | This bond repays on {redemption} and the cut-off date to receive that payment has passed, so a new buyer gets no payments. |
