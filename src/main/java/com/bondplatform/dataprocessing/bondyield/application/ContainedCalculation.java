@@ -3,6 +3,7 @@ package com.bondplatform.dataprocessing.bondyield.application;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.MaturityProximityRule;
+import com.bondplatform.dataprocessing.bondyield.domain.NegativeYieldRule;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
 import com.bondplatform.dataprocessing.bondyield.domain.SettlementDate;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
@@ -20,13 +21,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Runs the pure yield calculation of each summary, then the proximity rule of {@link
- * MaturityProximityRule} (decision 0032), so that a defect in one bond never fails a publication
- * (LLD sections 24.7 and 24.9). Any {@link RuntimeException} from the calculator or the rule, or
- * from building a record (an invariant violation), gives that summary the {@code CALCULATION_ERROR}
- * record and the rest compute. An {@link Error} is not caught. Only the calculation is inside: it
- * calls no port, so a database failure is never caught here. Stateless; the failures of one call
- * are local to it.
+ * Runs the pure yield calculation of each summary, then {@link NegativeYieldRule} (decision 0035)
+ * and the proximity rule of {@link MaturityProximityRule} (decision 0032), so that a defect in one
+ * bond never fails a publication (LLD sections 24.7 and 24.9). Any {@link RuntimeException} from
+ * the calculator or a rule, or from building a record (an invariant violation), gives that summary
+ * the {@code CALCULATION_ERROR} record and the rest compute. An {@link Error} is not caught. Only
+ * the calculation is inside: it calls no port, so a database failure is never caught here.
+ * Stateless; the failures of one call are local to it.
  */
 public class ContainedCalculation {
 
@@ -62,8 +63,9 @@ public class ContainedCalculation {
       try {
         records.add(
             MaturityProximityRule.applyTo(
-                calculator.calculate(
-                    summary, inputs.getOrDefault(summary.isin(), NO_INPUTS), decision)));
+                NegativeYieldRule.applyTo(
+                    calculator.calculate(
+                        summary, inputs.getOrDefault(summary.isin(), NO_INPUTS), decision))));
       } catch (RuntimeException failure) {
         failures.compute(summary.isin(), (isin, seen) -> Failure.add(seen, summary, failure));
         records.add(

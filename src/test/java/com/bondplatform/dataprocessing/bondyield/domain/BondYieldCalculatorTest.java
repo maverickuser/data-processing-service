@@ -411,7 +411,7 @@ class BondYieldCalculatorTest {
   void cleanBasisStoresTheCloseAsCleanAndAddsTheAccruedInterest() {
     BondYieldRecord stored = calculate("100.00", bond());
 
-    assertThat(stored.calculationVersion()).isEqualTo(4);
+    assertThat(stored.calculationVersion()).isEqualTo(5);
     assertThat(stored.priceBasis()).isEqualTo(PriceBasis.CLEAN);
     assertThat(stored.priceBasisSource()).isEqualTo(PriceBasisSource.DEFAULT);
     assertThat(stored.cleanPrice()).isEqualByComparingTo("100.00");
@@ -516,8 +516,8 @@ class BondYieldCalculatorTest {
     BondYieldRecord available = calculate("99.00", partialOnly());
     BondYieldRecord outOfRange = calculate("20.00", partialOnly());
 
-    assertThat(BondYieldCalculator.VERSION).isEqualTo(4);
-    assertThat(available.calculationVersion()).isEqualTo(4);
+    assertThat(BondYieldCalculator.VERSION).isEqualTo(5);
+    assertThat(available.calculationVersion()).isEqualTo(5);
     assertThat(available.xirr().reason()).isNull();
     assertThat(available.partialAsFinal()).isTrue();
     assertThat(outOfRange.xirr().reason()).isEqualTo(YieldReason.OUT_OF_RANGE);
@@ -601,6 +601,6 @@ class BondYieldCalculatorTest {
         calculator.calculate(
             prices(null, "1000", "100000.00"), bond(), PriceBasisDecision.cleanDefault());
     assertThat(vwapOnly.finalRedemptionDate()).isEqualTo(date("2028-01-15"));
-    assertThat(BondYieldCalculator.VERSION).isEqualTo(4);
+    assertThat(BondYieldCalculator.VERSION).isEqualTo(5);
   }
 }

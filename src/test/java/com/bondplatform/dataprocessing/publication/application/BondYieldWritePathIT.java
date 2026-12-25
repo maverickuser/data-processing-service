@@ -112,7 +112,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(4);
+    assertThat(alpha.get("calculation_version")).isEqualTo(5);
     assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
     assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
@@ -121,6 +121,33 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("computed_at")).isNotNull();
     assertThat(yieldRow(BETA, DAY1)).containsEntry("xirr_reason", "NO_CASH_FLOWS");
     assertThat(jobStatus(job)).isEqualTo("COMPLETED");
+  }
+
+  // I-YLD-18 (decision 0035): a close above what is left to be paid stores no shown yield
+  @Test
+  void negativeYieldsAreStoredAsOutOfRange() {
+    ClaimedJob nsdlJob = startNsdl("run_n1");
+    nsdl.publish(nsdlJob, nsdlDetails(nsdlJob, ALPHA, true), FILES, JobStatus.COMPLETED, 0);
+    ClaimedJob job = startBhavcopy("run_b1", DAY1);
+
+    PublishedSummaries published =
+        bhavcopy.publish(
+            job, List.of(summary(job, ALPHA, DAY1, "BSE", "115.00")), List.of(), outcome());
+
+    assertThat(published.yields().counts().byOutcome())
+        .containsExactly(Map.entry("OUT_OF_RANGE", 1));
+    Map<String, Object> alpha = yieldRow(ALPHA, DAY1);
+    assertThat(alpha.get("calculation_version")).isEqualTo(5);
+    for (String figure : List.of("xirr", "street_yield")) {
+      assertThat((BigDecimal) alpha.get(figure))
+          .as(figure)
+          .isNegative()
+          .isGreaterThan(new BigDecimal("-0.05"));
+      assertThat(alpha.get(figure + "_reason")).as(figure).isEqualTo("OUT_OF_RANGE");
+    }
+    // the volume-weighted price is 100, so its own yield is positive and stays shown
+    assertThat((BigDecimal) alpha.get("vwap_yield")).isPositive();
+    assertThat(alpha.get("vwap_yield_reason")).isNull();
   }
 
   // I-YLD-02: bhavcopy; a failure after the records are written rolls everything back
@@ -451,7 +478,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .isEqualByComparingTo("14.13");
     assertThat(yieldRow(LOW, DAY1)).containsEntry("xirr_reason", "MISSING_FUTURE_AMOUNTS");
     assertThat(yieldRow(OUTSIDE, DAY1)).containsEntry("xirr_reason", "INCONSISTENT_SCHEDULE");
-    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(4);
+    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(5);
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
     String recorded =
         output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
@@ -525,7 +552,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
   private void assertNearAndFar() {
     Map<String, Object> near = yieldRow(NEAR, DAY1);
     Map<String, Object> far = yieldRow(FAR, DAY1);
-    assertThat(near.get("calculation_version")).isEqualTo(4);
+    assertThat(near.get("calculation_version")).isEqualTo(5);
     for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
       assertThat(near.get(figure)).as(figure).isNotNull();
       assertThat(near.get(figure + "_reason")).as(figure).isEqualTo("TOO_CLOSE_TO_MATURITY");

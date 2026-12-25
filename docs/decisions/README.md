@@ -39,6 +39,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0031 — Yield calculation version 3: partial redemption as final, issue-level amounts scaled, low redemption total](0031-partial-redemption-as-final.md)
 - [0032 — Too close to maturity: no yield within 91 days of the final redemption](0032-too-close-to-maturity.md)
 - [0033 — Reload the screener copies after a yield recompute](0033-reload-screener-copies-after-recompute.md)
+- [0035 — No negative yield is shown](0035-no-negative-yield.md)
 
 ## Template
 

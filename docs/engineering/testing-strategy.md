@@ -288,6 +288,12 @@ IDs reserved by the yield-near-maturity design (G2 passed 2026-12-24). Each ID h
 
 Extended: U-YLD-14 (`YieldRangeTest` pins the eleven `YieldReason` constants), U-YLD-13 (`YieldCountsTest` and the log-line tests: `logFields()` prints `tooCloseToMaturity` after `calculationError`, 0 when none; the lines carry no price or yield).
 
+### No negative yield (`bondyield`, decision 0035)
+
+| ID | Case | LLD |
+|---|---|---|
+| U-YLD-49 | `NegativeYieldRuleTest`, `ContainedCalculationTest`, `PriceBasisUnderNegativeYieldTest`: each of the three figures below zero (the smallest stored step included) becomes `OUT_OF_RANGE` with its value kept; zero and positive values and every figure with a reason are unchanged; `ContainedCalculation` applies it, counts it under `OUT_OF_RANGE`, and `TOO_CLOSE_TO_MATURITY` wins within 91 days; `VERSION` 5; the price basis of a bond whose `CLEAN` XIRR is negative and whose `DIRTY` XIRR is near the coupon stays `CLEAN`/`DEFAULT` | 24.6, 26.4 |
+
 ### Screener copy refresh after a recompute (`screener`, `bondyield`, decision 0033)
 
 | ID | Case | LLD |
@@ -481,6 +487,7 @@ Extended: U-YLD-06 (real-bond fixtures gain the decided basis and the AC-4 and A
 |---|---|---|
 | I-SCR-23 | Spring Boot over PostgreSQL as `processing_reader`, controlled clock (AC-1 to AC-3): a yield row is changed and the counter advanced; a list request before 30 seconds serves the old yield, one after serves the new; without an advance no reload happens; with the counter read failing (the row's table locked past the 2-second query timeout) the request answers `200` from the held copy; starting the context reads no counter | 20.9 |
 | I-YLD-16 | `YieldRecomputeHandler` logged in as `processing_yield_recompute` (AC-5): an invocation that recomputes bonds adds exactly one to the counter; one past the last ISIN adds nothing. `FunctionRolesIT` also proves that no other role can update the counter and that neither role can insert or delete the row. A missing counter row (deleted by the owner role) fails the invocation with `EmptyResultDataAccessException`, logs `Screener data generation not advanced` with `afterIsin`, and keeps the batch's `security_yields` rows. | 23.5, 24.8 |
+| I-YLD-18 | Write path (`BondYieldWritePathIT`): a bhavcopy whose close is above everything the bond still pays stores the negative figures with `OUT_OF_RANGE`, their values and version 5 | 24.6 |
 | I-DB-11 | The data-generation migration on a database at the previous version with rows: one row with 0, a second row is refused, the grants of section 23.5 hold, no other table changes, and the script sets a 10-second `lock_timeout` | 22.1 |
 
 ### Operations
