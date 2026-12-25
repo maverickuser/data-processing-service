@@ -292,7 +292,7 @@ Extended: U-YLD-14 (`YieldRangeTest` pins the eleven `YieldReason` constants), U
 
 | ID | Case | LLD |
 |---|---|---|
-| U-YLD-49 | `NegativeYieldRuleTest`, `ContainedCalculationTest`, `PriceBasisUnderNegativeYieldTest`: each of the three figures below zero (the smallest stored step included) becomes `OUT_OF_RANGE` with its value kept; zero and positive values and every figure with a reason are unchanged; `ContainedCalculation` applies it, counts it under `OUT_OF_RANGE`, and `TOO_CLOSE_TO_MATURITY` wins within 91 days; `VERSION` 5; the price basis of a bond whose `CLEAN` XIRR is negative and whose `DIRTY` XIRR is near the coupon stays `CLEAN`/`DEFAULT` | 24.6, 26.4 |
+| U-YLD-49 | `NegativeYieldRuleTest`, `PriceBasisUnderNegativeYieldTest`: each of the three figures below zero (the smallest stored step included) becomes `OUT_OF_RANGE` with its value kept; zero and positive values and every figure with a reason are unchanged; `ContainedCalculation` applies it, counts it under `OUT_OF_RANGE`, and `TOO_CLOSE_TO_MATURITY` wins within 91 days; `VERSION` 5; the price basis of a bond whose `CLEAN` XIRR is negative and whose `DIRTY` XIRR is near the coupon stays `CLEAN`/`DEFAULT` | 24.6, 26.4 |
 
 ### Screener copy refresh after a recompute (`screener`, `bondyield`, decision 0033)
 

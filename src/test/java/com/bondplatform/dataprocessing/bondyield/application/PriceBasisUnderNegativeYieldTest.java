@@ -29,8 +29,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Test case U-YLD-49 (decision 0035): a negative yield is hidden in the stored record only; the
- * price basis is decided as before, though the {@code DIRTY} yield of the same close is positive
- * and near the coupon.
+ * price basis is decided as before, though the {@code DIRTY} yield of the same close is not
+ * negative (zero) and near enough to the coupon to be chosen if the rule were applied to the
+ * decider.
  */
 class PriceBasisUnderNegativeYieldTest {
 
@@ -94,7 +95,7 @@ class PriceBasisUnderNegativeYieldTest {
         .getFirst();
   }
 
-  // 180 days left and a clean price of 1,020: about -1.9% on CLEAN, about +2% on DIRTY.
+  // 180 days left and a clean price of 1,020: about -2.0% on CLEAN, zero on DIRTY.
   @Test
   void negativeYieldIsOutOfRangeAndTheBasisStaysClean() {
     assertThat(
@@ -104,6 +105,17 @@ class PriceBasisUnderNegativeYieldTest {
                 .reason())
         .as("the calculator, which the decider reads, still treats it as in range")
         .isNull();
+    assertThat(
+            calculator
+                .calculate(
+                    prices("1020.00"),
+                    bond(180),
+                    new PriceBasisDecision(
+                        PriceBasis.DIRTY, PriceBasisSource.SOURCE, TRADE, 0, 0, 0, null, null))
+                .xirr()
+                .value())
+        .as("the DIRTY reading of the same close is not negative")
+        .isNotNegative();
 
     BondYieldRecord record = stored(180, "1020.00");
 
