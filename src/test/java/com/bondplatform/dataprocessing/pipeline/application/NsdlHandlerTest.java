@@ -337,7 +337,8 @@ class NsdlHandlerTest {
     verifyNoInteractions(publication);
   }
 
-  // Decision 0022: a job admitted under v4 fails once v5 is deployed, and nothing is read or stored
+  // Decision 0022: a job admitted under v4 fails once a later version is deployed, and nothing is
+  // read or stored
   @Test
   void jobPinnedToVersionFourIsNotProcessedByVersionFive() {
     ClaimedJob pinnedToFour =
@@ -351,7 +352,7 @@ class NsdlHandlerTest {
     assertThatThrownBy(() -> handler.process(pinnedToFour))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("pinned to nsdl-security-json-v4")
-        .hasMessageContaining("holds nsdl-security-json-v5");
+        .hasMessageContaining("holds nsdl-security-json-v6");
     verifyNoInteractions(manifests, sources, publication);
   }
 

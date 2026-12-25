@@ -191,7 +191,13 @@ public final class ContractValidator {
             Stream.concat(
                 contract.scalars().stream().map(JsonField::name),
                 contract.collections().stream().map(JsonCollection::name))));
-    problems.addAll(duplicates("scalar path", contract.scalars().stream().map(JsonField::path)));
+    // One path may be read once per type: couponRate is both a percent and its text (LLD 28.1).
+    contract.scalars().stream()
+        .collect(Collectors.groupingBy(JsonField::type))
+        .values()
+        .forEach(
+            sameType ->
+                problems.addAll(duplicates("scalar path", sameType.stream().map(JsonField::path))));
     problems.addAll(
         duplicates("collection path", contract.collections().stream().map(JsonCollection::path)));
     for (JsonField scalar : contract.scalars()) {

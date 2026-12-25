@@ -171,7 +171,7 @@ class SourceReprocessHandlerIT extends PostgresIntegrationTest {
     jdbc.sql(
             "UPDATE data_processing.ingestion_requests SET dataset_urn = :nsdl,"
                 + " ordering_group = 'isin:INE000000D01', source_contract_id ="
-                + " 'nsdl-security-json', source_contract_version = 'v5' WHERE id = :id")
+                + " 'nsdl-security-json', source_contract_version = 'v6' WHERE id = :id")
         .param("nsdl", "urn:bond-platform:dataset:nsdl-security")
         .param("id", current)
         .update();

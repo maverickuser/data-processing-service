@@ -22,7 +22,7 @@ It does not download source files, and it does not expose any write operation on
 
 1. `docs/README.md` — documentation map and which file is authoritative for what.
 2. `docs/specs/structured-file-processing-lld.md` — the design. It is the source of truth for behaviour, and its sections agree with each other; a contradiction is a defect to fix, not resolved by section order. `docs/decisions/` explains each change made after the plan; every record also updates the LLD.
-3. `contracts/*.yaml` — the ten processing contracts (two stages per dataset: BSE bhavcopy v2 and v3, NSDL v4 and v5, BSE reported trades v1; the shipped BSE v2 and NSDL v4 files stay beside v3 and v5, and only the versions in `application.yaml` run). They override the illustrative YAML in LLD section 6.
+3. `contracts/*.yaml` — the twelve processing contracts (two stages per dataset: BSE bhavcopy v2 and v3, NSDL v4, v5 and v6, BSE reported trades v1; the shipped BSE v2 and NSDL v4 and v5 files stay beside v3 and v6, and only the versions in `application.yaml` run). They override the illustrative YAML in LLD section 6.
 4. `docs/specs/data-processing-service-openapi.yaml` (submission, the reported-trades dataset since 1.1.0) and `docs/specs/data-processing-service-read-openapi.yaml` (public reads, the screener included since 1.1.0).
 5. `docs/plans/implementation-status.md` — verified progress. `docs/plans/active/` holds the plan of any change that spans several PRs; `docs/plans/completed/` holds finished plans, including the original build plan; `docs/plans/tech-debt.md` lists known gaps.
 6. `docs/plans/implementation-context-spec.md` — toolchain pins, deployment inputs, and what is still pending.

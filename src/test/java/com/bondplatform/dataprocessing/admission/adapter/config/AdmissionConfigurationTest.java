@@ -38,7 +38,7 @@ class AdmissionConfigurationTest {
   private static final ContractRegistry CONTRACTS =
       new ClasspathContractCatalog(
               new YamlContractLoader(), new ContractValidator(RuleRegistry.standard()))
-          .load(List.of(new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")));
+          .load(List.of(new ContractPair("nsdl-security-json-v6", "nsdl-security-mapping-v6")));
 
   @Test
   void validatorAcceptsOnlyDatasetsThatHaveContracts() {

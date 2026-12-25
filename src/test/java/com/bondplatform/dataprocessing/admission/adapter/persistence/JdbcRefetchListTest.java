@@ -35,7 +35,7 @@ class JdbcRefetchListTest {
   private static final ContractRegistry CONTRACTS =
       new ClasspathContractCatalog(
               new YamlContractLoader(), new ContractValidator(RuleRegistry.standard()))
-          .load(List.of(new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")));
+          .load(List.of(new ContractPair("nsdl-security-json-v6", "nsdl-security-mapping-v6")));
 
   private final NamedParameterJdbcOperations jdbc = mock(NamedParameterJdbcOperations.class);
   private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
@@ -72,7 +72,7 @@ class JdbcRefetchListTest {
         .containsEntry("afterIsin", "INE000000Z01")
         .containsEntry("datasetUrn", "urn:bond-platform:dataset:nsdl-security")
         .containsEntry("sourceId", "nsdl-security-json")
-        .containsEntry("sourceVersion", "v5")
+        .containsEntry("sourceVersion", "v6")
         .containsEntry("limit", 1_001);
     assertThat(definition.getValue().isReadOnly()).isTrue();
     InOrder order = inOrder(jdbc);

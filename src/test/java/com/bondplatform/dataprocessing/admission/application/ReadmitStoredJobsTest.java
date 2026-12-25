@@ -88,9 +88,9 @@ class ReadmitStoredJobsTest {
           .load(
               List.of(
                   new ContractPair("bse-debt-bhavcopy-csv-v3", "bse-debt-bhavcopy-mapping-v3"),
-                  new ContractPair("nsdl-security-json-v5", "nsdl-security-mapping-v5")));
+                  new ContractPair("nsdl-security-json-v6", "nsdl-security-mapping-v6")));
   private static final ContractId NSDL_V4 = new ContractId("nsdl-security-json", "v4");
-  private static final ContractId NSDL_V5 = new ContractId("nsdl-security-json", "v5");
+  private static final ContractId NSDL_V6 = new ContractId("nsdl-security-json", "v6");
   private static final ContractId BSE_V2 = new ContractId("bse-debt-bhavcopy-csv", "v2");
   private static final DatasetUrn ICDM =
       new DatasetUrn("urn:bond-platform:dataset:bse-icdm-trades");
@@ -173,7 +173,7 @@ class ReadmitStoredJobsTest {
   @Test
   void candidatePinningTheCurrentSourceVersionIsSkipped() {
     jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V4, YESTERDAY);
-    jobs.nsdl("run_a2", "INE000000A01", JobStatus.COMPLETED, NSDL_V5, YESTERDAY);
+    jobs.nsdl("run_a2", "INE000000A01", JobStatus.COMPLETED, NSDL_V6, YESTERDAY);
 
     assertThat(countsOf(ReprocessDataset.NSDL, LABEL, null))
         .isEqualTo(new ReadmissionCounts(0, 0, 0, 1));
@@ -204,7 +204,7 @@ class ReadmitStoredJobsTest {
       names = {"QUEUED", "PROCESSING", "RETRY_PENDING"})
   void laterJobThatHasNotFailedBlocksTheGroup(JobStatus status) {
     jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V4, YESTERDAY);
-    jobs.nsdl("run_a2", "INE000000A01", status, NSDL_V5, NOW);
+    jobs.nsdl("run_a2", "INE000000A01", status, NSDL_V6, NOW);
 
     assertThat(countsOf(ReprocessDataset.NSDL, LABEL, null))
         .isEqualTo(new ReadmissionCounts(0, 0, 0, 1));
@@ -215,7 +215,7 @@ class ReadmitStoredJobsTest {
   @Test
   void laterFailedJobDoesNotBlockTheGroup() {
     Row candidate = jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V4, YESTERDAY);
-    jobs.nsdl("run_a2", "INE000000A01", JobStatus.FAILED, NSDL_V5, NOW);
+    jobs.nsdl("run_a2", "INE000000A01", JobStatus.FAILED, NSDL_V6, NOW);
 
     assertThat(countsOf(ReprocessDataset.NSDL, LABEL, null))
         .isEqualTo(new ReadmissionCounts(1, 0, 0, 0));
@@ -285,9 +285,9 @@ class ReadmitStoredJobsTest {
                 "sha256:fingerprint-run_a1",
                 canonical,
                 new NewIngestionRequest.PinnedContractVersions(
-                    NSDL_V5,
+                    NSDL_V6,
                     current.sourceHash(),
-                    new ContractId("nsdl-security-mapping", "v5"),
+                    new ContractId("nsdl-security-mapping", "v6"),
                     current.mappingHash()),
                 NOW));
     // Every attribute but the id is the original's: time and data included.
@@ -380,7 +380,7 @@ class ReadmitStoredJobsTest {
         ReprocessDataset.NSDL.urn(),
         new OrderingGroup("isin:elsewhere"),
         JobStatus.COMPLETED,
-        NSDL_V5,
+        NSDL_V6,
         YESTERDAY,
         key ? LABEL.idempotencyKeyFor(id) : "other-key-" + UUID.randomUUID(),
         event ? LABEL.eventIdFor(id) : "other-event-" + UUID.randomUUID(),
@@ -477,7 +477,7 @@ class ReadmitStoredJobsTest {
     queue.acceptBeforeDown = 2;
     final OrderingGroup stoppedAt =
         readmit.readmit(ReprocessDataset.NSDL, LABEL, null, deadline()).nextGroup();
-    Row live = jobs.nsdl("run_c2", "INE000000C01", JobStatus.QUEUED, NSDL_V5, NOW);
+    Row live = jobs.nsdl("run_c2", "INE000000C01", JobStatus.QUEUED, NSDL_V6, NOW);
     events.pendingFor(live);
     queue.acceptBeforeDown = Integer.MAX_VALUE;
     queue.sent.clear();
@@ -516,10 +516,10 @@ class ReadmitStoredJobsTest {
   // U-ADM-07: the catch-up sends nothing of another label's groups and no SECURITY_DETAILS event
   @Test
   void catchUpLeavesOtherLabelsAndDetailRequestsAlone() {
-    Row original = jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V5, YESTERDAY);
+    Row original = jobs.nsdl("run_a1", "INE000000A01", JobStatus.COMPLETED, NSDL_V6, YESTERDAY);
     Row otherLabel = jobs.add(reprocessJob(original, new ReprocessLabel("other-label")));
     events.pendingFor(otherLabel);
-    Row live = jobs.nsdl("run_a2", "INE000000A01", JobStatus.QUEUED, NSDL_V5, NOW);
+    Row live = jobs.nsdl("run_a2", "INE000000A01", JobStatus.QUEUED, NSDL_V6, NOW);
     events.pendingFor(live);
     events.store(
         new NewOutboxEvent(
@@ -932,7 +932,7 @@ class ReadmitStoredJobsTest {
 
   /** Stores a queued live job with its pending event, behind everything in its group. */
   private Row liveJobPending(String isin) {
-    Row live = jobs.nsdl("run_live_" + jobs.rows.size(), isin, JobStatus.QUEUED, NSDL_V5, NOW);
+    Row live = jobs.nsdl("run_live_" + jobs.rows.size(), isin, JobStatus.QUEUED, NSDL_V6, NOW);
     events.pendingFor(live);
     return live;
   }
@@ -944,7 +944,7 @@ class ReadmitStoredJobsTest {
         original.dataset,
         original.group,
         JobStatus.QUEUED,
-        NSDL_V5,
+        NSDL_V6,
         NOW,
         label.idempotencyKeyFor(id),
         label.eventIdFor(id),

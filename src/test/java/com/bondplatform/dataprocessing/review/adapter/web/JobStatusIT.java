@@ -369,8 +369,8 @@ class JobStatusIT extends PostgresIntegrationTest {
             job,
             attempt,
             Isin.of("INE831R08076"),
-            "nsdl-security-json-v5",
-            "nsdl-security-mapping-v5"),
+            "nsdl-security-json-v6",
+            "nsdl-security-mapping-v6"),
         run,
         List.of(
             JsonEvidence.read(

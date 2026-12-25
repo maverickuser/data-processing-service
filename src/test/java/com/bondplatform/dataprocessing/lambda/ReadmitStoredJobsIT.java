@@ -126,7 +126,7 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
     pump = new WorkerPump(SQS, JOBS, runJob);
   }
 
-  // I-ADM-08: an NSDL job completed under v4 is readmitted under v5, the worker reads the same
+  // I-ADM-08: an NSDL job completed under v4 is readmitted under v6, the worker reads the same
   // manifest and files, the manifest check passes, and the v5 fields are stored; the event is sent
   // once; a rerun with the same label admits nothing, while the job is queued and once it completed
   @Test
@@ -143,8 +143,8 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
         .containsEntry("event_id", "urn:bond-platform:reprocess:bond-page-data-1:" + original)
         .containsEntry("run_id", "run_r1")
         .containsEntry("manifest_key", "runs/run_r1/manifest.json")
-        .containsEntry("source_contract_version", "v5")
-        .containsEntry("mapping_contract_version", "v5")
+        .containsEntry("source_contract_version", "v6")
+        .containsEntry("mapping_contract_version", "v6")
         .containsEntry("status", "QUEUED");
     // The stored event is the original's with only its id replaced.
     assertThat((String) job.get("submission_event"))
@@ -180,6 +180,68 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
     assertThat(rerun).isEqualTo(new ReadmissionCounts(0, 0, 0, 1));
     assertThat(jobCount()).isEqualTo(2);
     assertThat(outboxCount()).isEqualTo(2);
+  }
+
+  // I-JSON-20 (decision 0038): a reprocess adds the terms without changing stored cash flows; one
+  // whose stored file has gone fails SOURCE_NOT_FOUND and changes nothing
+  @Test
+  void reprocessAddsTheTermsWithoutChangingCashFlows() {
+    processedUnderV4("run_r1", ISIN);
+    jdbc.sql("UPDATE securities_data.securities SET coupon_basis = NULL").update();
+    final List<String> cashFlows = cashFlows();
+    assertThat(cashFlows).isNotEmpty();
+
+    countsOf(ReprocessDataset.NSDL, LABEL, null);
+    pump.until(() -> messagesWaiting() == 0);
+
+    assertThat(couponBasis()).containsExactly("Fixed Interest");
+    assertThat(cashFlows()).isEqualTo(cashFlows);
+  }
+
+  // I-JSON-20
+  @Test
+  void reprocessWithoutItsStoredFileFailsAndChangesNothing() {
+    final JobId original = processedUnderV4("run_r1", ISIN);
+    jdbc.sql("UPDATE securities_data.securities SET coupon_basis = NULL").update();
+    final List<String> cashFlows = cashFlows();
+    S3
+        .listObjectsV2(request -> request.bucket(SOURCE_BUCKET).prefix("runs/run_r1/"))
+        .contents()
+        .stream()
+        .filter(object -> object.key().endsWith("_coupon-details.json"))
+        .forEach(
+            object -> S3.deleteObject(request -> request.bucket(SOURCE_BUCKET).key(object.key())));
+
+    countsOf(ReprocessDataset.NSDL, LABEL, null);
+    JobId readmitted = new JobId((UUID) Objects.requireNonNull(reprocessJobOf(original).get("id")));
+    pump.until(() -> TERMINAL.contains(statusOf(readmitted)));
+
+    assertThat(statusOf(readmitted)).isEqualTo("FAILED");
+    assertThat(
+            jdbc.sql(
+                    "SELECT failure_code FROM data_processing.processing_runs"
+                        + " WHERE ingestion_request_id = :id")
+                .param("id", readmitted.value())
+                .query(String.class)
+                .list())
+        .containsExactly("SOURCE_NOT_FOUND");
+    assertThat(couponBasis()).isEmpty();
+    assertThat(cashFlows()).isEqualTo(cashFlows);
+  }
+
+  private List<String> couponBasis() {
+    return jdbc.sql(
+            "SELECT coupon_basis FROM securities_data.securities WHERE coupon_basis IS NOT NULL")
+        .query(String.class)
+        .list();
+  }
+
+  private List<String> cashFlows() {
+    return jdbc.sql(
+            "SELECT c.ctid::text || ' ' || c.xmin::text"
+                + " FROM securities_data.security_cash_flows c ORDER BY 1")
+        .query(String.class)
+        .list();
   }
 
   // I-ADM-08: a group with a newer queued live job is skipped
@@ -652,6 +714,14 @@ class ReadmitStoredJobsIT extends PostgresIntegrationTest {
                 + " completed_at = now() WHERE id = :id")
         .param("id", job.value())
         .update();
+    pinToV4(job);
+    return job;
+  }
+
+  /** Runs the job, so its data is stored, then marks it as admitted under v4. */
+  private JobId processedUnderV4(String runId, String isin) {
+    JobId job = submit(runId, isin);
+    pump.until(() -> TERMINAL.contains(statusOf(job)));
     pinToV4(job);
     return job;
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # Verify the processing contracts and OpenAPI documents are present and well formed:
-# - exactly the expected contracts exist (the shipped BSE v2 and NSDL v4 files stay beside v3 and v5,
-#   decisions 0022 and 0023), parse, and carry their identifying keys;
+# - exactly the expected contracts exist (the shipped BSE v2 and NSDL v4 files and NSDL v5 files stay
+#   beside the running v3 and v6, decisions 0022, 0023 and 0038), parse, and carry their identifying keys;
 # - each mapping contract names an existing source contract;
 # - each OpenAPI document has the same content in its YAML and JSON forms and the core sections;
 # - every schema in an OpenAPI document uses only JSON Schema 2020-12 and OpenAPI 3.1 keywords (or
@@ -16,8 +16,8 @@ require 'yaml'
 
 ROOT = ARGV[0] || '.'
 
-SOURCE_CONTRACTS = %w[bse-debt-bhavcopy-csv-v2 bse-debt-bhavcopy-csv-v3 nsdl-security-json-v4 nsdl-security-json-v5].freeze
-MAPPING_CONTRACTS = %w[bse-debt-bhavcopy-mapping-v2 bse-debt-bhavcopy-mapping-v3 nsdl-security-mapping-v4 nsdl-security-mapping-v5].freeze
+SOURCE_CONTRACTS = %w[bse-debt-bhavcopy-csv-v2 bse-debt-bhavcopy-csv-v3 nsdl-security-json-v4 nsdl-security-json-v5 nsdl-security-json-v6].freeze
+MAPPING_CONTRACTS = %w[bse-debt-bhavcopy-mapping-v2 bse-debt-bhavcopy-mapping-v3 nsdl-security-mapping-v4 nsdl-security-mapping-v5 nsdl-security-mapping-v6].freeze
 OPENAPI_DOCUMENTS = %w[data-processing-service-openapi data-processing-service-read-openapi].freeze
 # The reported-trades dataset (decision 0027): its contracts are added to the lists above.
 REPORTED_TRADES_SOURCE_CONTRACTS = %w[bse-icdm-csv-v1].freeze

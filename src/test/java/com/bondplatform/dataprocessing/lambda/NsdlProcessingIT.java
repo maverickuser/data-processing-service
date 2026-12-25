@@ -465,6 +465,53 @@ class NsdlProcessingIT extends PostgresIntegrationTest {
     assertThat(output.getAll()).doesNotContain("Test Person One");
   }
 
+  // I-JSON-20 (decision 0038): the set stores the terms; a later file of dashes erases none
+  @Test
+  void termsAreStoredAndNeverErased() {
+    JobId job = process("run_t1", ISIN, samples());
+
+    assertThat(statusOf(job)).isEqualTo("COMPLETED");
+    Map<String, Object> terms = terms();
+    assertThat(terms)
+        .containsEntry("coupon_basis", "Fixed Interest")
+        .containsEntry("coupon_rate_text", "8.94%")
+        .containsEntry(
+            "interest_frequency_text",
+            "PAYABLE ANNUALLY ON 10-JUN-20, 10-JUN-21 AND SO ON TILL REDEMPTION.")
+        .containsEntry("perpetual_in_nature", "No")
+        .containsEntry("coupon_reset_text", null)
+        .containsEntry("day_count_convention", null)
+        .containsEntry("redemption_premium", null);
+    assertThat(terms.get("instrument_description")).isNotNull();
+
+    JobId dashes =
+        process(
+            "run_t2",
+            ISIN,
+            Map.of(
+                "coupon-details",
+                bytes(
+                    "{\"coupensVo\": {\"couponDetails\": {\"couponType\": \"Simple\","
+                        + " \"couponBasis\": \"-\","
+                        + " \"interestPaymentFrequency\": \"N.A.\", \"couponRate\": \" \"}}}")));
+
+    assertThat(statusOf(dashes)).isEqualTo("COMPLETED");
+    assertThat(terms()).isEqualTo(terms);
+  }
+
+  private Map<String, Object> terms() {
+    return jdbc.sql(
+            """
+            SELECT coupon_basis, coupon_rate_text, coupon_reset_text, interest_frequency_text,
+                   day_count_convention, step_up_available, step_down_available,
+                   redemption_premium, perpetual_in_nature, instrument_description
+            FROM securities_data.securities WHERE isin = :isin
+            """)
+        .param("isin", ISIN)
+        .query()
+        .singleRow();
+  }
+
   // I-JSON-13 (decision 0022): guarantee dedupe across files and jobs; the all-null entry stores
   // nothing; one differing value appends
   @Test
