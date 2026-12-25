@@ -172,9 +172,9 @@ public final class ScheduleCheck {
         && (record == null || record.isAfter(settlement));
   }
 
-  private boolean isKept(Coupon coupon) {
-    LocalDate record = coupon.recordDate();
-    return coupon.date().isAfter(settlement) && (record == null || record.isAfter(settlement));
+  /** Judged whether or not ex-interest: the seller's coupon still bounds the periods after it. */
+  private boolean isDue(Coupon coupon) {
+    return coupon.date().isAfter(settlement);
   }
 
   /**
@@ -222,11 +222,11 @@ public final class ScheduleCheck {
             .orElse(null);
     LocalDate finalDate = last == null ? redemptionDue : last.date();
     for (Coupon coupon : coupons) {
-      if (coupon.date().isBefore(finalDate) && isKept(coupon)) {
+      if (coupon.date().isBefore(finalDate) && isDue(coupon)) {
         judge(coupons, coupon.date(), coupon, Position.EARLIER);
       }
     }
-    if (last == null || isKept(last)) {
+    if (last == null || isDue(last)) {
       judge(coupons, finalDate, last, Position.FINAL);
     }
   }
@@ -426,13 +426,30 @@ public final class ScheduleCheck {
         .filter(days -> days >= 0 && days <= LONGEST_RECORD_OFFSET_DAYS);
   }
 
+  /**
+   * The due date less the published offset, but never later than the record date of a payment
+   * published after it: a buyer too late for that one is too late for this earlier coupon.
+   */
+  private LocalDate addedRecordDate(LocalDate due) {
+    LocalDate offset = due.minusDays(recordOffset(payments).orElseThrow());
+    return payments.stream()
+        .filter(ScheduleCheck::isCouponOrRedemption)
+        .filter(flow -> Objects.requireNonNull(flow.dueDate()).isAfter(due))
+        .map(StoredCashFlow::recordDate)
+        .filter(Objects::nonNull)
+        .map(Objects::requireNonNull)
+        .filter(later -> later.isBefore(offset))
+        .min(Comparator.naturalOrder())
+        .orElse(offset);
+  }
+
   private Adjustment adjustment(Planned coupon) {
     Coupon published = coupon.published();
     @Nullable LocalDate recordDate = null;
     if (published != null) {
       recordDate = published.recordDate();
     } else if (needsRecordDate(coupon)) {
-      recordDate = coupon.date().minusDays(recordOffset(payments).orElseThrow());
+      recordDate = addedRecordDate(coupon.date());
     }
     return new Adjustment(
         coupon.date(),

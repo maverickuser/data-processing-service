@@ -19,10 +19,12 @@ import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -203,18 +205,106 @@ class ScheduleRuleTest {
     assertThat(PriceBasisDecider.assess(AccrualTimeline.of(inputs(gap, null)), days).getLast())
         .extracting(PriceBasisDecider.Assessed::accrued)
         .isNotEqualTo(PriceBasisDecider.assess(timeline, days).getLast().accrued());
-    PriceBasisDecision refused =
-        new PriceBasisDecider(calculator)
-            .decide(
-                inputs(
-                    List.of(
-                        interest("2026-03-01", "80"),
-                        interest("2027-03-01", "50"),
-                        redemption("2028-03-01", "1000")),
-                    terms(1, "8")),
-                days);
+    YieldInputs mismatched =
+        inputs(
+            List.of(
+                interest("2025-03-01", "80"),
+                interest("2026-03-01", "80"),
+                interest("2027-03-01", "50"),
+                redemption("2028-03-01", "1000")),
+            terms(1, "8"));
+    List<BasisEvidenceDay> after = List.of(day("2026-03-05"), day("2026-12-17"));
+    assertThat(PriceBasisDecider.assess(AccrualTimeline.of(mismatched), after))
+        .noneMatch(PriceBasisDecider.Assessed::builds);
+    PriceBasisDecision refused = new PriceBasisDecider(calculator).decide(mismatched, after);
     assertThat(refused.basis()).isEqualTo(PriceBasis.CLEAN);
     assertThat(refused.source()).isEqualTo(PriceBasisSource.DEFAULT);
+  }
+
+  /** Until the date a payment moved from passes, the bond is not checked (28.2, condition 6). */
+  @Test
+  void runReuseSplitsWhereMovedPaymentWasDue() {
+    List<StoredCashFlow> flows =
+        List.of(
+            interest("2025-03-01", "80"),
+            recordedAt(interest("2026-06-10", "80"), "2026-01-01T00:00:00Z"),
+            recordedAt(interest("2026-06-01", "0"), "2026-02-01T00:00:00Z"),
+            interest("2027-03-01", "80"),
+            interest("2028-03-01", "80"),
+            redemption("2028-03-01", "1000"));
+    AccrualTimeline timeline = AccrualTimeline.of(inputs(flows, terms(1, "8")));
+    List<BasisEvidenceDay> days =
+        date("2026-05-20").datesUntil(date("2026-06-25")).map(d -> day(d.toString())).toList();
+
+    List<PriceBasisDecider.Assessed> assessed = PriceBasisDecider.assess(timeline, days);
+
+    assertThat(assessed)
+        .allSatisfy(
+            one -> {
+              assertThat(one.builds()).isEqualTo(timeline.buildsAt(one.settlement(), FACE));
+              assertThat(Optional.ofNullable(one.accrued()))
+                  .isEqualTo(timeline.accruedAt(one.settlement(), FACE));
+            });
+    // Repaired only once 10 Jun has passed: the accrual then starts at the added 1 Mar 2026.
+    assertThat(assessed.getLast().accrued())
+        .isLessThan(Objects.requireNonNull(assessed.getFirst().accrued()));
+  }
+
+  /** The confirming coupon being ex-interest does not hide the gap before it, or its own amount. */
+  @Test
+  void judgesExInterestCoupons() {
+    YieldCashFlows repaired =
+        build(
+            List.of(
+                interest("2025-03-01", "80"),
+                interest("2027-03-01", "80"),
+                interest("2028-03-01", "80"),
+                redemption("2028-03-01", "1000")),
+            terms(1, "8"),
+            "2027-02-19");
+    assertThat(repaired.couponDates()).contains(date("2026-03-01"));
+    assertThat(repaired.cashFlows())
+        .extracting(YieldCashFlows.CashFlow::dueDate)
+        .containsExactly(date("2028-03-01"));
+
+    YieldCashFlows refused =
+        build(
+            List.of(
+                interest("2026-03-01", "80"),
+                interest("2027-03-01", "50"),
+                interest("2028-03-01", "80"),
+                redemption("2028-03-01", "1000")),
+            terms(1, "8"),
+            "2027-02-19");
+    assertThat(refused.reason()).isEqualTo(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS);
+  }
+
+  @Test
+  void addedCouponKeepsRecordDateBeforeLaterOne() {
+    // The latest offset (1 day) would record the added 1 Mar 2027 coupon after the next one.
+    ScheduleOutcome outcome =
+        ScheduleFixtures.check(
+            terms(12, "12"),
+            "2027-01-05",
+            flow("Interest", "2027-02-01", "2027-01-20", "10"),
+            flow("Interest", "2027-04-01", "2027-02-10", "10"),
+            flow("Interest", "2027-05-01", "2027-04-30", "10"),
+            redemption("2027-05-01", "1000"));
+
+    assertThat(ScheduleFixtures.repair(outcome).adjustments())
+        .singleElement()
+        .extracting(ScheduleRepair.Adjustment::recordDate)
+        .isEqualTo(date("2027-02-10"));
+  }
+
+  private static StoredCashFlow recordedAt(StoredCashFlow flow, String instant) {
+    return new StoredCashFlow(
+        flow.eventType(),
+        flow.dueDate(),
+        flow.recordDate(),
+        flow.amount(),
+        flow.newFaceValue(),
+        Instant.parse(instant));
   }
 
   @Test

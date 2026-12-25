@@ -1,5 +1,6 @@
 package com.bondplatform.dataprocessing.bondyield.domain;
 
+import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.InterestFrequency;
 import com.bondplatform.dataprocessing.screener.domain.InterestSchedule;
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
@@ -89,7 +90,8 @@ public final class AccrualTimeline {
 
   /**
    * The breakpoints of LLD section 26.4, ascending: every resolved payment's due date and record
-   * date, the redemption date, and, with coupon terms, every date the schedule check could add.
+   * date, the redemption date, and, with coupon terms, every date the schedule check could add and
+   * every stored due date resolution dropped as moved.
    */
   List<LocalDate> breakpoints() {
     List<LocalDate> dates = new ArrayList<>();
@@ -105,6 +107,9 @@ public final class AccrualTimeline {
     CouponTerms terms = inputs.couponTerms();
     if (terms != null) {
       dates.addAll(ScheduleCheck.possibleDates(terms, resolved.payments()));
+      // A bond with a moved payment is not checked until the date it moved from passes (28.2).
+      CashFlowScheduler.latestPerEvent(inputs.cashFlows())
+          .forEach(flow -> dates.add(Objects.requireNonNull(flow.dueDate())));
     }
     dates.sort(null);
     return dates;
