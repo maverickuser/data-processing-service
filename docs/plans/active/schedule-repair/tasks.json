@@ -16,7 +16,7 @@
   "approvals": {
     "G1": "2026-12-25",
     "G2": "2026-12-25",
-    "G3": null
+    "G3": "2026-12-25"
   },
   "external_preconditions": [
     "T1 merge: the owner confirms the quiet window (no NSDL job queued, LLD 27.2)",
