@@ -1534,7 +1534,7 @@ Subscription dates are not a filter: they are on the details only (owner answer 
 
 Industry, the issuer's listed status, tax treatment, subscription dates, the bond name and the BSE short name are sent since decision 0024: the finest industry level, the BSE short name, the tax treatment and the listed status on every row (above and section 20.7), every one of them on one bond's details (section 20.12).
 
-**Yield to maturity** (decision 0020). A row's yield is the stored record (section 24) of its latest BSE summary, the summary that gives `lastTrade`: its XIRR and that figure's reason, read by statement 1 (section 20.9). No record yet (before the recompute of section 24.8, or a summary stored by an older release) is reason `NOT_YET_COMPUTED`. The street and VWAP yields, accrued interest and dirty price are on one bond's details only (section 20.12). The yield is the latest summary's even when that summary is old; the details carry its price date and age.
+**Yield to maturity** (decision 0020). A row's yield is the stored record (section 24) of its latest BSE summary, the summary that gives `lastTrade`: its XIRR and that figure's reason, read by statement 1 (section 20.9). No record yet (before the recompute of section 24.8, or a summary stored by an older release) is reason `NOT_YET_COMPUTED`. A row whose yield has a reason also carries `noYieldReason`, the sentence of section 29 (decision 0039). The street and VWAP yields, accrued interest and dirty price are on one bond's details only (section 20.12). The yield is the latest summary's even when that summary is old; the details carry its price date and age.
 
 A bond's outstanding face value on the as-of date is derived for one bond's details only (section 20.12, decision 0016). List rows carry none, and the income of a `PART_REPAYMENT` row stays `null`.
 
@@ -1854,7 +1854,7 @@ Targets:
 
 `ScreenerCopyHolder` keeps at most one copy per execution environment. List, group, expansion, facets, histograms, issuers and totals are all computed from that one copy, by filtering, sorting and counting in memory.
 
-**Loading.** One read-only `REPEATABLE READ` transaction as `processing_reader` runs a fixed set of statements, an anchor read and three statements, so all of them see the same moment. Each statement is bounded by the 10-second `statement_timeout`. The transaction first sets `work_mem` to 32 MB and `statement_timeout` to 10 seconds locally (`set_config(…, true)`), so the bounds hold whatever role runs it, then reads the anchor date. Every date the statements compare with is a bound parameter computed in Java from the anchor: the universe start (`VolumePeriod.TWELVE_MONTHS.windowStartExclusive(anchor)`) and each period's exclusive window start (`VolumePeriod.windowStartExclusive(anchor)`), plus the as-of date; no statement does date or interval arithmetic. Statements 2 and 3 select the universe with the same bound window (an `EXISTS` on the V12 index). With no anchor nothing else is read (D8, 2026-11-30).
+**Loading.** One read-only `REPEATABLE READ` transaction as `processing_reader` runs a fixed set of statements, an anchor read and four statements (the fourth is section 29.3, decision 0039), so all of them see the same moment. Each statement is bounded by the 10-second `statement_timeout`. The transaction first sets `work_mem` to 32 MB and `statement_timeout` to 10 seconds locally (`set_config(…, true)`), so the bounds hold whatever role runs it, then reads the anchor date. Every date the statements compare with is a bound parameter computed in Java from the anchor: the universe start (`VolumePeriod.TWELVE_MONTHS.windowStartExclusive(anchor)`) and each period's exclusive window start (`VolumePeriod.windowStartExclusive(anchor)`), plus the as-of date; no statement does date or interval arithmetic. Statements 2 and 3 select the universe with the same bound window (an `EXISTS` on the V12 index). With no anchor nothing else is read (D8, 2026-11-30).
 
 1. **Universe, latest trade and volumes.** Per security, read from `securities` with two lateral reads on `security_daily_market_summaries_bse_by_isin`:
    - an index-only range read of that ISIN's BSE summaries over `(anchor − 12 months, anchor]`. It gives their count and the 14 volume sums, as `sum(traded_volume) FILTER (WHERE trade_date > anchor − P)`. A security with no summary in the window (count 0) is not in the universe;
@@ -1887,7 +1887,7 @@ The rows are mapped to `BigDecimal`, `BigInteger` and `LocalDate` without roundi
 - **Worst case with the database unreachable.** The counter read can wait the pool's 10-second connection timeout. A request with a copy within its lifetime is then served from it after about 10 seconds; one that needs a load waits about 10 seconds more for the load's connection and answers `503` after about 20 seconds, within the 29-second integration timeout.
 - A warm-up event (section 20.10) reloads its environment's copy once it is older than 55 minutes or the data generation has changed, so the environment the warm-up keeps never serves a copy past its hour and its visitors never wait for a load, except for the first request after a yield recompute that arrives before the next warm-up (decision 0033). Only the first request of a new environment, or of one the warm-up does not reach, pays a load.
 - Lambda gives an execution environment one invocation at a time, so two requests never refresh the same copy concurrently. `ScreenerCopyHolder` still synchronizes its calls (D11), so a concurrent caller, such as a test, never loads twice or sees a half-replaced copy; uncontended, the lock costs nothing measurable. Different environments refresh independently and may hold copies loaded up to 60 minutes apart.
-- The request that reloads pays the load time: the anchor read and three statements, the transfer of about 10⁴ rows and the build. This is estimated (not measured) at one to a few seconds at the worst-case volume, below the 29-second integration timeout. `I-SCR-15a` measures it.
+- The request that reloads pays the load time: the anchor read and four statements, the transfer of about 10⁴ rows and the build. This is estimated (not measured) at one to a few seconds at the worst-case volume, below the 29-second integration timeout. `I-SCR-15a` measures it.
 - If a load the request needs (no copy, or one past its lifetime) fails or times out, that request answers `503` with `Retry-After`. The stale copy is dropped and never served beyond its 60 minutes, and the next request tries again. A failed warm-up keeps a copy still within its 60 minutes, so one failed warm-up never turns into a visitor's load or `503`: requests serve that copy until it is due and then load (D11). Every `DataAccessException` of the load becomes `ScreenerCopyUnavailableException`, a `TransientDataAccessResourceException`, which the existing `503` handler answers; a programming error is not relabelled and stays a `500`. A warm-up whose required load fails fails its invocation; a failed optional reload does not (above).
 
 **SnapStart.** The copy is never part of the snapshot. Nothing loads it while the function initializes: no database connection opens at startup (section 23.1), and the holder starts empty. The copy's age comes from the clock at each use, so even a copy that somehow existed at snapshot time would be reloaded on its first use after a restore. `I-SCR-14` asserts that starting the application context performs no screener load.
@@ -2155,7 +2155,7 @@ Agreed (2026-11-28, decision 0011). A new feature package `screener` follows the
 | `screener.application` | `GetScreenerBondPosition` (decision 0025) | `find(isin, filters, sort, order, volumePeriod)`: reads `current()` once and returns a `DatedBondPosition` (the copy's two dates and the `BondPosition`), or empty when the ISIN is not a row of the copy, which the controller answers with the details' `404` (`No screener bond has this ISIN.`), as `GetScreenerBondDetail.find` does |
 | `screener.application` | `ListScreenerBonds`, `GetScreenerFacets`, `ScreenerWarmUp` | Use cases over `ScreenerCopyHolder`, each reading `current()` once per request. `ListScreenerBonds.list(filters, sort, order, volumePeriod, groupByIssuer, group, pageToken)` decodes and checks the whole page token before it reads the copy, so a refused token loads nothing: the scope (`ScreenerListScope`), the copy stamp, and the position for the mode (`decodeAfterBond` for rows and expansions, `decodeAfterGroup` for `groupBy=issuer`; in an expansion sorted by issuer, the position's issuer name is the group key's); calls `ScreenerPage.ofRows` (with `matcher.and(key::matches)` for an expansion) or `ofGroups` with the copy's rows, a `ScreenerBondMatcher` of the filters at the copy's as-of date, the sort, the order, the volume period and that position; and builds `nextToken` within the cap (section 20.7, "Token length"). It throws `InvalidPageTokenException` (`screener.application`, not `review.application`'s `InvalidQueryException`, which the rule above does not allow) for a foreign, changed or malformed token; `ScreenerController` (D14) answers it with a `400` `INVALID_REQUEST` problem naming `pageToken`. It returns a `ScreenerBondList`: the copy's anchor date as `latestTradeDate`, its as-of date, the volume period, the rows or groups and `nextToken`. `GetScreenerFacets.facets(filters, issuerSearch)` returns a `DatedScreenerFacets`: `ScreenerFacets.of` over the copy's rows with the copy's as-of date, and the copy's two dates. `ScreenerWarmUp.warmUp()` returns whether it loaded |
 | `screener.application` | `ScreenerListScope`, `StampedPosition` (package-private) | `ScreenerListScope.of(...)`: the hashed canonical form of section 20.7, "Token". `StampedPosition`: the copy stamp and the `ScreenerPosition` text, `encode()` and `decode(text)` (empty when the stamp is malformed) |
-| `screener.adapter.persistence` | `JdbcScreenerSource`, `ScreenerSql` | The anchor read and three statements of section 20.9 with bound parameters only; maps `NUMERIC` to `BigDecimal` with its stored scale and volumes to exact `BigInteger`s (a fractional volume fails rather than rounds); opens no connection until `load` |
+| `screener.adapter.persistence` | `JdbcScreenerSource`, `ScreenerSql` | The anchor read and four statements of sections 20.9 and 29.3 with bound parameters only; maps `NUMERIC` to `BigDecimal` with its stored scale and volumes to exact `BigInteger`s (a fractional volume fails rather than rounds); opens no connection until `load` |
 | `screener.adapter.config` | `ScreenerConfiguration`, `ScreenerOriginConfiguration` | `ScreenerConfiguration` creates `ScreenerRowBuilder`, `ScreenerCopyLoader`, `ScreenerCopyHolder` (which starts empty), `ScreenerWarmUp`, `ListScreenerBonds`, `GetScreenerFacets` and `ScreenerQueryParser`; creating them reads nothing, so no copy loads while the application starts. `ScreenerOriginConfiguration`, only when `data-processing.api.read-routes` is on, builds `OriginSecrets` from `data-processing.screener.origin-secrets`, so an invalid setting fails startup |
 | `screener.adapter.web` | `ScreenerOriginFilter` | The origin check of section 20.10, ordered before every other screener filter except the observer, so a refused request is timed and counted but nothing else runs. Sets `Cache-Control: no-store` on every screener response before the check (section 20.10, "Caching"). Exists only when the read routes are on |
 | `screener.adapter.web` | `ScreenerController` | The five routes (`bond` since decision 0014, section 20.12; `volumes` since decision 0015, section 20.13; `position` since decision 0025, section 20.14, answered with `ScreenerPositionResponse`), only when `data-processing.api.read-routes` is on. Reads the raw query with `ScreenerQueryParser`, passes `ScreenerListOptions`' components to `ListScreenerBonds.list` or the filters and `issuerSearch` to `GetScreenerFacets.facets`, and answers `InvalidPageTokenException` with a `400` `INVALID_REQUEST` problem whose fixed detail names `pageToken` and never holds the token. `ScreenerCopyUnavailableException` reaches the shared handler (`503`, `Retry-After`), and the use case's `IllegalStateException` for a page whose tokens cannot fit (section 20.7) its generic `500`. Sets `Cache-Control: public, max-age=60` on a `200` (section 20.10). Stores the request's `ScreenerRequestDetails` once the query is parsed, and again with the page size once the use case has answered. The bodies are `ScreenerBondPageResponse` and `ScreenerFacetsResponse` (with `latestTradeAgeDays` and `stale` from `DataAge`, decision 0016), `ScreenerBondDetailResponse` and `ScreenerVolumesResponse` (sections 20.12, 20.13): every property present, `null` without a source; a notch is its label and a volume period its wire name; `ScreenerFacets.Totals.ratedAtLeastA` is written as `ratedAOrBetter` |
@@ -3833,3 +3833,77 @@ No IAM, route, secret or role change.
 HLD section 8. Terms first (contract v6), then "Reprocess sources" `NSDL` with a new label by 2027-01-15, then the read fields, the site, the rule, and "Recompute yields". Deploy the contract bump with no NSDL job queued. Rollback: revert the rule's release and recompute.
 
 **After the recompute (owner).** In the `yield-recompute` log group, list the `Schedule checked` lines: each `MISMATCH` ISIN is a bond that now shows no yield, each `REPAIRED` one a changed yield; spot-check them on the site and read the `Price basis changed` lines. A wrong outcome is fixed by a code change with a new calculation version, or rolled back as above.
+
+## 29. Why a bond has no yield
+
+Decision 0039. Read-time only: nothing here is stored, and `ytm`, `yieldToMaturity` and the calculation version are unchanged.
+
+### 29.1 Components
+
+| Type | Responsibility |
+|---|---|
+| `screener.domain.NoYieldExplainer` | Port: given a `NoYieldFacts`, returns the sentence, never `null` |
+| `screener.domain.NoYieldFacts` | ISIN, the `xirr` reason, scheduled cash flows, allotment and redemption dates, coupon rate, perpetual text, and of the latest summary its price date, face value and record's settlement date, clean price, dirty price, price basis and source and schedule repair |
+| `bondyield.domain.NoYieldRules` | Implements the port with the rules below, over `ResolvedPayments` and `YieldCashFlows`; pure |
+
+`ScreenerRowBuilder` and `GetScreenerBondDetail` call the port when the headline reason is set; `BondYieldConfiguration` declares the bean. No new dependency edge: `bondyield.domain` already depends on `screener.domain`, and `screener` still not on `bondyield` (U-ARCH-02 family).
+
+### 29.2 Rules
+
+The first rule that matches wins; rule numbers are not stored or sent. `S` is the record's settlement date. Dates are `5 Feb 2029`; rupee amounts are exact, as in section 28.4, with per-one-bond values.
+
+| # | Reason | Condition (kept = resolved payments due after `S` whose record date is after `S` or not stored; `F` = face value of the latest summary) | `noYieldReason` |
+|---|---|---|---|
+| 1 | `SCHEDULE_DIFFERS_FROM_TERMS` | a stored mismatch | the `scheduleNote.text` of section 28.4 |
+| 2 | `NO_CASH_FLOWS`, `INCONSISTENT_SCHEDULE`, `MISSING_FUTURE_AMOUNTS`, `OUT_OF_RANGE` | perpetual: `perpetual_in_nature` is `Yes` (trimmed, case ignored), or the redemption date is in year 9999 | This is a perpetual bond with no fixed repayment date, so a yield to maturity does not exist. |
+| 3 | `NO_CASH_FLOWS` | otherwise | The depository (NSDL) has not published a payment schedule for this bond. |
+| 4 | `MATURED` | redemption date after `S` (the buyer's payments are past their record date) | This bond repays on {redemption} and the cut-off date to receive that payment has passed, so a new buyer gets no payments. |
+| 5 | `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | no payment is due after `S` | The published payment schedule has no future payments, although the bond has not yet matured. |
+| 6 | `OUT_OF_RANGE`, `MISSING_FUTURE_AMOUNTS`, `INCONSISTENT_SCHEDULE` | a kept interest amount is at least `F` | NSDL's schedule shows an interest payment as large as the bond's face value, which cannot be right, so no yield can be worked out. |
+| 7 | `MISSING_FUTURE_AMOUNTS` | no kept payment has an amount | The depository (NSDL) lists the payment dates but not the amounts, so we cannot work out a yield without guessing. |
+| 8 | `MISSING_FUTURE_AMOUNTS` | no kept payment is a redemption | NSDL's schedule does not list the repayment of the bond's principal, so no yield can be worked out. |
+| 9 | `MISSING_FUTURE_AMOUNTS` | every kept amount known and the kept redemptions total below half of `F` | NSDL lists a repayment of only ₹{redeemed} on a bond with a face value of ₹{F}, so the repayment amount looks incomplete. |
+| 10 | `INCONSISTENT_SCHEDULE` | the kept redemptions total more than five times `F` | NSDL's amounts do not look like amounts for one bond, so no yield can be worked out. |
+| 11 | `INCONSISTENT_SCHEDULE` | no kept full redemption, and no partial one the calculation accepts as final (section 24.3, step 5.3) | NSDL's schedule does not show a final repayment of this bond, so no yield can be worked out. |
+| 12 | `INCONSISTENT_SCHEDULE` | a kept payment is due after the final repayment | NSDL's schedule has a payment dated after the bond has been repaid, so it cannot be relied on. |
+| 13 | `INCONSISTENT_SCHEDULE` | the final repayment is more than 14 days from the redemption date | NSDL's schedule ends on {final}, but the bond's repayment date is {redemption}, so the payment dates cannot be relied on. |
+| 14 | `INCONSISTENT_SCHEDULE` | several kept full redemptions that fail the instalment check of step 5.5 | NSDL's listed repayments do not add up to the bond's face value, so no yield can be worked out. |
+| 15 | `OUT_OF_RANGE` | dirty price below `T` (so the yield is above 50%) | The last trade (₹{close} on {priceDate}) is so far below the ₹{T} still due that the yield would be above 50% a year, too extreme to be a reliable figure. |
+| 16 | `OUT_OF_RANGE` | dirty price above `T`, basis `CLEAN` from `DEFAULT`, clean price below `T` | The last traded price (₹{close} on {priceDate}) may already include interest, but the trading record cannot show that, so we do not show a yield. |
+| 17 | `OUT_OF_RANGE` | dirty price above `T`, basis `CLEAN` proven, clean price below `T` | The last traded price (₹{close} on {priceDate}) plus the interest owed to the seller is more than the ₹{T} you would still receive, so there is no positive yield. |
+| 18 | `OUT_OF_RANGE` | dirty price above `T`, otherwise | At the last traded price (₹{close} on {priceDate}) you would pay more than the ₹{T} you would still receive, so there is no positive yield. |
+
+- `T` is the sum of the cash flows `YieldCashFlows.build` gives for the record's settlement date, price and face value, plus, for each adjustment of a stored repair due after `S` whose record date is after `S` or absent, the coupon used less the published coupon (section 28.4). If the build gives a reason, rules 15 to 18 do not apply.
+- `dirty price` and `clean price` are the record's. `{close}` is the price BSE quoted: the clean price on a `CLEAN` basis, otherwise the dirty price. A dirty price equal to `T` uses the fallback.
+- Rules 15 to 18 append " The next payment goes to the seller, not to you." when a payment due after `S` has a record date at or before `S`.
+
+| Reason | Fallback sentence (no rule above applies, a needed value is missing, or the rules fail) |
+|---|---|
+| `NO_PRICE` | There is no usable trade price for this bond, so no yield can be worked out. |
+| `MATURED` | This bond has no payment left for a new buyer to receive. |
+| `NO_CASH_FLOWS` | The depository (NSDL) has not published a payment schedule for this bond. |
+| `MISSING_FUTURE_AMOUNTS` | NSDL has not published all the future payment amounts, and we do not estimate them. |
+| `INCONSISTENT_SCHEDULE` | NSDL's payment schedule for this bond contradicts itself or the bond's details, so no yield is shown. |
+| `IRREGULAR_SCHEDULE` | The payments are not at a regular interval, so this yield is not worked out. |
+| `NOT_CONVERGED` | No yield could be worked out from this price. |
+| `OUT_OF_RANGE` | The last traded price gives a yield outside the range we show, so it is not shown. |
+| `TOO_CLOSE_TO_MATURITY` | This bond matures within about 3 months of the last trade, so a small price difference swings the yearly yield widely; no yield is shown. |
+| `SCHEDULE_DIFFERS_FROM_TERMS` | NSDL's payment schedule does not match this bond's terms, so no yield is shown. |
+| `CALCULATION_ERROR` | This yield could not be worked out because of an error on our side. |
+| `NOT_YET_COMPUTED` | The yield for the latest trade has not been worked out yet. |
+
+### 29.3 Loading
+
+Statement 1 of section 20.9 also reads `securities.allotment_date`, `securities.perpetual_in_nature` and the joined record's `settlement_date`, `clean_price`, `dirty_price`, `price_basis` and `price_basis_source`. A fourth statement reads the `SCHEDULE` cash flows of the universe bonds whose joined record's `xirr_reason` is `OUT_OF_RANGE`, `MISSING_FUTURE_AMOUNTS` or `INCONSISTENT_SCHEDULE`, in the same transaction and under the same `statement_timeout` of 10 seconds. The copy keeps only the sentence, not the flows. The details route already reads these values for its one bond and words the reason from the per-request record, as it does `scheduleNote`.
+
+### 29.4 API
+
+Next free read OpenAPI minor (expected 1.14.0), additive: `ScreenerBond.noYieldReason`, required, `string` or `null`, on list rows and on the details' `bond`. `null` exactly when `ytm.reason` is `null`; on the details, `yieldToMaturity.xirr.reason` governs, and `bond.ytm` and `bond.noYieldReason` agree with it.
+
+### 29.5 Failure and observability
+
+A defect in the rules for one bond is caught: the bond gets the fallback sentence, and a WARN `No-yield reason failed` carries the ISIN, reason code and error class, never amounts. `Screener copy loaded` gains `noYieldReasons` (bonds with a sentence) and `noYieldFallbacks` (of those, the fallbacks). No metric or alarm: the page stays correct and a fallback needs no one to act. No route, IAM, secret, configuration or Terraform change.
+
+### 29.6 Tests and rollout
+
+Testing strategy, "No-yield reasons". Deploy the service before the site; roll back the site first. A release of this service changes the sentences at the next copy load.

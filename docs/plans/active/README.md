@@ -13,6 +13,7 @@ Active plans:
 - [yield-price-basis.md](yield-price-basis.md): the price basis of each bond's BSE close, BSE's reported trades (`icdm`) as a dataset and yield calculation version 2 (decisions 0027 to 0029; design approved at G2 and G3 on 2026-12-22), with its approved requirement in [yield-price-basis/](yield-price-basis/requirement.md). Ships after `bond-page-data`.
 - [yield-near-maturity.md](yield-near-maturity.md): no yield shown for a record settling fewer than 91 days before the final redemption, reason `TOO_CLOSE_TO_MATURITY` (decision 0032, calculation version 4; G2 passed 2026-12-24), with its approved requirement in [yield-near-maturity/](yield-near-maturity/requirement.md).
 - [schedule-repair.md](schedule-repair.md): repair a payment schedule only where the bond's terms prove it (decision 0038, next free calculation version, expected 6; G1 and G2 approved 2026-12-25, G3 pending), with its requirement in [schedule-repair/](schedule-repair/requirement.md).
+- [yield-reasons.md](yield-reasons.md): every bond without a yield says why (decision 0039; G2 pending), with its requirement in [yield-reasons/](yield-reasons/requirement.md).
 
 The partial redemption as final plan (decision 0031, calculation version 3) is [completed](../completed/schedule-partial-as-final.md) as of 2026-12-24, with its approved requirement in [schedule-partial-as-final/](../completed/schedule-partial-as-final/requirement.md).
 
