@@ -300,7 +300,8 @@ class PublishSecurityDetailsTest {
         "stepDownAvailable",
         "redemptionPremium",
         "perpetualInNature",
-        "instrumentDescription"
+        "instrumentDescription",
+        "redemptionType"
       })
   void changedCouponTermRecomputesOnce(String name) {
     SecurityDetails details =

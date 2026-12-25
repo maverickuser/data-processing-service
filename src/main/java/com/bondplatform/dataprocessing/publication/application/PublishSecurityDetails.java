@@ -66,7 +66,8 @@ public class PublishSecurityDetails {
           "stepDownAvailable",
           "redemptionPremium",
           "perpetualInNature",
-          "instrumentDescription");
+          "instrumentDescription",
+          "redemptionType");
 
   private final SecurityRepository securities;
   private final SecurityCollectionRepository collections;

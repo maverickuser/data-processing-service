@@ -317,7 +317,8 @@ class RecomputeStoredYieldsTest {
     assertThat(line)
         .contains(
             "calculationError=0, tooCloseToMaturity=0,"
-                + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1")
+                + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1, "
+                + "scheduleRepaired=0, scheduleMismatch=0")
         .doesNotContain("50.00", "5.00");
   }
 

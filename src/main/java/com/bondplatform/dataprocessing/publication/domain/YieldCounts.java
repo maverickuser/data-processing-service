@@ -21,13 +21,19 @@ import java.util.TreeMap;
  * @param scaledAmounts the records built on issue-level amounts scaled to one bond (step 5.0)
  * @param lowRedemptionTotal the records refused {@code MISSING_FUTURE_AMOUNTS} for a redemption
  *     total below half the face value (step 5.5)
+ * @param scheduleRepaired the records built on a repaired schedule (section 28)
+ * @param scheduleMismatch the records holding a schedule mismatch
+ * @param scheduleChecks per ISIN, the check of the latest such record written
  */
 public record YieldCounts(
     Map<String, Integer> byOutcome,
     PriceBasisCounts basis,
     int partialAsFinal,
     int scaledAmounts,
-    int lowRedemptionTotal) {
+    int lowRedemptionTotal,
+    int scheduleRepaired,
+    int scheduleMismatch,
+    Map<String, ScheduleChecked> scheduleChecks) {
 
   /** The outcome of a record whose headline yield is shown. */
   public static final String AVAILABLE = "AVAILABLE";
@@ -58,7 +64,21 @@ public record YieldCounts(
     if (partialAsFinal < 0 || scaledAmounts < 0 || lowRedemptionTotal < 0) {
       throw new IllegalArgumentException("A rule count is 0 or more");
     }
+    if (scheduleRepaired < 0 || scheduleMismatch < 0) {
+      throw new IllegalArgumentException("A rule count is 0 or more");
+    }
     byOutcome = Collections.unmodifiableMap(new TreeMap<>(byOutcome));
+    scheduleChecks = Collections.unmodifiableMap(new TreeMap<>(scheduleChecks));
+  }
+
+  /** Creates the counts of a write whose records held no schedule check. */
+  public YieldCounts(
+      Map<String, Integer> byOutcome,
+      PriceBasisCounts basis,
+      int partialAsFinal,
+      int scaledAmounts,
+      int lowRedemptionTotal) {
+    this(byOutcome, basis, partialAsFinal, scaledAmounts, lowRedemptionTotal, 0, 0, Map.of());
   }
 
   /** Creates the counts of a write whose records used none of the version 3 rules. */
@@ -73,7 +93,15 @@ public record YieldCounts(
 
   /** Returns these counts with the given review's counts in place of this one's. */
   public YieldCounts withBasis(PriceBasisCounts review) {
-    return new YieldCounts(byOutcome, review, partialAsFinal, scaledAmounts, lowRedemptionTotal);
+    return new YieldCounts(
+        byOutcome,
+        review,
+        partialAsFinal,
+        scaledAmounts,
+        lowRedemptionTotal,
+        scheduleRepaired,
+        scheduleMismatch,
+        scheduleChecks);
   }
 
   /** Returns the sum of both counts: the outcomes, the reviews and the rule counts added. */
@@ -85,7 +113,17 @@ public record YieldCounts(
         basis.plus(other.basis),
         partialAsFinal + other.partialAsFinal,
         scaledAmounts + other.scaledAmounts,
-        lowRedemptionTotal + other.lowRedemptionTotal);
+        lowRedemptionTotal + other.lowRedemptionTotal,
+        scheduleRepaired + other.scheduleRepaired,
+        scheduleMismatch + other.scheduleMismatch,
+        merged(scheduleChecks, other.scheduleChecks));
+  }
+
+  private static Map<String, ScheduleChecked> merged(
+      Map<String, ScheduleChecked> first, Map<String, ScheduleChecked> second) {
+    Map<String, ScheduleChecked> merged = new TreeMap<>(first);
+    second.forEach((isin, check) -> merged.merge(isin, check, ScheduleChecked::later));
+    return merged;
   }
 
   /** Returns the counts of a publication that wrote no record. */
@@ -114,7 +152,37 @@ public record YieldCounts(
    * @return the counts
    */
   public YieldCounts withRules(int promoted, int scaled, int lowTotal) {
-    return new YieldCounts(byOutcome, basis, promoted, scaled, lowTotal);
+    return new YieldCounts(
+        byOutcome,
+        basis,
+        promoted,
+        scaled,
+        lowTotal,
+        scheduleRepaired,
+        scheduleMismatch,
+        scheduleChecks);
+  }
+
+  /**
+   * Returns these counts with the given schedule checks' in place of this one's.
+   *
+   * @param repaired the records built on a repaired schedule
+   * @param mismatched the records holding a mismatch
+   * @param checks one check per such record
+   * @return the counts, keeping each bond's latest check
+   */
+  public YieldCounts withSchedule(int repaired, int mismatched, List<ScheduleChecked> checks) {
+    Map<String, ScheduleChecked> latest = new TreeMap<>();
+    checks.forEach(check -> latest.merge(check.isin(), check, ScheduleChecked::later));
+    return new YieldCounts(
+        byOutcome,
+        basis,
+        partialAsFinal,
+        scaledAmounts,
+        lowRedemptionTotal,
+        repaired,
+        mismatched,
+        latest);
   }
 
   /** Returns the number of records with this outcome, 0 when none has. */
@@ -130,7 +198,8 @@ public record YieldCounts(
   /**
    * Returns the count of every outcome the logs name as {@code key=value} pairs in camel case
    * ({@code available=3, outOfRange=0, ...}), then {@code partialAsFinal}, {@code scaledAmounts}
-   * and {@code lowRedemptionTotal}; no price, amount or yield is in them.
+   * {@code lowRedemptionTotal}, {@code scheduleRepaired} and {@code scheduleMismatch}; no price,
+   * amount or yield is in them.
    */
   public String logFields() {
     List<String> fields = new ArrayList<>();
@@ -140,6 +209,8 @@ public record YieldCounts(
     fields.add("partialAsFinal=" + partialAsFinal);
     fields.add("scaledAmounts=" + scaledAmounts);
     fields.add("lowRedemptionTotal=" + lowRedemptionTotal);
+    fields.add("scheduleRepaired=" + scheduleRepaired);
+    fields.add("scheduleMismatch=" + scheduleMismatch);
     return String.join(", ", fields);
   }
 

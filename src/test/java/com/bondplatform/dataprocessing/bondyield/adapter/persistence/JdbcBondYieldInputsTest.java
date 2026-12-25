@@ -339,4 +339,20 @@ class JdbcBondYieldInputsTest {
               return mapped;
             });
   }
+
+  @Test
+  void termsParserDefectStaysWithItsBond() {
+    CouponTerms.Stored stored =
+        new CouponTerms.Stored(
+            null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+    assertThat(
+            JdbcBondYieldInputs.termsOf(
+                "INE000000001",
+                stored,
+                terms -> {
+                  throw new IllegalStateException("defect");
+                }))
+        .isNull();
+  }
 }
