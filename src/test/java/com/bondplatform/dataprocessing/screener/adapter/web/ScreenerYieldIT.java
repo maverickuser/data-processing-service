@@ -138,32 +138,86 @@ class ScreenerYieldIT extends ScreenerHttpTest {
     }
   }
 
-  /** Test case I-SCR-22: the reason sorts last in both orders, also across a page boundary. */
+  /**
+   * Test case I-SCR-24 (decision 0036): bonds too close to maturity are in no list page, count or
+   * position, and their details stay readable.
+   */
   @Test
-  void sortsBondsTooCloseToMaturityLastInBothOrdersAcrossPages() throws Exception {
+  void leavesBondsTooCloseToMaturityOutOfTheListAndItsCountsButKeepsTheirDetails()
+      throws Exception {
     List<String> shown = new ArrayList<>();
-    for (int index = 10; index < 59; index++) {
+    for (int index = 10; index < 61; index++) {
       shown.add(isin('Y', index));
       yieldBond(shown.getLast(), "0.%03d000000000".formatted(index), null);
     }
-    // Lower ISINs than every shown bond, so only the sort puts them last, in ISIN order
+    // Lower ISINs and higher stored values than every shown bond, so any sort could reach them
     yieldBond(TOO_CLOSE, "0.900000000000", "TOO_CLOSE_TO_MATURITY");
+    String matured = isin('W', 1);
+    security(matured, "YIELD ISSUER " + matured, "8", asOf().minusDays(1), null, null, null);
+    traded(matured);
+    record(matured, asOf().minusDays(1), "0.900000000000", "TOO_CLOSE_TO_MATURITY");
+
+    // Only the sort puts the bond without a yield, the highest ISIN listed, last in both orders
     security(NONE, "YIELD ISSUER " + NONE, "8", asOf().plusYears(3), null, null, null);
     traded(NONE);
 
-    for (String order : List.of("desc", "asc")) {
-      String list = "sort=ytm&order=" + order;
-      JsonNode first = bonds(list);
-      String next = list + "&pageToken=" + first.get("nextToken").asString();
-      JsonNode second = bonds(next);
-
-      assertThat(isins(first)).hasSize(50).endsWith(TOO_CLOSE).containsAll(shown);
-      assertThat(isins(second)).containsExactly(NONE);
-      assertThat(isins(bonds(next))).isEqualTo(isins(second));
-      assertThat(first.at("/items/49/ytm/reason").asString()).isEqualTo("TOO_CLOSE_TO_MATURITY");
-      assertThat(first.at("/items/49/ytm/value").isNull()).isTrue();
-      assertThat(first.at("/items/49/ytm/percent").isNull()).isTrue();
+    List<String> ascending = new ArrayList<>(shown);
+    ascending.add(NONE);
+    List<String> descending = new ArrayList<>(shown.reversed());
+    descending.add(NONE);
+    assertThat(walk("sort=ytm&order=asc")).containsExactlyElementsOf(ascending);
+    assertThat(walk("sort=ytm&order=desc")).containsExactlyElementsOf(descending);
+    for (String list : List.of("", "includeMatured=true", "q=yield")) {
+      assertThat(walk(list)).as(list).containsExactlyInAnyOrderElementsOf(ascending);
     }
+    assertThat(isins(bonds("q=" + TOO_CLOSE))).isEmpty();
+    assertThat(bonds("groupBy=issuer&q=" + TOO_CLOSE).get("groups")).isEmpty();
+    assertThat(facets("includeMatured=true").at("/totals/matching").asInt()).isEqualTo(52);
+    assertThat(facets("includeMatured=true").at("/totals/issuers").asInt()).isEqualTo(52);
+    JsonNode placed = json("/v1/screener/bonds/" + shown.getFirst() + "/position?sort=ytm");
+    assertThat(placed.get("total").asInt()).isEqualTo(52);
+    assertThat(placed.get("position").asInt()).isEqualTo(51);
+    JsonNode excluded = json("/v1/screener/bonds/" + TOO_CLOSE + "/position");
+    assertThat(excluded.get("total").asInt()).isEqualTo(52);
+    assertThat(excluded.get("position").isNull()).isTrue();
+    assertThat(details(TOO_CLOSE).at("/yieldToMaturity/reason").asString())
+        .isEqualTo("TOO_CLOSE_TO_MATURITY");
+
+    assertHolds("/v1/screener/bonds", "/v1/screener/bonds?sort=ytm");
+    assertHolds("/v1/screener/facets", "/v1/screener/facets");
+    assertHolds(
+        "/v1/screener/bonds/{isin}/position", "/v1/screener/bonds/" + TOO_CLOSE + "/position");
+  }
+
+  /** Returns the ISINs of both pages, having read the second twice with the same result. */
+  private List<String> walk(String list) throws Exception {
+    JsonNode first = bonds(list);
+    String next = list + "&pageToken=" + first.get("nextToken").asString();
+    JsonNode second = bonds(next);
+
+    assertThat(isins(first)).as(list).hasSize(50);
+    assertThat(second.get("nextToken").isNull()).as(list).isTrue();
+    assertThat(isins(bonds(next))).as(list).isEqualTo(isins(second));
+    List<String> walked = new ArrayList<>(isins(first));
+    walked.addAll(isins(second));
+    return walked;
+  }
+
+  private JsonNode json(String path) throws Exception {
+    return JSON.readTree(send(get(URI.create(path))).getContentAsString());
+  }
+
+  private void assertHolds(String template, String path) throws Exception {
+    MockHttpServletResponse response = send(get(URI.create(path)));
+    assertThat(response.getStatus()).as(path).isEqualTo(200);
+    assertThat(
+            ReadOpenApi.violations(
+                template,
+                200,
+                String.valueOf(response.getContentType()),
+                response.getContentAsString()))
+        .as(path)
+        .isEmpty();
   }
 
   /** Test case I-READ-14: the details of a record too close to maturity send no value. */

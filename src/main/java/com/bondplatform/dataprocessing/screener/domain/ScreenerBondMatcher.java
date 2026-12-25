@@ -11,6 +11,9 @@ import org.jspecify.annotations.Nullable;
  * request: the {@code q} words and the maturity bounds are worked out once, so {@link #test}
  * allocates nothing. One pass over {@code n} rows costs {@code O(n)} set and range checks plus, for
  * {@code q}, {@code O(words × field length × word length)} character comparisons per row.
+ *
+ * <p>Whatever the filters, a row too close to maturity matches nothing (decision 0036), so the
+ * list, its facets and a bond's position leave it out alike. It stays a row of the copy.
  */
 public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
 
@@ -57,12 +60,13 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
    * one pass can count every facet. Allocates nothing.
    *
    * @param bond a row of the copy
-   * @return {@link #EXCLUDED} when the row fails a filter that no facet leaves out ({@code q},
-   *     {@code includeMatured}, {@code hideDefaults}); otherwise the bits of the {@link
-   *     FacetGroup}s it fails, {@code 0} when it passes every filter
+   * @return {@link #EXCLUDED} when the row is too close to maturity or fails a filter that no facet
+   *     leaves out ({@code q}, {@code includeMatured}, {@code hideDefaults}); otherwise the bits of
+   *     the {@link FacetGroup}s it fails, {@code 0} when it passes every filter
    */
   int failedFacetGroups(ScreenerBond bond) {
-    if ((!filters.includeMatured() && bond.matured())
+    if (isTooCloseToMaturity(bond)
+        || (!filters.includeMatured() && bond.matured())
         || (filters.hideDefaults() && bond.defaultOnRecord())
         || !matchesQuery(bond)) {
       return EXCLUDED;
@@ -84,6 +88,11 @@ public final class ScreenerBondMatcher implements Predicate<ScreenerBond> {
         | bit(FacetGroup.INDUSTRY, matchesIndustry(bond.industry()))
         | bit(FacetGroup.TAX_TREATMENT, allows(filters.taxTreatments(), bond.taxTreatment()))
         | bit(FacetGroup.SHARES_LISTED, allows(filters.sharesListed(), bond.sharesListed()));
+  }
+
+  /** Returns whether the row's yield is withheld for being too close to maturity. */
+  private static boolean isTooCloseToMaturity(ScreenerBond bond) {
+    return bond.yieldToMaturity().reason() == YieldReason.TOO_CLOSE_TO_MATURITY;
   }
 
   private static int bit(FacetGroup group, boolean passes) {

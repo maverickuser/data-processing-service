@@ -40,6 +40,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0032 — Too close to maturity: no yield within 91 days of the final redemption](0032-too-close-to-maturity.md)
 - [0033 — Reload the screener copies after a yield recompute](0033-reload-screener-copies-after-recompute.md)
 - [0035 — No negative yield is shown](0035-no-negative-yield.md)
+- [0036 — Leave bonds too close to maturity out of the screener list](0036-hide-bonds-too-close-to-maturity.md)
 
 ## Template
 

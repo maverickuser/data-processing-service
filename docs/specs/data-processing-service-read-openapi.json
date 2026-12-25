@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -222,7 +222,7 @@
       "get": {
         "operationId": "listScreenerBonds",
         "summary": "Screener rows, 50 per page, or one row per issuer",
-        "description": "Served to browsers through the bond screener's CloudFront distribution (bonds.kagent.app), which adds the origin header the service requires; a request without it is 403. Computed in memory from a copy of the stored securities data that is at most 60 minutes old (and may be cached by CloudFront for 60 seconds more). The universe is every security with a BSE daily market summary in the 12 months before the latest BSE trade date. Matured bonds are left out unless includeMatured is true. Repeated values of one filter match any of them; different filters must all match. Unknown values sort last in both orders. Responses may be reused for 60 seconds.",
+        "description": "Served to browsers through the bond screener's CloudFront distribution (bonds.kagent.app), which adds the origin header the service requires; a request without it is 403. Computed in memory from a copy of the stored securities data that is at most 60 minutes old (and may be cached by CloudFront for 60 seconds more). The universe is every security with a BSE daily market summary in the 12 months before the latest BSE trade date. Matured bonds are left out unless includeMatured is true. Since 1.12.0 (decision 0036) a bond whose ytm.reason is TOO_CLOSE_TO_MATURITY is never listed, includeMatured or not; the facets and the position leave it out too, and its details stay readable. Repeated values of one filter match any of them; different filters must all match. Unknown values sort last in both orders. Responses may be reused for 60 seconds.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ScreenerQ"
