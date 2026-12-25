@@ -1,0 +1,239 @@
+{
+  "feature": "derived-repayments",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2026-12-25"
+  },
+  "external_preconditions": [
+    "T4 merge: schedule-repair T6 merged and the web release showing scheduleNote is live; bond-screener-web confirms its repair labels fit principal rows"
+  ],
+  "stacks": [
+    {
+      "id": "S1",
+      "repo": "data-processing-service",
+      "order": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    {
+      "id": "S2",
+      "repo": "data-processing-service",
+      "order": [
+        "T4"
+      ]
+    },
+    {
+      "id": "S3",
+      "repo": "data-processing-service",
+      "order": [
+        "R1",
+        "T5"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Design: HLD, LLD 29, decisions 0034 and 0040, plan",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S1",
+      "branch": "docs/derived-repayments",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/derived-repayments-hld.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": ""
+    },
+    {
+      "id": "T1",
+      "title": "Second pass for refused schedules (0034), not yet called",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/redemption-units-second-pass",
+      "depends_on": [
+        "T0"
+      ],
+      "estimated_prod_lines": 350,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 24.3, 26.4",
+        "docs/decisions/0034-redemption-units-second-pass.md"
+      ],
+      "acceptance": [
+        "AC-1 to AC-6 of the redemption-units requirement, AC-3 as amended by 0034"
+      ],
+      "test_ids": [
+        "U-YLD-41",
+        "U-YLD-42",
+        "U-YLD-43",
+        "U-YLD-44",
+        "U-YLD-45",
+        "U-YLD-46",
+        "U-YLD-47",
+        "U-YLD-48"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "No figure changes. Rebase on schedule-repair T6 before wiring."
+    },
+    {
+      "id": "T2",
+      "title": "DerivedRepayments domain and validation, not yet called",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/derived-repayments-rule",
+      "depends_on": [
+        "T0"
+      ],
+      "estimated_prod_lines": 250,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 29.1 to 29.4"
+      ],
+      "acceptance": [
+        "N1, N2, N3 as LLD 29.3",
+        "No derived schedule differs from published principal",
+        "INE03K307140 declines"
+      ],
+      "test_ids": [
+        "U-YLD-80",
+        "U-YLD-81",
+        "U-YLD-82",
+        "U-YLD-83",
+        "U-YLD-84",
+        "U-YLD-85"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Commits fixtures; see the plan."
+    },
+    {
+      "id": "T3",
+      "title": "Stored repayments, repaired table, texts, read OpenAPI",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/derived-repayments-read",
+      "depends_on": [
+        "T0"
+      ],
+      "estimated_prod_lines": 300,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 29.5"
+      ],
+      "acceptance": [
+        "Each derived figure has a note and row text",
+        "Unreadable value behaves as LLD 28.4"
+      ],
+      "test_ids": [
+        "U-SCR-70",
+        "U-SCR-71",
+        "I-YLD-31"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Needs schedule-repair T3 (merged, #186). OpenAPI next free version."
+    },
+    {
+      "id": "T4",
+      "title": "Turn on the second pass and derivation; new calculation version; counts",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S2",
+      "branch": "feat/derived-repayments-on",
+      "depends_on": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 24.3, 26.4, 29.4, 29.6, 29.7"
+      ],
+      "acceptance": [
+        "No computing bond changes",
+        "Refused stays refused when declined"
+      ],
+      "test_ids": [
+        "U-YLD-86",
+        "U-YLD-87",
+        "I-YLD-17",
+        "I-YLD-30",
+        "I-YLD-07"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Held for schedule-repair T6 and the web release. Next free calculation version (expected 7). Not 20:00 to 22:00 IST."
+    },
+    {
+      "id": "R1",
+      "title": "Owner: recompute yields and read each Schedule checked line",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S3",
+      "branch": "release/derived-repayments-recompute",
+      "depends_on": [
+        "T4"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/structured-file-processing-lld.md 29.7"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": "Owner only."
+    },
+    {
+      "id": "T5",
+      "title": "Close the plan and status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S3",
+      "branch": "docs/derived-repayments-close",
+      "depends_on": [
+        "R1"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/derived-repayments.md"
+      ],
+      "acceptance": [],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null,
+      "notes": ""
+    }
+  ]
+}

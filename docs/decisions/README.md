@@ -39,10 +39,12 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0031 — Yield calculation version 3: partial redemption as final, issue-level amounts scaled, low redemption total](0031-partial-redemption-as-final.md)
 - [0032 — Too close to maturity: no yield within 91 days of the final redemption](0032-too-close-to-maturity.md)
 - [0033 — Reload the screener copies after a yield recompute](0033-reload-screener-copies-after-recompute.md)
+- [0034 — A second pass for refused schedules (next free calculation version, with 0040)](0034-redemption-units-second-pass.md)
 - [0035 — No negative yield is shown](0035-no-negative-yield.md)
 - [0036 — Leave bonds too close to maturity out of the screener list](0036-hide-bonds-too-close-to-maturity.md)
 - [0038 — Repair a payment schedule only where the bond's terms prove it (calculation version 6)](0038-schedule-repair.md)
 - [0039 — Say why each bond has no yield](0039-no-yield-reasons.md)
+- [0040 — Derive principal repayments that the published interest proves](0040-derived-principal-repayments.md)
 
 ## Template
 
