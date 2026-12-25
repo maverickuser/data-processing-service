@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
  * @param rates the rates the text states, in percent, ascending; never empty
  * @param singleRate whether the bond has one rate: one stated number, no step-up or step-down, and
  *     no different stored coupon rate
+ * @param couponRateStored whether {@code coupon_rate_value} is stored; without it nothing is
+ *     repaired
  * @param perpetualOrStripped whether the bond is flagged perpetual or described as a STRPP
  * @param premiumStored whether a redemption premium text is stored
  * @param redemptionTypeStored whether {@code redemption_type} is stored, so the redemptions file
@@ -27,6 +29,7 @@ public record CouponTerms(
     int frequency,
     List<BigDecimal> rates,
     boolean singleRate,
+    boolean couponRateStored,
     boolean perpetualOrStripped,
     boolean premiumStored,
     boolean redemptionTypeStored,
@@ -107,6 +110,7 @@ public record CouponTerms(
             frequency.getAsInt(),
             List.copyOf(rates),
             single,
+            couponRate != null,
             is(stored.perpetual(), "Yes")
                 || (description != null && STRIPPED.matcher(description).find()),
             stored.redemptionPremium() != null,

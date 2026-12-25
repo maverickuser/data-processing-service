@@ -343,7 +343,7 @@ T1 is delivered (`NsdlV6ContractTest`, `ContractValidatorTest`, `SecurityFieldMa
 | U-YLD-69 | Record, counts, `Schedule checked` line, metrics; a defect in the check is contained as `CALCULATION_ERROR` with no repair | 28.4, 28.6 |
 | U-YLD-70 | Long final: paid pro rata agrees; off-grid adds only when `F` pays exactly the stub; 0 on `F` after a long gap is `LONG_PERIOD` | 28.3 |
 | U-YLD-71 | A coupon within 14 days before `F` with none on `F` is the final coupon (no 0 judged on `F`); with one on both, the `F` coupon is the short final; an excess over face with a coupon in that window is a premium, not checked | 28.3 |
-| U-YLD-72 | No published offset, or one outside 0 to 60 days: `NO_RECORD_DATE`, but none needed for a coupon added on or before `S`; last full coupon disagreeing or absent: `RATE_NOT_CONFIRMED` | 28.3 |
+| U-YLD-72 | No published offset, or one outside 0 to 60 days: `NO_RECORD_DATE`, but none needed for a coupon added on or before `S`; last full coupon disagreeing or absent, or no stored coupon rate: `RATE_NOT_CONFIRMED` | 28.3 |
 | U-YLD-73 | The new version can move a bond's price basis (repaired accrual, refused days) and recomputes its records | 28.3 |
 | U-YLD-74 | An NSDL publication that changes only a term field or `couponType` recomputes the bond | 24.7 |
 | U-SCR-60 | The repair applied to the table: row corrected, coupon added into a redemption row, row inserted; each adjusted row carries the amount the yield used, and each adjusted total is the published total plus (coupon used − published coupon), and table totals, `forQuantity` and purchase sums change by exactly those amounts; past dates ignored | 28.4 |

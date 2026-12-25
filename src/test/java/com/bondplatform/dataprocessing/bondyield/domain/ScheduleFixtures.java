@@ -25,7 +25,7 @@ final class ScheduleFixtures {
   /** Complete single-rate terms with the redemptions file read. */
   static CouponTerms terms(int frequency, String rate) {
     return new CouponTerms(
-        frequency, List.of(new BigDecimal(rate)), true, false, false, true, FACE);
+        frequency, List.of(new BigDecimal(rate)), true, true, false, false, true, FACE);
   }
 
   /** Terms whose rate is not single, its stated rates ascending. */
@@ -34,6 +34,7 @@ final class ScheduleFixtures {
         frequency,
         Arrays.stream(rates).map(BigDecimal::new).toList(),
         false,
+        true,
         false,
         false,
         true,

@@ -28,6 +28,7 @@ class CouponTermsTest {
     assertThat(terms.frequency()).isEqualTo(1);
     assertThat(terms.largestRate()).isEqualByComparingTo("8.75");
     assertThat(terms.singleRate()).isTrue();
+    assertThat(terms.couponRateStored()).isFalse();
     assertThat(terms.perpetualOrStripped()).isFalse();
     assertThat(terms.premiumStored()).isFalse();
     assertThat(terms.redemptionTypeStored()).isFalse();
@@ -64,7 +65,10 @@ class CouponTermsTest {
   @ParameterizedTest
   @CsvSource({"0.0875, true", "0.087500, true", "0.09, false"})
   void isNotSingleWhenTheStoredRateDiffers(BigDecimal stored, boolean single) {
-    assertThat(parse(Map.of(), stored).orElseThrow().singleRate()).isEqualTo(single);
+    CouponTerms terms = parse(Map.of(), stored).orElseThrow();
+
+    assertThat(terms.singleRate()).isEqualTo(single);
+    assertThat(terms.couponRateStored()).isTrue();
   }
 
   @ParameterizedTest

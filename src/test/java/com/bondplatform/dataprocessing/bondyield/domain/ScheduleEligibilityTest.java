@@ -54,7 +54,7 @@ class ScheduleEligibilityTest {
   void leavesPerpetualPremiumAndOtherFaceTerms(boolean perpetual, boolean premium, String face) {
     CouponTerms terms =
         new CouponTerms(
-            1, List.of(BigDecimal.TEN), true, perpetual, premium, true, new BigDecimal(face));
+            1, List.of(BigDecimal.TEN), true, true, perpetual, premium, true, new BigDecimal(face));
 
     assertThat(covers(FLOWS, terms, built(null, false, false, false), FACE)).isFalse();
   }
@@ -68,6 +68,7 @@ class ScheduleEligibilityTest {
         new CouponTerms(
             1,
             List.of(BigDecimal.TEN),
+            true,
             true,
             false,
             false,

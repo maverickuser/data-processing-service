@@ -322,11 +322,14 @@ public final class ScheduleCheck {
     mismatches.add(new Mismatch(code, date, published.signum() == 0 ? null : published, expected));
   }
 
-  /** The two proofs a repair needs: a confirmed rate and a record date for each added coupon. */
+  /**
+   * The proofs a repair needs: a rate confirmed by the stored coupon rate and a published coupon,
+   * and a record date for each added coupon.
+   */
   private void requireProof(List<Coupon> coupons) {
     LocalDate first =
         planned.stream().map(Planned::date).min(Comparator.naturalOrder()).orElseThrow();
-    if (!rateConfirmed(coupons)) {
+    if (!terms.couponRateStored() || !rateConfirmed(coupons)) {
       refuse(MismatchCode.RATE_NOT_CONFIRMED, first, BigDecimal.ZERO, null);
     }
     if (recordOffset().isEmpty()) {

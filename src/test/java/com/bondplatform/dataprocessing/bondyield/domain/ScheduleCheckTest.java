@@ -532,7 +532,14 @@ class ScheduleCheckTest {
   void readsNoExcessAsCouponWithoutTheRedemptionsFile() {
     CouponTerms unread =
         new CouponTerms(
-            1, List.of(new BigDecimal("8")), true, false, false, false, ScheduleFixtures.FACE);
+            1,
+            List.of(new BigDecimal("8")),
+            true,
+            true,
+            false,
+            false,
+            false,
+            ScheduleFixtures.FACE);
 
     assertThat(check(unread, SETTLEMENT, redemption("2028-03-19", "1080")))
         .isInstanceOf(ScheduleOutcome.NotChecked.class);
@@ -587,6 +594,42 @@ class ScheduleCheckTest {
                 redemption("2028-03-01", "1000")));
 
     assertThat(refused.code()).isEqualTo(MismatchCode.RATE_NOT_CONFIRMED);
+  }
+
+  @Test
+  void repairsNothingWithoutStoredCouponRate() {
+    CouponTerms unstored =
+        new CouponTerms(
+            1,
+            List.of(new BigDecimal("8")),
+            true,
+            false,
+            false,
+            false,
+            true,
+            ScheduleFixtures.FACE);
+
+    // a final coupon that the same rows prove with a stored rate is refused without one
+    Mismatch refused =
+        mismatch(
+            check(
+                unstored,
+                SETTLEMENT,
+                interest("2027-03-01", "80"),
+                interest("2028-03-01", "80"),
+                redemption("2029-03-01", "1000")));
+
+    assertThat(refused.code()).isEqualTo(MismatchCode.RATE_NOT_CONFIRMED);
+    assertThat(refused.dueDate()).isEqualTo(date("2029-03-01"));
+    // a schedule that needs no repair is unaffected
+    assertThat(
+            check(
+                unstored,
+                SETTLEMENT,
+                interest("2027-03-01", "80"),
+                interest("2028-03-01", "80"),
+                redemption("2028-03-01", "1000")))
+        .isInstanceOf(ScheduleOutcome.Agrees.class);
   }
 
   private static List<StoredCashFlow> payments(ScheduleOutcome outcome) {
