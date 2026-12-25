@@ -9,7 +9,7 @@ This document is authoritative for the cross-repository design of the feature. E
 Close to redemption, annualising the small gap between price and redemption value turns a small price error into a large yield swing. Those bonds show "Unusual price" (`OUT_OF_RANGE`), which wrongly blames the trade, or an in-range number that is mostly noise (`INE08XP07449`: 33.26% on a 12.5% coupon, 29 days left). Goals:
 
 - A figure (XIRR, street, VWAP) that would be shown or `OUT_OF_RANGE` gets `TOO_CLOSE_TO_MATURITY` when its record settles fewer than 91 days before the final redemption; no value or percent is sent and `ytm.status` is `UNAVAILABLE` (AC-1, AC-3).
-- Data reasons, `NOT_CONVERGED` and `CALCULATION_ERROR` keep their place (AC-2); the raw value is stored, never sent (AC-5); the rows sort last (AC-6).
+- Data reasons, `NOT_CONVERGED` and `CALCULATION_ERROR` keep their place (AC-2); the raw value is stored, never sent (AC-5); the rows sort last (AC-6). Since decision 0036 such a bond is not listed in the screener.
 - Price-basis decisions are unchanged for every bond (AC-4).
 - Logs count `tooCloseToMaturity`; `YieldComputation{Outcome=TOO_CLOSE_TO_MATURITY}`; no alarm (AC-7).
 - Read OpenAPI 1.11.0 carries the value; the site shows "Too close to maturity" with the approved long text, and ships before this service writes the value (AC-8).
@@ -59,7 +59,7 @@ flowchart TD
   W --> U[Upsert security_yields, V19 checks allow the value with the reason]
   U --> G[After commit: log tooCloseToMaturity, YieldComputation Outcome]
   U --> S[Screener copy and details read]
-  S --> A[API: value and percent null, status UNAVAILABLE, sorts last]
+  S --> A[API: value and percent null, status UNAVAILABLE, sorts last; not listed since decision 0036]
   A --> B[bond-screener-web: Too close to maturity, long text in popover and details]
 ```
 

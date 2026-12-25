@@ -96,6 +96,37 @@ final class ScreenerRows {
         SharesListed.NOT_KNOWN);
   }
 
+  /** Returns the row with this yield reason and no yield value. */
+  static ScreenerBond withReason(ScreenerBond bond, YieldReason reason) {
+    return new ScreenerBond(
+        bond.isin(),
+        bond.issuerName(),
+        bond.bseScripCode(),
+        bond.rating(),
+        bond.ratings(),
+        bond.ratedBy(),
+        bond.couponRate(),
+        bond.incomePerLakhFaceValuePerYear(),
+        bond.interestFrequency(),
+        bond.structure(),
+        bond.redemptionDate(),
+        bond.matured(),
+        bond.lastTrade(),
+        bond.tradedVolumes(),
+        bond.backing(),
+        bond.repaymentPriority(),
+        bond.issuerType(),
+        bond.defaultOnRecord(),
+        bond.creditEnhanced(),
+        YieldFigure.absent(reason),
+        bond.bondName(),
+        bond.bseShortName(),
+        bond.formerIssuerNames(),
+        bond.industry(),
+        bond.taxTreatment(),
+        bond.sharesListed());
+  }
+
   /**
    * Rows with many ties and unknown values, so pages start inside them; ISINs from {@code from}.
    */

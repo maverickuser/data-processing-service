@@ -1549,6 +1549,8 @@ A bond's outstanding face value on the as-of date is derived for one bond's deta
 
 Agreed (2026-11-28, decision 0011). `GET /v1/screener/bonds`.
 
+**Never listed (decision 0036).** A row of the copy whose `ytm.reason` (section 20.6) is `TOO_CLOSE_TO_MATURITY` is in no page of this list, whatever the filters, search, sort or grouping, `includeMatured=true` included: not a row, not in a group's aggregates or a group expansion. `ScreenerBondMatcher` applies the rule, so the facets (section 20.8) and the position (section 20.14) leave the same rows out. Pages are chosen after the exclusion, so they stay full. The row stays in the copy: the bond details (section 20.12), with their issuer numbers, and the volume series (section 20.13) are unchanged. The rule reads the stored reason only: a bond near maturity whose record has another reason stays listed, and the days are those from the settlement of its latest price, not from today (section 24.5).
+
 **Filter parameters** (shared with section 20.8). Each is optional; an absent filter does not restrict. A repeated parameter is an OR within its group; groups combine with AND.
 
 | Parameter | Values | Matches rows where |
@@ -1610,7 +1612,7 @@ Parsing rules (the query parser, section 20.11):
 | `price` | the latest close price |
 | `issuer` | the issuer name in `C` collation (code-point order) |
 | `volume` | the traded volume for `volumePeriod` |
-| `ytm` | `ytm.value`, only when `ytm.reason` is `null`; a row whose yield is unavailable (any reason, `OUT_OF_RANGE` and, since decision 0032, `TOO_CLOSE_TO_MATURITY` included) sorts last in both orders |
+| `ytm` | `ytm.value`, only when `ytm.reason` is `null`; a row whose yield is unavailable (any reason, `OUT_OF_RANGE` included) sorts last in both orders; a `TOO_CLOSE_TO_MATURITY` row is not listed (decision 0036) |
 
 With no parameters, the first page is the 50 best-rated rows (AC-1):
 
@@ -1746,7 +1748,7 @@ Responses carry a yield only in `ytm` (decision 0020), and never S3 locations, t
 
 ### 20.8 Screener facets
 
-Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter parameters of section 20.7 and `issuerSearch` (text, at most 64 characters). Any other parameter, including the list parameters, is `400`. It is computed from the same in-memory copy as the list, so a facets response and a list response served by one copy always agree.
+Agreed (2026-11-28, decision 0011). `GET /v1/screener/facets` accepts the filter parameters of section 20.7 and `issuerSearch` (text, at most 64 characters). Any other parameter, including the list parameters, is `400`. It is computed from the same in-memory copy as the list, so a facets response and a list response served by one copy always agree. No count, total, histogram or issuer or industry entry includes a row the list never shows (section 20.7, decision 0036).
 
 ```json
 {
@@ -2381,7 +2383,7 @@ Agreed (2026-12-20, decision 0025). `GET /v1/screener/bonds/{isin}/position` ans
 
 **Computation.** `BondPosition.of` makes one pass over the copy's rows with the list's `ScreenerBondMatcher` (at the copy's as-of date) and the list's comparator for the sort, order and volume period (`ScreenerSort.comparator`):
 
-1. A row that fails the matcher is skipped; every other row adds 1 to `total`.
+1. A row that fails the matcher is skipped, a row too close to maturity among them (decision 0036); every other row adds 1 to `total`. Asking for such a bond's own position answers `200` with `position`, `previous` and `next` `null`.
 2. A matching row that the comparator puts before the bond adds 1 to a count, and is the previous bond when it compares after the one held so far.
 3. A matching row the comparator puts after the bond is the next bond when it compares before the one held so far.
 4. When the bond itself matches, `position` is the count plus 1; otherwise `position`, `previous` and `next` are `null`.
@@ -3680,7 +3682,7 @@ A new enum value is a minor version: the only consumer, bond-screener-web, shape
 
 ### 27.5 Tests
 
-`docs/engineering/testing-strategy.md`, "Too close to maturity": U-YLD-35 to U-YLD-39, U-ARCH-05, U-SCR-42, I-YLD-15, I-DB-10, I-READ-14 and I-SCR-22; U-YLD-13 and U-YLD-14 extended. Performance: I-YLD-07 unchanged gates (4 s file, 1.5 s recompute); `load.yml` runs it on N-1 (`db/migration/**`, `screener/**`) and N-2 (`bondyield/**`).
+`docs/engineering/testing-strategy.md`, "Too close to maturity": U-YLD-35 to U-YLD-39, U-ARCH-05, U-SCR-42, I-YLD-15, I-DB-10, I-READ-14 and I-SCR-22 (replaced by I-SCR-24: not listed since decision 0036); U-YLD-13 and U-YLD-14 extended. Performance: I-YLD-07 unchanged gates (4 s file, 1.5 s recompute); `load.yml` runs it on N-1 (`db/migration/**`, `screener/**`) and N-2 (`bondyield/**`).
 
 ### 27.6 Rollout
 
