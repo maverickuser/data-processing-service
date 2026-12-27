@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/** The texts of LLD section 28.4, built from stored values; no amount is ever rounded. */
+/** The texts of LLD sections 28.4 and 30.4, built from stored values; no amount is ever rounded. */
 final class ScheduleTexts {
 
   private static final DateTimeFormatter DATE =
@@ -64,6 +64,44 @@ final class ScheduleTexts {
           ("NSDL's schedule is incomplete near %s, and nothing shows who would receive the "
                   + "missing interest. No yield is shown.")
               .formatted(date);
+    };
+  }
+
+  /** Words how a derived repayment was worked out. */
+  static String of(ScheduleRepair.Repayment repayment) {
+    String date = date(repayment.dueDate());
+    String face = rupees(repayment.principal());
+    String rate = repayment.rate().stripTrailingZeros().toPlainString();
+    return switch (repayment.code()) {
+      case PRINCIPAL_AT_MATURITY ->
+          // The interest may end before the repayment date, so no text says it runs up to it
+          "%s Its interest is %s%% a year on the full %s, so we take %s as repaid on %s."
+              .formatted(
+                  repayment.listsRepayment()
+                      ? "NSDL lists %s for the repayment of this bond."
+                          .formatted(rupees(repayment.published()))
+                      : "NSDL does not publish the repayment of this bond.",
+                  rate,
+                  face,
+                  face,
+                  date);
+      case PRINCIPAL_IN_INTEREST ->
+          ("NSDL lists the principal inside the last interest payment. The amount above %s%% a "
+                  + "year on %s is exactly %s, which we show as repayment.")
+              .formatted(rate, face, face);
+    };
+  }
+
+  /** Words the payment row of a derived repayment. */
+  static String rowOf(ScheduleRepair.Repayment repayment) {
+    return switch (repayment.code()) {
+      case PRINCIPAL_AT_MATURITY ->
+          repayment.listsRepayment()
+              ? "Repayment worked out from the interest; NSDL lists %s here, and we show %s."
+                  .formatted(rupees(repayment.published()), rupees(repayment.principal()))
+              : "Repayment worked out from the interest; NSDL publishes no principal here.";
+      case PRINCIPAL_IN_INTEREST ->
+          "%s of this payment is principal, not interest.".formatted(rupees(repayment.principal()));
     };
   }
 

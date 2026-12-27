@@ -3978,14 +3978,17 @@ The result replaces the resolved payments: one `FULL_REDEMPTION` of the face val
 
 ### 30.4 Record, table and API
 
-- `ScheduleRepair` (28.4) gains `repayment`: `{dueDate, code, principal, published}` (amounts as strings, `published` possibly `null`). Exactly one of adjustments, repayment and mismatch holds. No migration. A release without this member reads it as unreadable (`CALCULATION_ERROR`, 28.4), so T3 is deployed before T4.
+- `ScheduleRepair` (28.4) gains `repayment`: `{dueDate, code, principal, published, rate}` (amounts and the rate as strings). `published` is the amount NSDL published: for N1 on the repayment row, for N2 the last interest payment (required there, above the principal); `null` when it published none. `rate` is the single rate, which the note names. Exactly one of adjustments, repayment and mismatch holds. No migration. A release without this member reads it as unreadable (`CALCULATION_ERROR`, 28.4), so T3 is deployed before T4.
 - `scheduleNote` = `{status: REPAIRED, title: "Repayment worked out", text}`.
-- **Table:** `principal` = face on the row of `F` (else an inserted `FULL_REDEMPTION` row). N2 moves it from `interest` to `principal`, the total unchanged; a coupon NSDL wrote on the repayment row shows as `interest`. That row has `repair: {type, publishedInterest: null, text}`; `type` is `ADDED` when NSDL published no principal, else `CORRECTED` (N2).
-- Read OpenAPI: the next free minor after decision 0039's (1.15.0 expected): descriptions only.
+- **Table,** for `F` after the as-of date. N1: `principal` = face on the `FULL_REDEMPTION` row of `F` (else an inserted one); a coupon NSDL wrote on that row (more than ₹1 from the face) shows as its `interest`, unless an `INTEREST` row of `F` lists it. N2: the `INTEREST` row of `F` splits into `principal` = face and `interest` = the rest, its total unchanged; a `FULL_REDEMPTION` row of `F` is that same principal and is left out. The changed row has `repair: {type, publishedInterest, text}`. N1: `type` is `ADDED` when NSDL listed no principal there, else `CORRECTED` (a split principal, or an amount within ₹1 of the face value); `publishedInterest` is `null`, NSDL's interest being unchanged. N2: `CORRECTED`, and `publishedInterest` is `published`, the amount NSDL listed as interest.
+- Read OpenAPI 1.15.0: descriptions only.
+
+The N1 note does not say the interest runs up to {date}: a repayment row after the last interest date may hold no coupon (30.2).
 
 | Code | Note text | Row text |
 |---|---|---|
-| `PRINCIPAL_AT_MATURITY` | NSDL does not publish the repayment of this bond. Its interest up to {date} is {rate}% a year on the full ₹{face}, so we take ₹{face} as repaid on {date}. | Repayment worked out from the interest; NSDL publishes no principal here. |
+| `PRINCIPAL_AT_MATURITY` | NSDL does not publish the repayment of this bond. Its interest is {rate}% a year on the full ₹{face}, so we take ₹{face} as repaid on {date}. | Repayment worked out from the interest; NSDL publishes no principal here. |
+| `PRINCIPAL_AT_MATURITY`, `published` within ₹1 of the face value | NSDL lists ₹{published} for the repayment of this bond. Its interest is {rate}% a year on the full ₹{face}, so we take ₹{face} as repaid on {date}. | Repayment worked out from the interest; NSDL lists ₹{published} here, and we show ₹{face}. |
 | `PRINCIPAL_IN_INTEREST` | NSDL lists the principal inside the last interest payment. The amount above {rate}% a year on ₹{face} is exactly ₹{face}, which we show as repayment. | ₹{face} of this payment is principal, not interest. |
 
 ### 30.5 Observability, security, tests

@@ -6,13 +6,14 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Applies a stored repair to a bond's payment table (LLD section 28.4), so its rows and totals use
- * the coupons the yield used. Pure and stateless.
+ * Applies a stored repair to a bond's payment table (LLD sections 28.4 and 30.4), so its rows and
+ * totals use the figures the yield used. Pure and stateless.
  */
 public final class RepairedCashFlows {
 
@@ -22,7 +23,7 @@ public final class RepairedCashFlows {
    * Applies the repair's adjustments due after the as-of date: an interest row takes the coupon,
    * else the full redemption row of that date does, else an interest row is inserted. An adjusted
    * total is the published total plus the coupon used less the published coupon; principal is
-   * unchanged.
+   * unchanged. A derived repayment due after the as-of date puts the principal on its date.
    *
    * @param table the table as published
    * @param repair the stored repair, or {@code null}
@@ -60,10 +61,15 @@ public final class RepairedCashFlows {
               amounts,
               amounts.times(factor),
               PaymentRepair.of(adjustment, repair.frequency(), asOfDate));
-      if (row.isPresent()) {
-        payments.set(row.getAsInt(), payment);
+      put(payments, row, payment);
+    }
+    ScheduleRepair.Repayment repayment = repair.repayment();
+    if (repayment != null && repayment.dueDate().isAfter(asOfDate)) {
+      changed = true;
+      if (repayment.code() == ScheduleRepair.RepaymentCode.PRINCIPAL_IN_INTEREST) {
+        moveOutOfInterest(payments, repayment, factor);
       } else {
-        payments.add(payment);
+        addPrincipal(payments, repayment, factor);
       }
     }
     if (!changed) {
@@ -80,20 +86,86 @@ public final class RepairedCashFlows {
         table.quantity(), payments, perBond, perBond.times(factor), table.faceValueAtAsOf());
   }
 
-  private static OptionalInt rowFor(List<CashFlowTable.Payment> payments, LocalDate dueDate) {
-    for (PaymentKind kind : List.of(PaymentKind.INTEREST, PaymentKind.FULL_REDEMPTION)) {
-      OptionalInt row =
-          IntStream.range(0, payments.size())
-              .filter(
-                  index ->
-                      payments.get(index).kind() == kind
-                          && payments.get(index).dueDate().equals(dueDate))
-              .findFirst();
-      if (row.isPresent()) {
-        return row;
+  /**
+   * N2: the last interest payment shows the principal apart from its coupon, its total unchanged. A
+   * full redemption listed on the same date is the same principal, so it is not listed twice.
+   */
+  private static void moveOutOfInterest(
+      List<CashFlowTable.Payment> payments, ScheduleRepair.Repayment repayment, BigInteger factor) {
+    LocalDate date = repayment.dueDate();
+    rowFor(payments, date, PaymentKind.FULL_REDEMPTION).ifPresent(index -> payments.remove(index));
+    BigDecimal total = Objects.requireNonNull(repayment.published());
+    PaymentAmounts amounts =
+        new PaymentAmounts(total.subtract(repayment.principal()), repayment.principal(), total);
+    put(
+        payments,
+        rowFor(payments, date, PaymentKind.INTEREST),
+        new CashFlowTable.Payment(
+            date,
+            PaymentKind.INTEREST,
+            amounts,
+            amounts.times(factor),
+            PaymentRepair.of(repayment, false)));
+  }
+
+  /**
+   * N1: the full redemption row of the date, inserted when there is none, repays the face value. A
+   * coupon NSDL wrote there instead shows as interest, unless the date's interest row lists it.
+   */
+  private static void addPrincipal(
+      List<CashFlowTable.Payment> payments, ScheduleRepair.Repayment repayment, BigInteger factor) {
+    LocalDate date = repayment.dueDate();
+    OptionalInt row = rowFor(payments, date, PaymentKind.FULL_REDEMPTION);
+    BigDecimal interest = BigDecimal.ZERO;
+    boolean principalPublished = false;
+    if (row.isPresent()) {
+      PaymentAmounts published = payments.get(row.getAsInt()).perBond();
+      BigDecimal principal = published.principal();
+      // An amount just under the face value is not split, yet NSDL did list the repayment
+      principalPublished =
+          repayment.listsRepayment() || (principal != null && principal.signum() > 0);
+      BigDecimal total = published.total();
+      // Within a rupee of the face value the amount is the repayment itself (LLD section 30.2)
+      if (total != null
+          && total.subtract(repayment.principal()).abs().compareTo(BigDecimal.ONE) > 0
+          && rowFor(payments, date, PaymentKind.INTEREST).isEmpty()) {
+        interest = total;
       }
     }
-    return OptionalInt.empty();
+    PaymentAmounts amounts =
+        new PaymentAmounts(interest, repayment.principal(), interest.add(repayment.principal()));
+    put(
+        payments,
+        row,
+        new CashFlowTable.Payment(
+            date,
+            PaymentKind.FULL_REDEMPTION,
+            amounts,
+            amounts.times(factor),
+            PaymentRepair.of(repayment, principalPublished)));
+  }
+
+  private static void put(
+      List<CashFlowTable.Payment> payments, OptionalInt row, CashFlowTable.Payment payment) {
+    if (row.isPresent()) {
+      payments.set(row.getAsInt(), payment);
+    } else {
+      payments.add(payment);
+    }
+  }
+
+  private static OptionalInt rowFor(List<CashFlowTable.Payment> payments, LocalDate dueDate) {
+    OptionalInt interest = rowFor(payments, dueDate, PaymentKind.INTEREST);
+    return interest.isPresent() ? interest : rowFor(payments, dueDate, PaymentKind.FULL_REDEMPTION);
+  }
+
+  private static OptionalInt rowFor(
+      List<CashFlowTable.Payment> payments, LocalDate dueDate, PaymentKind kind) {
+    return IntStream.range(0, payments.size())
+        .filter(
+            index ->
+                payments.get(index).kind() == kind && payments.get(index).dueDate().equals(dueDate))
+        .findFirst();
   }
 
   private static PaymentAmounts adjusted(
