@@ -294,6 +294,18 @@ Extended: U-YLD-14 (`YieldRangeTest` pins the eleven `YieldReason` constants), U
 |---|---|---|
 | U-YLD-49 | `NegativeYieldRuleTest`, `PriceBasisUnderNegativeYieldTest`: each of the three figures below zero (the smallest stored step included) becomes `OUT_OF_RANGE` with its value kept; zero and positive values and every figure with a reason are unchanged; `ContainedCalculation` applies it, counts it under `OUT_OF_RANGE`, and `TOO_CLOSE_TO_MATURITY` wins within 91 days; `VERSION` 5; the price basis of a bond whose `CLEAN` XIRR is negative and whose `DIRTY` XIRR is near the coupon stays `CLEAN`/`DEFAULT` | 24.6, 26.4 |
 
+### Unknown price basis (`bondyield`, `screener`, decision 0041)
+
+| ID | Case | LLD |
+|---|---|---|
+| U-YLD-97 | `PriceBasisUnknownRuleTest`: both gaps must be more than 3 points (exactly 3 is not); the `DIRTY` gap is measured from the shown figure, so a `DIRTY` yield at the coupon hides; each figure on its own; other reasons and a `DIRTY` figure with a reason hide nothing; only `CLEAN`/`DEFAULT` with a coupon rate | 24.6 |
+| U-YLD-98 | `PriceBasisUnknownBondsTest`: `INE039A09OX6` (0.59 against 20.61) and `INE549K07DN1` (2.96 against 10.20) are hidden with the value kept and counted as `priceBasisUnknown`; the calculator alone still shows them; `VERSION` 8 | 24.6, 24.9 |
+| U-YLD-99 | Same class: a premium bond with little accrued interest is shown | 24.6 |
+| U-SCR-77 | `YieldFigureTest`: a value is kept beside `PRICE_BASIS_UNKNOWN` | 24.1 |
+| I-YLD-32 | `BondYieldWritePathIT`: the bhavcopy path stores the reason with its value on a `CLEAN`/`DEFAULT` record, logs `priceBasisUnknown` and records the metric outcome | 24.6, 24.9 |
+| I-DB-21 | `PriceBasisUnknownMigrationIT`: V21 rewrites no row, accepts the reason with and without a value, and applies nothing when its lock is not granted | 24.6 |
+| I-READ-22 | `ScreenerYieldIT`: the details send the reason and its sentence without a value; the response matches the read OpenAPI | 29.2 |
+
 ### Screener copy refresh after a recompute (`screener`, `bondyield`, decision 0033)
 
 | ID | Case | LLD |

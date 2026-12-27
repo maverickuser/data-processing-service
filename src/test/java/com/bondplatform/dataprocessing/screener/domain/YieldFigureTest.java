@@ -55,10 +55,19 @@ class YieldFigureTest {
   @ParameterizedTest
   @EnumSource(
       value = YieldReason.class,
-      names = {"OUT_OF_RANGE", "TOO_CLOSE_TO_MATURITY"},
+      names = {"OUT_OF_RANGE", "TOO_CLOSE_TO_MATURITY", "PRICE_BASIS_UNKNOWN"},
       mode = EnumSource.Mode.EXCLUDE)
   void rejectsValueWithAnyOtherReason(YieldReason reason) {
     assertThatThrownBy(() -> new YieldFigure(BigDecimal.ONE, reason))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  // U-SCR-77 (decision 0041): the raw value is kept beside PRICE_BASIS_UNKNOWN
+  @Test
+  void priceBasisUnknownFigureKeepsItsValue() {
+    YieldFigure figure = YieldFigure.priceBasisUnknown(new BigDecimal("0.0059"));
+
+    assertThat(figure.value()).isEqualByComparingTo("0.0059");
+    assertThat(figure.reason()).isEqualTo(YieldReason.PRICE_BASIS_UNKNOWN);
   }
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -2167,7 +2167,7 @@
       },
       "ScreenerYieldReason": {
         "type": "string",
-        "description": "Why a yield figure has no value (since 1.8.0). TOO_CLOSE_TO_MATURITY (since 1.11.0, decision 0032) when the price settles fewer than 91 days before the bond's final redemption. SCHEDULE_DIFFERS_FROM_TERMS (since 1.13.0, decision 0038) when NSDL's payments contradict the bond's terms and cannot be repaired.",
+        "description": "Why a yield figure has no value (since 1.8.0). TOO_CLOSE_TO_MATURITY (since 1.11.0, decision 0032) when the price settles fewer than 91 days before the bond's final redemption. SCHEDULE_DIFFERS_FROM_TERMS (since 1.13.0, decision 0038) when NSDL's payments contradict the bond's terms and cannot be repaired. PRICE_BASIS_UNKNOWN (since 1.17.0, decision 0041) when nothing says whether the price includes accrued interest and the two readings give yields more than 3 points below and above the coupon rate.",
         "enum": [
           "NO_PRICE",
           "MATURED",
@@ -2179,6 +2179,7 @@
           "OUT_OF_RANGE",
           "TOO_CLOSE_TO_MATURITY",
           "SCHEDULE_DIFFERS_FROM_TERMS",
+          "PRICE_BASIS_UNKNOWN",
           "CALCULATION_ERROR",
           "NOT_YET_COMPUTED"
         ]

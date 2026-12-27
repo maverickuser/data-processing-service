@@ -220,6 +220,24 @@ class ScreenerYieldIT extends ScreenerHttpTest {
         .isEmpty();
   }
 
+  /** Test case I-READ-22: the details of an unproven price basis send the words and no value. */
+  @Test
+  void detailsOfARecordWithAnUnknownPriceBasisSayWhyAndSendNoValue() throws Exception {
+    yieldBond(TOO_CLOSE, "0.005900000000", "PRICE_BASIS_UNKNOWN");
+
+    JsonNode details = details(TOO_CLOSE);
+
+    assertThat(details.at("/yieldToMaturity/reason").asString()).isEqualTo("PRICE_BASIS_UNKNOWN");
+    assertThat(details.at("/yieldToMaturity/xirr/value").isNull()).isTrue();
+    assertThat(details.at("/yieldToMaturity/xirr/percent").isNull()).isTrue();
+    assertThat(details.at("/bond/noYieldReason").asString())
+        .isEqualTo(
+            "We cannot tell whether this price includes the interest built up since the last"
+                + " payment. The two readings give very different yields, so we show neither.");
+    assertThat(isins(bonds("q=" + TOO_CLOSE))).containsExactly(TOO_CLOSE);
+    assertHolds("/v1/screener/bonds/{isin}", "/v1/screener/bonds/" + TOO_CLOSE);
+  }
+
   /** Test case I-READ-14: the details of a record too close to maturity send no value. */
   @Test
   void detailsOfARecordTooCloseToMaturitySendTheReasonAndNoValue() throws Exception {

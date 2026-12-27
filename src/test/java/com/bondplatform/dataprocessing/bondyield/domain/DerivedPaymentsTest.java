@@ -140,7 +140,7 @@ class DerivedPaymentsTest {
             inputs(interestOnly("100.00"), "2029-01-15"),
             PriceBasisDecision.cleanDefault());
 
-    assertThat(record.calculationVersion()).isEqualTo(7);
+    assertThat(record.calculationVersion()).isEqualTo(8);
     assertThat(record.xirr().reason()).isNull();
     assertThat(record.scheduleRepair()).isNotNull();
     assertThat(record.unitRedemption()).isFalse();

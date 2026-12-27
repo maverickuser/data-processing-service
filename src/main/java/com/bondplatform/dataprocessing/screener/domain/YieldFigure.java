@@ -5,10 +5,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One of a bond's yield figures as stored (LLD section 24.1): a decimal yield (0.05 is 5%), a
- * reason it has no value, or, for {@link YieldReason#OUT_OF_RANGE} and {@link
- * YieldReason#TOO_CLOSE_TO_MATURITY}, both: the value is stored and never sent. It lives beside
- * {@link YieldReason} because {@code ScreenerBond} carries one and {@code screener} may not depend
- * on {@code bondyield}. A data condition is a reason, never a value of 0.
+ * reason it has no value, or, for {@link YieldReason#OUT_OF_RANGE}, {@link
+ * YieldReason#TOO_CLOSE_TO_MATURITY} and {@link YieldReason#PRICE_BASIS_UNKNOWN}, both: the value
+ * is stored and never sent. It lives beside {@link YieldReason} because {@code ScreenerBond}
+ * carries one and {@code screener} may not depend on {@code bondyield}. A data condition is a
+ * reason, never a value of 0.
  *
  * @param value the yield at scale 12, or {@code null}
  * @param reason why there is no shown value, or {@code null} for a shown one
@@ -19,7 +20,8 @@ public record YieldFigure(@Nullable BigDecimal value, @Nullable YieldReason reas
    * Checks the pair.
    *
    * @throws IllegalArgumentException if both are missing, or both are present and the reason is not
-   *     {@link YieldReason#OUT_OF_RANGE} or {@link YieldReason#TOO_CLOSE_TO_MATURITY}
+   *     {@link YieldReason#OUT_OF_RANGE}, {@link YieldReason#TOO_CLOSE_TO_MATURITY} or {@link
+   *     YieldReason#PRICE_BASIS_UNKNOWN}
    */
   public YieldFigure {
     if (value == null && reason == null) {
@@ -28,9 +30,10 @@ public record YieldFigure(@Nullable BigDecimal value, @Nullable YieldReason reas
     if (value != null
         && reason != null
         && reason != YieldReason.OUT_OF_RANGE
-        && reason != YieldReason.TOO_CLOSE_TO_MATURITY) {
+        && reason != YieldReason.TOO_CLOSE_TO_MATURITY
+        && reason != YieldReason.PRICE_BASIS_UNKNOWN) {
       throw new IllegalArgumentException(
-          "Only OUT_OF_RANGE and TOO_CLOSE_TO_MATURITY come with a value");
+          "Only OUT_OF_RANGE, TOO_CLOSE_TO_MATURITY and PRICE_BASIS_UNKNOWN come with a value");
     }
   }
 
@@ -73,5 +76,15 @@ public record YieldFigure(@Nullable BigDecimal value, @Nullable YieldReason reas
    */
   public static YieldFigure tooCloseToMaturity(@Nullable BigDecimal value) {
     return new YieldFigure(value, YieldReason.TOO_CLOSE_TO_MATURITY);
+  }
+
+  /**
+   * Returns a figure hidden because the price's basis is unknown.
+   *
+   * @param value the yield on the clean reading, kept in the record and never sent
+   * @return a figure with the value and {@link YieldReason#PRICE_BASIS_UNKNOWN}
+   */
+  public static YieldFigure priceBasisUnknown(BigDecimal value) {
+    return new YieldFigure(value, YieldReason.PRICE_BASIS_UNKNOWN);
   }
 }

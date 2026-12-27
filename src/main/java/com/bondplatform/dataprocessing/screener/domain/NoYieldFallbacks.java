@@ -33,6 +33,9 @@ public final class NoYieldFallbacks {
               + "swings the yearly yield widely; no yield is shown.";
       case SCHEDULE_DIFFERS_FROM_TERMS ->
           "NSDL's payment schedule does not match this bond's terms, so no yield is shown.";
+      case PRICE_BASIS_UNKNOWN ->
+          "We cannot tell whether this price includes the interest built up since the last "
+              + "payment. The two readings give very different yields, so we show neither.";
       case CALCULATION_ERROR ->
           "This yield could not be worked out because of an error on our side.";
       case NOT_YET_COMPUTED -> "The yield for the latest trade has not been worked out yet.";
