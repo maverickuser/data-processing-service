@@ -121,7 +121,9 @@ public final class RepairedCashFlows {
     if (row.isPresent()) {
       PaymentAmounts published = payments.get(row.getAsInt()).perBond();
       BigDecimal principal = published.principal();
-      principalPublished = principal != null && principal.signum() > 0;
+      // An amount just under the face value is not split, yet NSDL did list the repayment
+      principalPublished =
+          repayment.listsRepayment() || (principal != null && principal.signum() > 0);
       BigDecimal total = published.total();
       // Within a rupee of the face value the amount is the repayment itself (LLD section 30.2)
       if (total != null

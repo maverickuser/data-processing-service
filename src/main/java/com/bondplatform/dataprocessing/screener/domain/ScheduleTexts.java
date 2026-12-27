@@ -74,9 +74,17 @@ final class ScheduleTexts {
     String rate = repayment.rate().stripTrailingZeros().toPlainString();
     return switch (repayment.code()) {
       case PRINCIPAL_AT_MATURITY ->
-          ("NSDL does not publish the repayment of this bond. Its interest up to %s is %s%% a "
-                  + "year on the full %s, so we take %s as repaid on %s.")
-              .formatted(date, rate, face, face, date);
+          // The interest may end before the repayment date, so no text says it runs up to it
+          "%s Its interest is %s%% a year on the full %s, so we take %s as repaid on %s."
+              .formatted(
+                  repayment.listsRepayment()
+                      ? "NSDL lists %s for the repayment of this bond."
+                          .formatted(rupees(repayment.published()))
+                      : "NSDL does not publish the repayment of this bond.",
+                  rate,
+                  face,
+                  face,
+                  date);
       case PRINCIPAL_IN_INTEREST ->
           ("NSDL lists the principal inside the last interest payment. The amount above %s%% a "
                   + "year on %s is exactly %s, which we show as repayment.")
@@ -88,7 +96,10 @@ final class ScheduleTexts {
   static String rowOf(ScheduleRepair.Repayment repayment) {
     return switch (repayment.code()) {
       case PRINCIPAL_AT_MATURITY ->
-          "Repayment worked out from the interest; NSDL publishes no principal here.";
+          repayment.listsRepayment()
+              ? "Repayment worked out from the interest; NSDL lists %s here, and we show %s."
+                  .formatted(rupees(repayment.published()), rupees(repayment.principal()))
+              : "Repayment worked out from the interest; NSDL publishes no principal here.";
       case PRINCIPAL_IN_INTEREST ->
           "%s of this payment is principal, not interest.".formatted(rupees(repayment.principal()));
     };

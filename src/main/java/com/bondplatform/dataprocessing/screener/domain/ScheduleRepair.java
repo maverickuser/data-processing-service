@@ -116,6 +116,18 @@ public record ScheduleRepair(
         throw new IllegalArgumentException("A repayment's amounts do not agree");
       }
     }
+
+    /**
+     * Whether NSDL listed this repayment itself: an N1 amount within ₹1 of the face value (LLD
+     * section 30.2), so no text may say it published none.
+     *
+     * @return whether the published amount is the repayment
+     */
+    public boolean listsRepayment() {
+      return code == RepaymentCode.PRINCIPAL_AT_MATURITY
+          && published != null
+          && published.subtract(principal).abs().compareTo(BigDecimal.ONE) <= 0;
+    }
   }
 
   /**

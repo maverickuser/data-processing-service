@@ -274,8 +274,8 @@ class ScheduleRepairTest {
             new ScheduleNote(
                 ScheduleNote.Status.REPAIRED,
                 "Repayment worked out",
-                "NSDL does not publish the repayment of this bond. Its interest up to 5 Feb 2029"
-                    + " is 7.8% a year on the full ₹100000.00, so we take ₹100000.00 as repaid on"
+                "NSDL does not publish the repayment of this bond. Its interest is 7.8% a"
+                    + " year on the full ₹100000.00, so we take ₹100000.00 as repaid on"
                     + " 5 Feb 2029."));
     assertThat(
             ScheduleNote.of(derived(RepaymentCode.PRINCIPAL_IN_INTEREST, "1000", "1078"), AS_OF)
@@ -329,18 +329,34 @@ class ScheduleRepairTest {
     assertThat(blank.payments().getFirst().perBond()).isEqualTo(amounts("0", "1000", "1000"));
   }
 
-  @Test
-  void listedRepaymentWithinOneRupeeIsCorrectedToTheFaceValue() {
-    CashFlowTable table =
-        RepairedCashFlows.apply(
-            table(payment(DUE, PaymentKind.FULL_REDEMPTION, "0.50", "1000")),
-            derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", "1000.50"),
-            AS_OF);
+  @ParameterizedTest
+  @ValueSource(strings = {"999.50", "1000.50"})
+  void listedRepaymentWithinOneRupeeIsCorrectedAndSaidToBeListed(String listed) {
+    ScheduleRepair derived = derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", listed);
+    // As the scheduler leaves it: split only when the amount reaches the face value
+    CashFlowTable.Payment published =
+        new BigDecimal(listed).compareTo(new BigDecimal("1000")) < 0
+            ? unsplit(PaymentKind.FULL_REDEMPTION, listed)
+            : payment(DUE, PaymentKind.FULL_REDEMPTION, "0.50", "1000");
 
-    CashFlowTable.Payment row = table.payments().getFirst();
+    CashFlowTable.Payment row =
+        RepairedCashFlows.apply(table(published), derived, AS_OF).payments().getFirst();
+
     assertThat(row.perBond()).isEqualTo(amounts("0", "1000", "1000"));
-    assertThat(Objects.requireNonNull(row.repair()).type()).isEqualTo(PaymentRepair.Type.CORRECTED);
-    assertThat(Objects.requireNonNull(row.repair()).publishedInterest()).isNull();
+    assertThat(row.repair())
+        .isEqualTo(
+            new PaymentRepair(
+                PaymentRepair.Type.CORRECTED,
+                null,
+                "Repayment worked out from the interest; NSDL lists ₹"
+                    + listed
+                    + " here, and we show ₹1000.00."));
+    assertThat(ScheduleNote.of(derived, AS_OF).text())
+        .isEqualTo(
+            "NSDL lists ₹"
+                + listed
+                + " for the repayment of this bond. Its interest is 7.8% a year on the full"
+                + " ₹1000.00, so we take ₹1000.00 as repaid on 5 Feb 2029.");
   }
 
   @Test
