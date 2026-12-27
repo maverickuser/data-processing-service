@@ -3956,11 +3956,11 @@ Only to a summary that sections 24.3 and 28 refuse with `MISSING_FUTURE_AMOUNTS`
 **Fits.** The day fractions of a period `(p, d]` are `days ÷ 365`, `days ÷ 366`, the split-year Actual/Actual fraction over `(p, d]` and over `(p + 1, d + 1]`, and `1 ÷ m` when `days` is within 5 of `365 ÷ m`. An amount fits a period when it is within tolerance of `face × c × y` for one of them: ₹0.51 for a whole-rupee amount, else ₹0.02. `BigDecimal` at `MathContext(25, HALF_EVEN)`. There is no search for any other principal and no tie-break.
 
 **The final date `F`.**
-1. With `L` the last `INTEREST` due date after `S`: a repayment row due after `L` and within 16 days of `R` sets `F` to its date, however short or long the gap to `L`. If it has an amount, the amount must fit the period `(L, F]`: it is the final coupon (`INE05F407DY4`, `INE05F407EI5`). Otherwise decline.
+1. With `L` the last `INTEREST` due date after `S`: a repayment row due after `L` and within 16 days of `R` sets `F` to its date. If it has an amount, the amount must fit the period `(L, F]`: it is the final coupon (`INE05F407DY4`, `INE05F407EI5`). Otherwise decline.
 2. A repayment row on `L` sets `F = L`, and `L` must be within 16 days of `R`.
 3. With no repayment row, `F = L`, and `L` must be within 16 days of `R`.
 
-A repayment row on any other date declines. A row in (1) without an amount adds no coupon; `F` is still its date.
+A repayment row on any other date declines. A row in (1) without an amount adds no coupon; `F` is still its date, but only when it is at most 16 days after `L`: further on nothing proves the period, and an omitted final coupon would be lost, so it declines. A face value there is not the stub coupon and declines too.
 
 **Coupons.** Every coupon after `S`, in date order, the final one of (1) included, must fit the period from the previous coupon date, and from the second on the gap must be at most `366 ÷ m + 12` days. One exception:
 
@@ -3997,7 +3997,7 @@ The N1 note does not say the interest runs up to {date}: a repayment row after t
 
 ### 30.6 What the evidence does not cover
 
-With published principal hidden, the rule derives 411 of 602 stored schedules, all equal to the published repayment, and declines 191. That run does **not** test: N2 (no such schedule in the population); a coupon-sized or stub amount on the repayment row (amounts are hidden); the published-amount guard; the stored-term and redemptions-file exclusions of 30.1; moved payments and record dates; bonds without raw files. The guards were chosen on the same data. Each derived bond therefore has a hand-checked fixture, and the owner reads each derived line after the recompute.
+With published principal hidden, the rule derives 410 of 602 stored schedules, all equal to the published repayment, and declines 192 (`INE906B07EI0` among them: with its amount hidden, its repayment row is 285 days after the last interest). That run does **not** test: N2 (no such schedule in the population); a coupon-sized or stub amount on the repayment row (amounts are hidden); the published-amount guard; the stored-term and redemptions-file exclusions of 30.1; moved payments and record dates; bonds without raw files. The guards were chosen on the same data. Each derived bond therefore has a hand-checked fixture, and the owner reads each derived line after the recompute.
 
 ### 30.7 Decision 0039 and rollout
 

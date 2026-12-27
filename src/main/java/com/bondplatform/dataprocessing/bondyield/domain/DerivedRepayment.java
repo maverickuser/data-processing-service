@@ -36,6 +36,12 @@ final class DerivedRepayment {
   /** The days the final date may differ from the redemption date. */
   private static final long REDEMPTION_WINDOW_DAYS = 16;
 
+  /**
+   * The furthest after the last interest a row with no coupon to prove its period may be dated;
+   * further on, a final coupon could have been left out.
+   */
+  private static final long BLANK_ROW_SLACK_DAYS = 16;
+
   private static final BigDecimal COMMON_YEAR = BigDecimal.valueOf(365);
 
   private static final BigDecimal LEAP_YEAR = BigDecimal.valueOf(366);
@@ -137,6 +143,11 @@ final class DerivedRepayment {
     // A row after the last interest holds nothing or the final, broken period's coupon.
     boolean later = finalDate.isAfter(last.date());
     @Nullable BigDecimal finalCoupon = later ? published : null;
+    if (later
+        && finalCoupon == null
+        && ChronoUnit.DAYS.between(last.date(), finalDate) > BLANK_ROW_SLACK_DAYS) {
+      return Optional.empty();
+    }
     if (finalCoupon != null) {
       coupons.add(new Coupon(finalDate, finalCoupon));
     }

@@ -82,6 +82,20 @@ class DerivedRepaymentTest {
   }
 
   @Test
+  void theBlankRowMoreThanSixteenDaysAfterTheLastInterestDeclines() {
+    assertThat(derive("2028-07-16", PAST, FIRST, LAST, redemption("2028-07-16", null))).isPresent();
+    assertThat(derive("2028-07-17", PAST, FIRST, LAST, redemption("2028-07-17", null))).isEmpty();
+  }
+
+  @Test
+  void theStubCouponMoreThanSixteenDaysAfterTheLastInterestStillDerives() {
+    // 1000 x 9.5% x 62/365 = 16.14
+    assertThat(derive("2028-08-31", PAST, FIRST, LAST, redemption("2028-08-31", "16.14")))
+        .contains(
+            repaid("2028-08-31", DerivedRepayment.Code.PRINCIPAL_AT_MATURITY, "16.14", "16.14"));
+  }
+
+  @Test
   void theStubCouponOnTheRepaymentRowIsTheFinalCoupon() {
     // 1000 x 9.5% x 12/365 = 3.12
     assertThat(derive("2028-07-12", PAST, FIRST, LAST, redemption("2028-07-12", "3.12")))

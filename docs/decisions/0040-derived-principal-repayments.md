@@ -12,6 +12,7 @@ Some traded bonds show no yield because NSDL omits the repayment or writes it in
 - The smallest safe subset. N1: the face value repaid at maturity, when every coupon after settlement is the rate on the full face value. N2: the final interest row holds exactly the whole face value and its coupon.
 - Instalments read from falling interest (N3), any search for another principal and any tie-break are not built.
 - A repayment row after the last interest date, within 16 days of the redemption date, whose amount is the stub coupon, is the final coupon; the principal goes on its date.
+- A later repayment row without the stub coupon sets the date only within 16 days of the last interest date; further on an omitted final coupon could be lost, so it declines (review of T2, 2026-12-27: 410 derived and 192 declined in the proof below).
 - The exclusions of decision 0038 apply, and stored complete terms and a read redemptions file are required.
 - Stored in `security_yields.schedule_repair`, shown through `scheduleNote` and the row's `repair`.
 - One calculation version with decision 0034 (expected 7).
