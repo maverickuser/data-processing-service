@@ -41,9 +41,18 @@ public final class AccrualTimeline {
   private final ResolvedPayments resolved;
   private final List<StoredCashFlow> coupons;
 
-  private AccrualTimeline(YieldInputs inputs, ResolvedPayments resolved) {
+  /** The pass whose payments these are. */
+  private final ScheduleRules rules;
+
+  /** Whether a day the standard pass refuses is assessed again by the second pass. */
+  private final boolean relaxed;
+
+  private AccrualTimeline(
+      YieldInputs inputs, ResolvedPayments resolved, ScheduleRules rules, boolean relaxed) {
     this.inputs = inputs;
     this.resolved = resolved;
+    this.rules = rules;
+    this.relaxed = relaxed;
     this.coupons = resolved.coupons();
   }
 
@@ -59,7 +68,20 @@ public final class AccrualTimeline {
 
   /** The timeline of payments already resolved from {@code inputs}. */
   static AccrualTimeline of(YieldInputs inputs, ResolvedPayments resolved) {
-    return new AccrualTimeline(inputs, resolved);
+    return of(inputs, resolved, ScheduleRules.STANDARD);
+  }
+
+  /** The timeline of one pass's payments. */
+  static AccrualTimeline of(YieldInputs inputs, ResolvedPayments resolved, ScheduleRules rules) {
+    return new AccrualTimeline(inputs, resolved, rules, false);
+  }
+
+  /**
+   * This timeline with days the standard pass refuses assessed by the second pass (LLD section
+   * 26.4, decision 0034), for a bond with no standard building day.
+   */
+  AccrualTimeline relaxed() {
+    return new AccrualTimeline(inputs, resolved, rules, true);
   }
 
   /**
@@ -68,15 +90,24 @@ public final class AccrualTimeline {
    * coupons; otherwise this one.
    */
   AccrualTimeline on(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    if (inputs.couponTerms() == null) {
+    if (inputs.couponTerms() == null && !relaxed) {
       return this;
     }
-    YieldCashFlows.Checked checked =
-        YieldCashFlows.checked(inputs, resolved, probe(settlement, faceValue), settlement);
+    YieldCashFlows.Checked checked = checked(settlement, faceValue);
     // Built cash flows carrying a repair are the ones built on repaired payments.
-    return checked.flows().reason() != null || checked.flows().scheduleRepair() == null
+    boolean changed =
+        checked.flows().scheduleRepair() != null || checked.rules() == ScheduleRules.SECOND;
+    return checked.flows().reason() != null || !changed
         ? this
-        : new AccrualTimeline(inputs, checked.day());
+        : of(inputs, checked.day(), checked.rules());
+  }
+
+  /** The build of one day, by both passes when relaxed; a day without a price has no bound. */
+  private YieldCashFlows.Checked checked(LocalDate settlement, @Nullable BigDecimal faceValue) {
+    YieldPrices prices = probe(settlement, faceValue);
+    return relaxed
+        ? YieldCashFlows.twoPass(inputs, resolved, prices, settlement, null)
+        : YieldCashFlows.checked(inputs, resolved, prices, settlement, rules);
   }
 
   /**
@@ -143,9 +174,10 @@ public final class AccrualTimeline {
    */
   Optional<IssueLevelScale> scaleAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
     List<StoredCashFlow> kept = resolved.keptAfter(settlement);
+    boolean repaid = hasRepaidOrExInterestRedemption(resolved, settlement);
     if (faceValue == null
         || faceValue.signum() <= 0
-        || hasRepaidOrExInterestRedemption(resolved, settlement)
+        || (repaid && (rules == ScheduleRules.STANDARD || resolved.tiedRedemption()))
         || !redeemsAboveBand(kept, faceValue)) {
       return Optional.empty();
     }
@@ -156,8 +188,19 @@ public final class AccrualTimeline {
             .toList();
     InterestFrequency frequency =
         InterestSchedule.of(dates, settlement).frequency(inputs.redemptionDate(), settlement);
-    return IssueLevelScale.of(
-        kept, faceValue, inputs.couponRate(), frequency, cumulativeAt(settlement));
+    Optional<IssueLevelScale> scale =
+        IssueLevelScale.of(
+            kept, faceValue, inputs.couponRate(), frequency, cumulativeAt(settlement));
+    return repaid
+        ? scale.filter(found -> found.agreesWithRepaid(repaid(settlement), faceValue))
+        : scale;
+  }
+
+  /** The redemptions repaid or ex-interest at settlement, in date order. */
+  private List<StoredCashFlow> repaid(LocalDate settlement) {
+    return resolved.payments().stream()
+        .filter(flow -> isRepaidOrExInterestRedemption(flow, settlement))
+        .toList();
   }
 
   /**
@@ -183,17 +226,15 @@ public final class AccrualTimeline {
    */
   static boolean hasRepaidOrExInterestRedemption(ResolvedPayments payments, LocalDate settlement) {
     return payments.payments().stream()
-        .filter(
-            flow -> {
-              PaymentKind kind = PaymentKind.of(flow.eventType());
-              return kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION;
-            })
-        .anyMatch(
-            flow -> {
-              @Nullable LocalDate record = flow.recordDate();
-              return !Objects.requireNonNull(flow.dueDate()).isAfter(settlement)
-                  || (record != null && !record.isAfter(settlement));
-            });
+        .anyMatch(flow -> isRepaidOrExInterestRedemption(flow, settlement));
+  }
+
+  private static boolean isRepaidOrExInterestRedemption(StoredCashFlow flow, LocalDate settlement) {
+    PaymentKind kind = PaymentKind.of(flow.eventType());
+    @Nullable LocalDate record = flow.recordDate();
+    return (kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION)
+        && (!Objects.requireNonNull(flow.dueDate()).isAfter(settlement)
+            || (record != null && !record.isAfter(settlement)));
   }
 
   /** The resolved payments of a day: scaled to one bond when step 5.0 proves them issue-level. */
@@ -218,8 +259,7 @@ public final class AccrualTimeline {
    * @return whether cash flows exist at that settlement date
    */
   public boolean buildsAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    return YieldCashFlows.build(inputs, resolved, probe(settlement, faceValue), settlement).reason()
-        == null;
+    return checked(settlement, faceValue).flows().reason() == null;
   }
 
   /**

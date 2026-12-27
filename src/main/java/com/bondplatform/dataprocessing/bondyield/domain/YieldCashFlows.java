@@ -33,6 +33,8 @@ import org.jspecify.annotations.Nullable;
  * @param scheduleRepair what the schedule check did (section 28.3): the adjustments the cash flows
  *     were built on, or the mismatch behind {@code SCHEDULE_DIFFERS_FROM_TERMS}; otherwise {@code
  *     null}
+ * @param unitRedemption whether they were built on a redemption read as the face value (step 5.0,
+ *     second pass (b)); false with a reason
  */
 public record YieldCashFlows(
     @Nullable YieldReason reason,
@@ -43,16 +45,14 @@ public record YieldCashFlows(
     boolean partialAsFinal,
     boolean scaled,
     boolean lowRedemptionTotal,
-    @Nullable ScheduleRepair scheduleRepair) {
+    @Nullable ScheduleRepair scheduleRepair,
+    boolean unitRedemption) {
 
   /** Below half the face value the redemption total is low; above five times it is refused. */
   private static final BigDecimal HALF = new BigDecimal("0.5");
 
   private static final BigDecimal FIVE = new BigDecimal("5");
   private static final BigDecimal INSTALMENT_LIMIT = new BigDecimal("1.25");
-
-  /** The final due date may differ from the redemption date by up to this many days. */
-  private static final long REDEMPTION_TOLERANCE_DAYS = 14;
 
   /**
    * One cash flow.
@@ -87,7 +87,8 @@ public record YieldCashFlows(
         partialAsFinal,
         scaled,
         lowRedemptionTotal,
-        null);
+        null,
+        false);
   }
 
   /** Cash flows, or a reason, built on none of the version 3 rules. */
@@ -143,14 +144,62 @@ public record YieldCashFlows(
    */
   static YieldCashFlows build(
       YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
-    return checked(inputs, resolved, prices, settlement).flows();
+    return checked(inputs, resolved, prices, settlement, ScheduleRules.STANDARD).flows();
+  }
+
+  /**
+   * As {@link #build(YieldInputs, YieldPrices, LocalDate)}, with a day refused as {@code
+   * INCONSISTENT_SCHEDULE} or {@code MISSING_FUTURE_AMOUNTS} built again by the second pass of LLD
+   * section 24.3 (decision 0034). Not yet called: a later change turns it on with a new calculation
+   * version.
+   *
+   * @param inputs the bond's stored inputs
+   * @param prices the summary whose close price and face value are checked
+   * @param settlement the settlement date
+   * @return the cash flows, or the reason
+   */
+  static YieldCashFlows buildWithSecondPass(
+      YieldInputs inputs, YieldPrices prices, LocalDate settlement) {
+    BigDecimal close = prices.closePrice();
+    if (close == null || close.signum() == 0) {
+      return refused(YieldReason.NO_PRICE);
+    }
+    return twoPass(inputs, ResolvedPayments.of(inputs.cashFlows()), prices, settlement, close)
+        .flows();
+  }
+
+  /**
+   * The standard pass, and for the two refusals it can answer the second pass.
+   *
+   * @param close the close price the second pass bounds a redemption by, or {@code null}
+   */
+  static Checked twoPass(
+      YieldInputs inputs,
+      ResolvedPayments resolved,
+      YieldPrices prices,
+      LocalDate settlement,
+      @Nullable BigDecimal close) {
+    Checked standard = checked(inputs, resolved, prices, settlement, ScheduleRules.STANDARD);
+    YieldReason reason = standard.flows().reason();
+    if (reason != YieldReason.INCONSISTENT_SCHEDULE
+        && reason != YieldReason.MISSING_FUTURE_AMOUNTS) {
+      return standard;
+    }
+    return SecondPass.check(inputs, resolved, prices, settlement, close).orElse(standard);
   }
 
   /**
    * The cash flows of a settlement date and the payments they were built on: the repaired ones when
-   * the schedule check repaired them, otherwise the resolved ones it was given.
+   * the schedule check repaired them, otherwise the resolved ones it was given; and the pass that
+   * built them.
    */
-  record Checked(YieldCashFlows flows, ResolvedPayments day) {}
+  record Checked(YieldCashFlows flows, ResolvedPayments day, ScheduleRules rules) {
+
+    /** These cash flows marked as built on a redemption read as the face value. */
+    Checked asUnitRedemption() {
+      return new Checked(flows.withUnitRedemption(), day, rules);
+    }
+  }
 
   /**
    * Builds the cash flows by the existing checks and then applies the schedule check of LLD section
@@ -158,28 +207,34 @@ public record YieldCashFlows(
    * refuses them.
    */
   static Checked checked(
-      YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
-    YieldCashFlows published = published(inputs, resolved, prices, settlement);
+      YieldInputs inputs,
+      ResolvedPayments resolved,
+      YieldPrices prices,
+      LocalDate settlement,
+      ScheduleRules rules) {
+    YieldCashFlows published = published(inputs, resolved, prices, settlement, rules);
     CouponTerms terms = inputs.couponTerms();
     BigDecimal face = prices.faceValue();
     if (terms == null
         || !ScheduleEligibility.covers(inputs, resolved, published, terms, face, settlement)) {
-      return new Checked(published, resolved);
+      return new Checked(published, resolved, rules);
     }
     ScheduleOutcome outcome =
         ScheduleCheck.check(terms, Objects.requireNonNull(face), resolved.payments(), settlement);
     if (outcome instanceof ScheduleOutcome.Mismatched mismatched) {
       return new Checked(
-          refused(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS).with(mismatched.repair()), resolved);
+          refused(YieldReason.SCHEDULE_DIFFERS_FROM_TERMS).with(mismatched.repair()),
+          resolved,
+          rules);
     }
     if (outcome instanceof ScheduleOutcome.Repaired repaired) {
       ResolvedPayments day = resolved.repairedWith(repaired.payments());
-      YieldCashFlows rebuilt = published(inputs, day, prices, settlement);
+      YieldCashFlows rebuilt = published(inputs, day, prices, settlement, rules);
       return rebuilt.reason() == null
-          ? new Checked(rebuilt.with(repaired.repair()), day)
-          : new Checked(rebuilt, resolved);
+          ? new Checked(rebuilt.with(repaired.repair()), day, rules)
+          : new Checked(rebuilt, resolved, rules);
     }
-    return new Checked(published, resolved);
+    return new Checked(published, resolved, rules);
   }
 
   private YieldCashFlows with(ScheduleRepair repair) {
@@ -192,12 +247,31 @@ public record YieldCashFlows(
         partialAsFinal,
         scaled,
         lowRedemptionTotal,
-        repair);
+        repair,
+        unitRedemption);
+  }
+
+  private YieldCashFlows withUnitRedemption() {
+    return new YieldCashFlows(
+        reason,
+        cashFlows,
+        couponDates,
+        cumulative,
+        accrued,
+        partialAsFinal,
+        scaled,
+        lowRedemptionTotal,
+        scheduleRepair,
+        true);
   }
 
   /** The checks of section 24.3 on one set of resolved payments. */
   private static YieldCashFlows published(
-      YieldInputs inputs, ResolvedPayments resolved, YieldPrices prices, LocalDate settlement) {
+      YieldInputs inputs,
+      ResolvedPayments resolved,
+      YieldPrices prices,
+      LocalDate settlement,
+      ScheduleRules rules) {
     if (resolved.payments().isEmpty()) {
       return refused(YieldReason.NO_CASH_FLOWS);
     }
@@ -207,7 +281,7 @@ public record YieldCashFlows(
     if ((redemptionDate != null && !redemptionDate.isAfter(settlement)) || allExSeller) {
       return refused(YieldReason.MATURED);
     }
-    AccrualTimeline timeline = AccrualTimeline.of(inputs, resolved);
+    AccrualTimeline timeline = AccrualTimeline.of(inputs, resolved, rules);
     boolean cumulative = resolved.coupons().isEmpty() || timeline.cumulativeAt(settlement);
     Optional<IssueLevelScale> scale = timeline.scaleAt(settlement, prices.faceValue());
     ResolvedPayments day = scale.map(resolved::scaledBy).orElse(resolved);
@@ -216,10 +290,18 @@ public record YieldCashFlows(
     Optional<AccruedInterest> period =
         AccruedInterest.periodAround(coupons, kept, inputs.allotmentDate());
     @Nullable LocalDate promoted = promotedFinal(day, kept, prices.faceValue());
-    if (day.tied()
-        || !datesAndKindsAreConsistent(kept, redemptionDate, promoted)
+    if (promoted == null && rules == ScheduleRules.SECOND) {
+      // Never reaches cash flows: its missing amount is refused below.
+      promoted = finalWithMissingAmount(day, kept);
+    }
+    if (tieCounts(day, period, rules)
+        || !datesAndKindsAreConsistent(kept, redemptionDate, promoted, rules)
         || (!cumulative && period.isEmpty() && keptHasCoupon(coupons, kept))) {
       return refused(YieldReason.INCONSISTENT_SCHEDULE);
+    }
+    if (rules == ScheduleRules.SECOND
+        && zeroCouponBelowFace(day, kept, redemptionDate, prices.faceValue())) {
+      return refused(YieldReason.MISSING_FUTURE_AMOUNTS);
     }
     if (kept.stream().anyMatch(flow -> flow.amount() == null)) {
       return refused(YieldReason.MISSING_FUTURE_AMOUNTS);
@@ -278,6 +360,64 @@ public record YieldCashFlows(
   }
 
   /**
+   * Whether a tie refuses: any tie, except in the second pass one whose payments are all due before
+   * the current coupon period starts.
+   */
+  private static boolean tieCounts(
+      ResolvedPayments day, Optional<AccruedInterest> period, ScheduleRules rules) {
+    LocalDate latestTie = day.latestTie();
+    if (latestTie == null) {
+      return false;
+    }
+    return rules == ScheduleRules.STANDARD
+        || period.isEmpty()
+        || !latestTie.isBefore(period.get().previous());
+  }
+
+  /**
+   * The due date of a partial final redemption whose amounts are not all published (second pass,
+   * step 5.3): no kept full redemption, a kept partial redemption without an amount, and the step
+   * 2a final redemption a kept partial one equal to the step 1 one; otherwise {@code null}.
+   */
+  private static @Nullable LocalDate finalWithMissingAmount(
+      ResolvedPayments day, List<StoredCashFlow> kept) {
+    FinalRedemption last = day.finalRedemption();
+    List<StoredCashFlow> partials = ofKind(kept, PaymentKind.PARTIAL_REDEMPTION);
+    return last != null
+            && last.kind() == PaymentKind.PARTIAL_REDEMPTION
+            && last.equals(day.exemptionFinalRedemption())
+            && ofKind(kept, PaymentKind.FULL_REDEMPTION).isEmpty()
+            && partials.stream().anyMatch(flow -> flow.amount() == null)
+            && partials.stream().anyMatch(flow -> last.dueDate().equals(flow.dueDate()))
+        ? last.dueDate()
+        : null;
+  }
+
+  /**
+   * Whether a zero-coupon bond whose final redemption is past the standard tolerance redeems less
+   * than the face value, so its maturity amount is taken as unpublished (second pass, step 5.3).
+   */
+  private static boolean zeroCouponBelowFace(
+      ResolvedPayments day,
+      List<StoredCashFlow> kept,
+      @Nullable LocalDate redemptionDate,
+      @Nullable BigDecimal faceValue) {
+    List<StoredCashFlow> fulls = ofKind(kept, PaymentKind.FULL_REDEMPTION);
+    return redemptionDate != null
+        && faceValue != null
+        && !fulls.isEmpty()
+        && day.coupons().isEmpty()
+        && daysApart(Objects.requireNonNull(fulls.getLast().dueDate()), redemptionDate)
+            > ScheduleRules.STANDARD.redemptionToleranceDays()
+        && kept.stream().allMatch(flow -> flow.amount() != null && flow.amount().signum() >= 0)
+        && redeemed(kept).compareTo(faceValue) < 0;
+  }
+
+  private static long daysApart(LocalDate first, LocalDate second) {
+    return Math.abs(ChronoUnit.DAYS.between(first, second));
+  }
+
+  /**
    * Whether every kept amount being known, the kept redemption total is below half the face value
    * (step 5.5, decision 0031), with no negative amount, which stays {@code INCONSISTENT_SCHEDULE}.
    */
@@ -302,10 +442,13 @@ public record YieldCashFlows(
   /**
    * The date and kind checks of step 5.3, apart from a tie and the accrual start: a kept final
    * redemption (the last kept full redemption, or the promoted partial one), no kept payment after
-   * it, and it within 14 days of the redemption date.
+   * it, and it within the pass's tolerance of the redemption date.
    */
   private static boolean datesAndKindsAreConsistent(
-      List<StoredCashFlow> kept, @Nullable LocalDate redemptionDate, @Nullable LocalDate promoted) {
+      List<StoredCashFlow> kept,
+      @Nullable LocalDate redemptionDate,
+      @Nullable LocalDate promoted,
+      ScheduleRules rules) {
     List<StoredCashFlow> fullRedemptions = ofKind(kept, PaymentKind.FULL_REDEMPTION);
     if (kept.isEmpty() || (fullRedemptions.isEmpty() && promoted == null)) {
       return false;
@@ -318,8 +461,7 @@ public record YieldCashFlows(
         kept.stream().anyMatch(flow -> Objects.requireNonNull(flow.dueDate()).isAfter(lastFull));
     boolean farFromRedemption =
         redemptionDate != null
-            && Math.abs(ChronoUnit.DAYS.between(lastFull, redemptionDate))
-                > REDEMPTION_TOLERANCE_DAYS;
+            && daysApart(lastFull, redemptionDate) > rules.redemptionToleranceDays();
     return !afterLastFull && !farFromRedemption;
   }
 
