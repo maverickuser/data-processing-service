@@ -592,7 +592,7 @@ IDs reserved; the second-pass cases of decision 0034 are U-YLD-41 to U-YLD-48 an
 | U-YLD-94 | Planned, task T2. One hand-checked fixture per derived bond, with the hand calculation of each period in the fixture | 30.2 |
 | U-YLD-95 | Planned, task T2. Proof over committed stored schedules: published principal hidden, every derived one equals it (within ₹1 and three days); what it does not cover is 30.6 | 30.6 |
 | U-YLD-96 | Planned, task T4. Second pass and derivation only after `INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS`; no other golden entry changes; accrual, ex-interest and street periods read the derived set; defect contained; counts and log; `NoYieldRules` follows the pass | 30.3, 30.5, 30.7 |
-| U-SCR-75 | `repayment` stored and read exactly; two outcomes or an unknown code are unreadable | 30.4 |
-| U-SCR-76 | Table: principal added and moved out of interest, repayment-row coupon shown as interest, totals, texts | 30.4 |
+| U-SCR-75 | `repayment` stored and read exactly; two outcomes, an unknown code, a missing member or an N2 amount not above the principal are unreadable | 30.4 |
+| U-SCR-76 | Table: principal added and moved out of interest, repayment-row coupon shown as interest or left to the interest row, a listed redemption not doubled in N2, a past date ignored, totals, note and row texts, `publishedInterest` | 30.4 |
 | I-YLD-30 | Write path and recompute: an N1 and an N2 bond store a yield and the repayment; stored cash flows unchanged; a computing bond identical | 30.2, 30.3 |
 | I-YLD-31 | Read API: list note and details rows of a derived record | 30.4 |

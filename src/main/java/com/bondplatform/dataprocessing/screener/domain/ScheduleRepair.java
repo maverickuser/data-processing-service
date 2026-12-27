@@ -13,16 +13,20 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What the schedule check did to one bond's payments (LLD section 28.4, decision 0038): either the
- * adjustments that repaired them or the one mismatch that refused them. Stored as {@code
- * security_yields.schedule_repair}.
+ * What was done to one bond's payments (LLD sections 28.4 and 30.4, decisions 0038 and 0040): the
+ * adjustments that repaired them, or the one mismatch that refused them, or the repayment the
+ * interest proves. Stored as {@code security_yields.schedule_repair}.
  *
  * @param frequency the payments a year of the bond's terms: 1, 2, 4 or 12
- * @param adjustments the repaired coupons; empty exactly when there is a mismatch
- * @param mismatch why the schedule was refused, or {@code null} for a repair
+ * @param adjustments the repaired coupons; empty for a mismatch or a repayment
+ * @param mismatch why the schedule was refused, or {@code null}
+ * @param repayment the derived repayment of the face value, or {@code null}
  */
 public record ScheduleRepair(
-    int frequency, List<Adjustment> adjustments, @Nullable Mismatch mismatch) {
+    int frequency,
+    List<Adjustment> adjustments,
+    @Nullable Mismatch mismatch,
+    @Nullable Repayment repayment) {
 
   private static final Set<Integer> FREQUENCIES = Set.of(1, 2, 4, 12);
 
@@ -30,18 +34,31 @@ public record ScheduleRepair(
   private static final Pattern PLAIN_DECIMAL = Pattern.compile("-?\\d{1,30}(\\.\\d{1,30})?");
 
   /**
-   * Checks that the value holds exactly one of the two outcomes.
+   * Checks that the value holds exactly one of the three outcomes.
    *
-   * @throws IllegalArgumentException if it holds both or neither, or the frequency is unknown
+   * @throws IllegalArgumentException if it holds several or none, or the frequency is unknown
    */
   public ScheduleRepair {
     adjustments = List.copyOf(adjustments);
     if (!FREQUENCIES.contains(frequency)) {
       throw new IllegalArgumentException("Unknown payment frequency");
     }
-    if (adjustments.isEmpty() == (mismatch == null)) {
-      throw new IllegalArgumentException("A repair has adjustments or one mismatch");
+    int outcomes =
+        (adjustments.isEmpty() ? 0 : 1) + (mismatch == null ? 0 : 1) + (repayment == null ? 0 : 1);
+    if (outcomes != 1) {
+      throw new IllegalArgumentException("A repair has adjustments, one mismatch or one repayment");
     }
+  }
+
+  /**
+   * A value of the schedule check: adjustments or one mismatch, no repayment.
+   *
+   * @param frequency the payments a year of the bond's terms
+   * @param adjustments the repaired coupons
+   * @param mismatch why the schedule was refused, or {@code null}
+   */
+  public ScheduleRepair(int frequency, List<Adjustment> adjustments, @Nullable Mismatch mismatch) {
+    this(frequency, adjustments, mismatch, null);
   }
 
   /** Why a coupon was added or corrected. */
@@ -59,6 +76,46 @@ public record ScheduleRepair(
     RATE_NOT_SINGLE,
     RATE_NOT_CONFIRMED,
     NO_RECORD_DATE
+  }
+
+  /** Where the interest shows the repayment to be (LLD section 30.2). */
+  public enum RepaymentCode {
+    /** N1: the face value is repaid at maturity and NSDL does not publish it. */
+    PRINCIPAL_AT_MATURITY,
+    /** N2: the last interest payment holds the principal and its coupon. */
+    PRINCIPAL_IN_INTEREST
+  }
+
+  /**
+   * The repayment of the face value of one bond that the published interest proves.
+   *
+   * @param dueDate the date it is repaid
+   * @param code where the interest shows it
+   * @param principal the face value repaid
+   * @param published the amount NSDL published: for N1 on the repayment row, for N2 the last
+   *     interest payment; {@code null} when it published none
+   * @param rate the yearly rate of the terms, in percent
+   */
+  public record Repayment(
+      LocalDate dueDate,
+      RepaymentCode code,
+      BigDecimal principal,
+      @Nullable BigDecimal published,
+      BigDecimal rate) {
+
+    /**
+     * Checks that the amounts can be shown.
+     *
+     * @throws IllegalArgumentException if the principal is not above 0, or an N2 repayment has no
+     *     published amount above it
+     */
+    public Repayment {
+      if (principal.signum() <= 0
+          || (code == RepaymentCode.PRINCIPAL_IN_INTEREST
+              && (published == null || published.compareTo(principal) <= 0))) {
+        throw new IllegalArgumentException("A repayment's amounts do not agree");
+      }
+    }
   }
 
   /**
@@ -131,7 +188,9 @@ public record ScheduleRepair(
   public Map<String, Object> toStored() {
     Map<String, Object> stored = new LinkedHashMap<>();
     stored.put("frequency", frequency);
-    if (mismatch == null) {
+    if (repayment != null) {
+      stored.put("repayment", stored(repayment));
+    } else if (mismatch == null) {
       stored.put("adjustments", adjustments.stream().map(ScheduleRepair::stored).toList());
     } else {
       Map<String, Object> refused = new LinkedHashMap<>();
@@ -180,10 +239,31 @@ public record ScheduleRepair(
                 decimal(members, "published"),
                 decimal(members, "expected"));
       }
-      return new ScheduleRepair(integer(stored, "frequency"), adjustments, mismatch);
+      Repayment repayment = null;
+      if (stored.get("repayment") != null) {
+        Map<?, ?> members = object(stored.get("repayment"));
+        repayment =
+            new Repayment(
+                requiredDate(members, "dueDate"),
+                RepaymentCode.valueOf(requiredText(members, "code")),
+                Objects.requireNonNull(decimal(members, "principal")),
+                decimal(members, "published"),
+                Objects.requireNonNull(decimal(members, "rate")));
+      }
+      return new ScheduleRepair(integer(stored, "frequency"), adjustments, mismatch, repayment);
     } catch (NullPointerException | DateTimeException e) {
       throw new IllegalArgumentException("Unreadable schedule repair", e);
     }
+  }
+
+  private static Map<String, Object> stored(Repayment repayment) {
+    Map<String, Object> members = new LinkedHashMap<>();
+    members.put("dueDate", repayment.dueDate().toString());
+    members.put("code", repayment.code().name());
+    members.put("principal", plain(repayment.principal()));
+    members.put("published", plain(repayment.published()));
+    members.put("rate", plain(repayment.rate()));
+    return members;
   }
 
   private static Map<String, Object> stored(Adjustment adjustment) {

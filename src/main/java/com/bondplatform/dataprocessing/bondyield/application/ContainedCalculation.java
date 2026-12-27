@@ -120,13 +120,20 @@ public class ContainedCalculation {
         continue;
       }
       ScheduleRepair.Mismatch mismatch = repair.mismatch();
+      ScheduleRepair.Repayment repayment = repair.repayment();
+      String code;
+      if (mismatch != null) {
+        code = mismatch.code().name();
+      } else if (repayment != null) {
+        code = repayment.code().name();
+      } else {
+        code = repair.adjustments().getFirst().code().name();
+      }
       checks.add(
           new ScheduleChecked(
               record.isin().value(),
               mismatch == null ? "REPAIRED" : "MISMATCH",
-              mismatch == null
-                  ? repair.adjustments().getFirst().code().name()
-                  : mismatch.code().name(),
+              code,
               record.tradeDate()));
     }
     return checks;

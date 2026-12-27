@@ -7,6 +7,8 @@ import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.Adjustment
 import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.AdjustmentCode;
 import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.Mismatch;
 import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.MismatchCode;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.Repayment;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.RepaymentCode;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -19,7 +21,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Test cases U-SCR-60, U-SCR-61 and U-SCR-63 (decision 0038, LLD section 28.4). */
+/**
+ * Test cases U-SCR-60, U-SCR-61 and U-SCR-63 (decision 0038, LLD section 28.4) and U-SCR-75 and
+ * U-SCR-76 (decision 0040, LLD section 30.4).
+ */
 class ScheduleRepairTest {
 
   private static final LocalDate AS_OF = LocalDate.parse("2026-12-25");
@@ -207,6 +212,189 @@ class ScheduleRepairTest {
     assertThat(RepairedCashFlows.apply(published, null, AS_OF)).isSameAs(published);
     assertThat(RepairedCashFlows.apply(published, repair(added("78", AS_OF)), AS_OF))
         .isSameAs(published);
+  }
+
+  @Test
+  void storedRepaymentKeepsItsAmountsExactlyAndRoundTrips() {
+    ScheduleRepair matured = derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "100000.00", null);
+    ScheduleRepair inInterest = derived(RepaymentCode.PRINCIPAL_IN_INTEREST, "1000", "1078.50");
+
+    assertThat(matured.toStored().toString())
+        .contains("principal=100000.00", "published=null", "rate=7.80")
+        .doesNotContain("adjustments", "mismatch");
+    assertThat(ScheduleRepair.fromStored(matured.toStored())).isEqualTo(matured);
+    assertThat(ScheduleRepair.fromStored(inInterest.toStored())).isEqualTo(inInterest);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "dueDate",
+        "code",
+        "principal",
+        "rate",
+        "code=UNKNOWN",
+        "principal=0",
+        "principal=1e3",
+        "published=999",
+        "published"
+      })
+  void storedRepaymentMissingOrWrongInOneMemberIsUnreadable(String change) {
+    Map<String, Object> stored =
+        new LinkedHashMap<>(
+            derived(RepaymentCode.PRINCIPAL_IN_INTEREST, "1000", "1078").toStored());
+    Map<Object, Object> members =
+        new LinkedHashMap<>((Map<?, ?>) Objects.requireNonNull(stored.get("repayment")));
+    String[] parts = change.split("=", 2);
+    if (parts.length == 1) {
+      members.remove(parts[0]);
+    } else {
+      members.put(parts[0], parts[1]);
+    }
+    stored.put("repayment", members);
+
+    assertThatThrownBy(() -> ScheduleRepair.fromStored(stored))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void repaymentBesideAnotherOutcomeIsUnreadable() {
+    Map<String, Object> stored =
+        new LinkedHashMap<>(derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", null).toStored());
+    stored.put("adjustments", repair(added("1", DUE)).toStored().get("adjustments"));
+
+    assertThatThrownBy(() -> ScheduleRepair.fromStored(stored))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void wordsBothDerivedRepayments() {
+    assertThat(ScheduleNote.of(derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "100000", null), AS_OF))
+        .isEqualTo(
+            new ScheduleNote(
+                ScheduleNote.Status.REPAIRED,
+                "Repayment worked out",
+                "NSDL does not publish the repayment of this bond. Its interest up to 5 Feb 2029"
+                    + " is 7.8% a year on the full ₹100000.00, so we take ₹100000.00 as repaid on"
+                    + " 5 Feb 2029."));
+    assertThat(
+            ScheduleNote.of(derived(RepaymentCode.PRINCIPAL_IN_INTEREST, "1000", "1078"), AS_OF)
+                .text())
+        .isEqualTo(
+            "NSDL lists the principal inside the last interest payment. The amount above 7.8% a"
+                + " year on ₹1000.00 is exactly ₹1000.00, which we show as repayment.");
+  }
+
+  @Test
+  void missingRepaymentIsAddedOnItsOwnRowBesideTheCoupon() {
+    CashFlowTable table =
+        RepairedCashFlows.apply(
+            table(payment(DUE, PaymentKind.INTEREST, "78", "0")),
+            derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", null),
+            AS_OF);
+
+    assertThat(table.payments())
+        .extracting(CashFlowTable.Payment::kind, CashFlowTable.Payment::perBond)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(PaymentKind.INTEREST, amounts("78", "0", "78")),
+            org.assertj.core.groups.Tuple.tuple(
+                PaymentKind.FULL_REDEMPTION, amounts("0", "1000", "1000")));
+    assertThat(table.payments().getFirst().repair()).isNull();
+    assertThat(table.payments().get(1).repair())
+        .isEqualTo(
+            new PaymentRepair(
+                PaymentRepair.Type.ADDED,
+                null,
+                "Repayment worked out from the interest; NSDL publishes no principal here."));
+    assertThat(table.totalPerBond()).isEqualTo(amounts("78", "1000", "1078"));
+    assertThat(table.totalForQuantity().total()).isEqualByComparingTo("2156");
+  }
+
+  @Test
+  void couponOnTheRepaymentRowShowsAsInterestUnlessTheInterestRowListsIt() {
+    ScheduleRepair derived = derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", "3.63");
+    CashFlowTable.Payment coupon = unsplit(PaymentKind.FULL_REDEMPTION, "3.63");
+
+    CashFlowTable alone = RepairedCashFlows.apply(table(coupon), derived, AS_OF);
+    CashFlowTable beside =
+        RepairedCashFlows.apply(
+            table(payment(DUE, PaymentKind.INTEREST, "3.63", "0"), coupon), derived, AS_OF);
+    CashFlowTable blank =
+        RepairedCashFlows.apply(table(unsplit(PaymentKind.FULL_REDEMPTION, null)), derived, AS_OF);
+
+    assertThat(alone.payments().getFirst().perBond()).isEqualTo(amounts("3.63", "1000", "1003.63"));
+    assertThat(alone.totalPerBond().total()).isEqualByComparingTo("1003.63");
+    assertThat(beside.payments().get(1).perBond()).isEqualTo(amounts("0", "1000", "1000"));
+    assertThat(beside.totalPerBond().total()).isEqualByComparingTo("1003.63");
+    assertThat(blank.payments().getFirst().perBond()).isEqualTo(amounts("0", "1000", "1000"));
+  }
+
+  @Test
+  void listedRepaymentWithinOneRupeeIsCorrectedToTheFaceValue() {
+    CashFlowTable table =
+        RepairedCashFlows.apply(
+            table(payment(DUE, PaymentKind.FULL_REDEMPTION, "0.50", "1000")),
+            derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", "1000.50"),
+            AS_OF);
+
+    CashFlowTable.Payment row = table.payments().getFirst();
+    assertThat(row.perBond()).isEqualTo(amounts("0", "1000", "1000"));
+    assertThat(Objects.requireNonNull(row.repair()).type()).isEqualTo(PaymentRepair.Type.CORRECTED);
+    assertThat(Objects.requireNonNull(row.repair()).publishedInterest()).isNull();
+  }
+
+  @Test
+  void principalInsideInterestMovesOutOfItAndIsNotListedTwice() {
+    ScheduleRepair derived = derived(RepaymentCode.PRINCIPAL_IN_INTEREST, "1000", "1078");
+    CashFlowTable.Payment last = payment(DUE, PaymentKind.INTEREST, "1078", "0");
+
+    for (CashFlowTable published :
+        List.of(table(last), table(last, unsplit(PaymentKind.FULL_REDEMPTION, null)))) {
+      CashFlowTable table = RepairedCashFlows.apply(published, derived, AS_OF);
+
+      CashFlowTable.Payment row = table.payments().getFirst();
+      assertThat(table.payments()).hasSize(1);
+      assertThat(row.kind()).isEqualTo(PaymentKind.INTEREST);
+      assertThat(row.perBond()).isEqualTo(amounts("78", "1000", "1078"));
+      assertThat(table.totalPerBond()).isEqualTo(amounts("78", "1000", "1078"));
+      assertThat(row.repair())
+          .isEqualTo(
+              new PaymentRepair(
+                  PaymentRepair.Type.CORRECTED,
+                  new BigDecimal("1078"),
+                  "₹1000.00 of this payment is principal, not interest."));
+    }
+  }
+
+  @Test
+  void repaymentNotAfterTheAsOfDateLeavesTheTableAlone() {
+    CashFlowTable published = table(payment(DUE, PaymentKind.INTEREST, "5", "0"));
+
+    assertThat(
+            RepairedCashFlows.apply(
+                published, derived(RepaymentCode.PRINCIPAL_AT_MATURITY, "1000", null), DUE))
+        .isSameAs(published);
+  }
+
+  private static ScheduleRepair derived(
+      RepaymentCode code, String principal, @Nullable String published) {
+    return new ScheduleRepair(
+        1,
+        List.of(),
+        null,
+        new Repayment(
+            DUE,
+            code,
+            new BigDecimal(principal),
+            published == null ? null : new BigDecimal(published),
+            new BigDecimal("7.80")));
+  }
+
+  /** A row as the scheduler leaves one whose principal cannot be split out. */
+  private static CashFlowTable.Payment unsplit(PaymentKind kind, @Nullable String total) {
+    PaymentAmounts amounts =
+        new PaymentAmounts(null, null, total == null ? null : new BigDecimal(total));
+    return new CashFlowTable.Payment(DUE, kind, amounts, amounts.times(java.math.BigInteger.TWO));
   }
 
   private static Map<?, ?> firstEntry(ScheduleRepair repair) {

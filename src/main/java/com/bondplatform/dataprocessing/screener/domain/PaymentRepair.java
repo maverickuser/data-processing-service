@@ -5,15 +5,16 @@ import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What the repair did to one payment row (LLD section 28.4).
+ * What the repair did to one payment row (LLD sections 28.4 and 30.4).
  *
- * @param type whether the coupon was added or corrected
- * @param publishedInterest NSDL's published interest on one bond, {@code null} for an added coupon
+ * @param type whether the figure was added or corrected
+ * @param publishedInterest NSDL's published interest on one bond where the correction changed it,
+ *     else {@code null}
  * @param text why
  */
 public record PaymentRepair(Type type, @Nullable BigDecimal publishedInterest, String text) {
 
-  /** What was done to the coupon. */
+  /** What was done to the row. */
   public enum Type {
     ADDED,
     CORRECTED
@@ -25,5 +26,18 @@ public record PaymentRepair(Type type, @Nullable BigDecimal publishedInterest, S
         corrected ? Type.CORRECTED : Type.ADDED,
         corrected ? adjustment.published() : null,
         ScheduleTexts.of(adjustment, frequency, asOfDate));
+  }
+
+  /**
+   * The mark of a derived repayment's row. An interest payment that held the principal is corrected
+   * and keeps NSDL's amount; otherwise the principal is added, or corrected where NSDL published
+   * one, and no interest of NSDL's is named.
+   */
+  static PaymentRepair of(ScheduleRepair.Repayment repayment, boolean principalPublished) {
+    boolean inInterest = repayment.code() == ScheduleRepair.RepaymentCode.PRINCIPAL_IN_INTEREST;
+    return new PaymentRepair(
+        inInterest || principalPublished ? Type.CORRECTED : Type.ADDED,
+        inInterest ? repayment.published() : null,
+        ScheduleTexts.rowOf(repayment));
   }
 }

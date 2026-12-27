@@ -34,6 +34,10 @@ public record ScheduleNote(Status status, String title, String text) {
           "Schedule differs from the bond's terms",
           ScheduleTexts.of(mismatch, repair.frequency()));
     }
+    ScheduleRepair.Repayment repayment = repair.repayment();
+    if (repayment != null) {
+      return new ScheduleNote(Status.REPAIRED, "Repayment worked out", ScheduleTexts.of(repayment));
+    }
     return new ScheduleNote(
         Status.REPAIRED,
         "Schedule repaired",

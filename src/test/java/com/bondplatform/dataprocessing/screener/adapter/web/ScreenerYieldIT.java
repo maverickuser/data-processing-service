@@ -305,6 +305,51 @@ class ScreenerYieldIT extends ScreenerHttpTest {
     }
   }
 
+  /**
+   * I-YLD-31: a stored derived repayment, written here by hand as nothing writes one yet, gives the
+   * list its note and the details their rows, under the read OpenAPI.
+   */
+  @Test
+  void servesStoredDerivedRepayments() throws Exception {
+    LocalDate last = asOf().plusYears(1);
+    for (String isin : List.of(HIGH, LOW)) {
+      yieldBond(isin, "0.090000000000", null);
+    }
+    scheduled(HIGH, "Interest", last, "73.80");
+    scheduled(LOW, "Interest", last, "1073.80");
+    repair(
+        HIGH,
+        "{\"frequency\":1,\"repayment\":{\"dueDate\":\""
+            + last
+            + "\",\"code\":\"PRINCIPAL_AT_MATURITY\",\"principal\":\"1000\","
+            + "\"published\":null,\"rate\":\"7.38\"}}");
+    repair(
+        LOW,
+        "{\"frequency\":1,\"repayment\":{\"dueDate\":\""
+            + last
+            + "\",\"code\":\"PRINCIPAL_IN_INTEREST\",\"principal\":\"1000\","
+            + "\"published\":\"1073.80\",\"rate\":\"7.38\"}}");
+
+    JsonNode page = bonds("sort=ytm");
+
+    assertThat(page.at("/items/0/scheduleNote/status").asString()).isEqualTo("REPAIRED");
+    assertThat(page.at("/items/0/scheduleNote/title").asString()).isEqualTo("Repayment worked out");
+    JsonNode matured = details(HIGH);
+    assertThat(matured.at("/cashFlows/payments/1/repair/type").asString()).isEqualTo("ADDED");
+    assertThat(matured.at("/cashFlows/payments/1/repair/publishedInterest").isNull()).isTrue();
+    assertThat(matured.at("/cashFlows/totalPerBond/total").toString()).isEqualTo("1073.80");
+    JsonNode inside = details(LOW);
+    assertThat(inside.at("/cashFlows/payments/0/repair/type").asString()).isEqualTo("CORRECTED");
+    assertThat(inside.at("/cashFlows/payments/0/repair/publishedInterest").toString())
+        .isEqualTo("1073.80");
+    assertThat(inside.at("/cashFlows/payments/0/perBond/principal").toString()).isEqualTo("1000");
+    assertThat(inside.at("/cashFlows/payments/0/perBond/interest").toString()).isEqualTo("73.80");
+    assertHolds("/v1/screener/bonds", "/v1/screener/bonds?sort=ytm");
+    for (String isin : List.of(HIGH, LOW)) {
+      assertHolds("/v1/screener/bonds/{isin}", "/v1/screener/bonds/" + isin);
+    }
+  }
+
   private void repair(String isin, String json) {
     jdbc.sql(
             "UPDATE securities_data.security_yields SET schedule_repair = CAST(:json AS jsonb)"
