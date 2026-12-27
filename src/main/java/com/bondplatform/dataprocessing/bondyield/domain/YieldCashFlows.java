@@ -371,13 +371,16 @@ public record YieldCashFlows(
         promoted != null,
         scale.isPresent(),
         false,
-        scale.map(found -> amountsPerBond(found, inputs, prices.faceValue())).orElse(null),
+        scale.map(found -> amountsPerBond(found, inputs, day, prices.faceValue())).orElse(null),
         false);
   }
 
   /** What a scaled schedule says it did, so the table is shown for one bond too. */
   private static ScheduleRepair amountsPerBond(
-      IssueLevelScale scale, YieldInputs inputs, @Nullable BigDecimal faceValue) {
+      IssueLevelScale scale,
+      YieldInputs inputs,
+      ResolvedPayments day,
+      @Nullable BigDecimal faceValue) {
     return new ScheduleRepair(
         0,
         List.of(),
@@ -389,7 +392,8 @@ public record YieldCashFlows(
             Objects.requireNonNull(faceValue),
             Objects.requireNonNull(inputs.couponRate()).movePointRight(2),
             null,
-            null));
+            null,
+            day.movedRedemptions(inputs.cashFlows())));
   }
 
   private static YieldCashFlows refused(YieldReason reason) {

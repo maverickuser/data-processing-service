@@ -101,7 +101,13 @@ public final class RepairedCashFlows {
    */
   private static boolean showForOneBond(
       List<CashFlowTable.Payment> payments, ScheduleRepair.PerBond perBond, BigInteger factor) {
-    boolean changed = false;
+    // An entry NSDL has since moved is not paid again: the yield counts only the later one
+    boolean changed =
+        payments.removeIf(
+            payment ->
+                perBond
+                    .moved()
+                    .contains(new ScheduleRepair.Moved(payment.dueDate(), payment.kind())));
     for (int index = 0; index < payments.size(); index++) {
       CashFlowTable.Payment published = payments.get(index);
       PaymentAmounts amounts;

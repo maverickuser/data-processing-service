@@ -104,8 +104,9 @@ final class ScheduleTexts {
                   + "the repayment of one bond.")
               .formatted(rupees(perBond.published()), units, face, rate, face, face);
       case AMOUNTS_PER_BOND ->
-          ("NSDL lists this bond's amounts for %s bonds together: its repayments are %s times "
-                  + "the face value of %s, and its interest is within 5%% of %s%% a year on that "
+          ("NSDL lists this bond's amounts for %s bonds together: its repayments still to come "
+                  + "are %s times the face value of %s, and the first interest payment still to "
+                  + "come to a buyer is within 5%% of one regular payment at %s%% a year on that "
                   + "total. We show every amount divided by %s, to the nearest paisa.")
               .formatted(units, units, face, rate, units);
     };

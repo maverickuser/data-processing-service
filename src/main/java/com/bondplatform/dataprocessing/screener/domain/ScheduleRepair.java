@@ -94,6 +94,7 @@ public record ScheduleRepair(
    * @param rate the yearly rate the interest was checked against, in percent
    * @param dueDate the redemption's date for {@code REDEMPTION_PER_BOND}, else {@code null}
    * @param published NSDL's redemption amount for {@code REDEMPTION_PER_BOND}, else {@code null}
+   * @param moved the stored redemption entries NSDL has since moved, which the yield did not count
    */
   public record PerBond(
       PerBondCode code,
@@ -101,7 +102,8 @@ public record ScheduleRepair(
       BigDecimal principal,
       BigDecimal rate,
       @Nullable LocalDate dueDate,
-      @Nullable BigDecimal published) {
+      @Nullable BigDecimal published,
+      List<Moved> moved) {
 
     /**
      * Checks that the values its texts name are there.
@@ -109,6 +111,7 @@ public record ScheduleRepair(
      * @throws IllegalArgumentException if one is missing or out of range
      */
     public PerBond {
+      moved = List.copyOf(moved);
       if (principal.signum() <= 0
           || units.compareTo(BigDecimal.ONE) <= 0
           || units.stripTrailingZeros().scale() > 0
@@ -117,6 +120,14 @@ public record ScheduleRepair(
       }
     }
   }
+
+  /**
+   * A stored redemption entry that a later one moved.
+   *
+   * @param dueDate the old entry's due date
+   * @param kind the old entry's kind
+   */
+  public record Moved(LocalDate dueDate, PaymentKind kind) {}
 
   /** Why a coupon was added or corrected. */
   public enum AdjustmentCode {
@@ -332,13 +343,28 @@ public record ScheduleRepair(
                 Objects.requireNonNull(decimal(members, "principal")),
                 Objects.requireNonNull(decimal(members, "rate")),
                 date(members, "dueDate"),
-                decimal(members, "published"));
+                decimal(members, "published"),
+                movedEntries(members.get("moved")));
       }
       return new ScheduleRepair(
           integer(stored, "frequency"), adjustments, mismatch, repayment, perBond);
     } catch (NullPointerException | DateTimeException e) {
       throw new IllegalArgumentException("Unreadable schedule repair", e);
     }
+  }
+
+  private static List<Moved> movedEntries(@Nullable Object value) {
+    if (!(value instanceof List<?> entries)) {
+      throw new IllegalArgumentException("Not a list: moved");
+    }
+    return entries.stream()
+        .map(ScheduleRepair::object)
+        .map(
+            members ->
+                new Moved(
+                    requiredDate(members, "dueDate"),
+                    PaymentKind.valueOf(requiredText(members, "kind"))))
+        .toList();
   }
 
   private static Map<String, Object> stored(PerBond perBond) {
@@ -349,6 +375,12 @@ public record ScheduleRepair(
     members.put("rate", plain(perBond.rate()));
     members.put("dueDate", Objects.toString(perBond.dueDate(), null));
     members.put("published", plain(perBond.published()));
+    members.put(
+        "moved",
+        perBond.moved().stream()
+            .map(
+                entry -> Map.of("dueDate", entry.dueDate().toString(), "kind", entry.kind().name()))
+            .toList());
     return members;
   }
 

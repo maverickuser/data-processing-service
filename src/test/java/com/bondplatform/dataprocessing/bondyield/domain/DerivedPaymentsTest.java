@@ -240,6 +240,45 @@ class DerivedPaymentsTest {
         .startsWith("NSDL lists this bond's amounts for 100 bonds together");
   }
 
+  @Test
+  void movedRedemptionEntryLeavesTheTableReadForOneBond() {
+    assertMovedEntryDropped("100.00", "10000.00", "Repayment corrected");
+    assertMovedEntryDropped("10000.00", "100000.00", "Shown for one bond");
+  }
+
+  private static void assertMovedEntryDropped(String coupon, String redeemed, String title) {
+    List<StoredCashFlow> flows =
+        payments(
+            flow("Interest", "2026-01-15", null, coupon),
+            flow("Interest", "2027-01-15", null, coupon),
+            flow("Interest", "2028-01-15", null, coupon),
+            flow("Interest", "2029-01-15", null, coupon));
+    // NSDL's old entry, five days before the one it was moved to, is still stored
+    flows.add(flow("Full Redemption", "2029-01-10", null, redeemed));
+    StoredCashFlow moved = flow("Full Redemption", "2029-01-15", null, redeemed);
+    flows.add(
+        new StoredCashFlow(
+            moved.eventType(),
+            moved.dueDate(),
+            moved.recordDate(),
+            moved.amount(),
+            moved.newFaceValue(),
+            moved.firstRecordedAt().plusSeconds(60)));
+    YieldInputs bond = inputs(flows, "2029-01-15");
+    ScheduleRepair repair =
+        ScheduleRepair.fromStored(
+            java.util.Objects.requireNonNull(build(bond).scheduleRepair()).toStored());
+
+    CashFlowTable table = tableOf(bond, repair);
+
+    assertThat(ScheduleNote.of(repair, SETTLEMENT).title()).isEqualTo(title);
+    assertThat(table.payments())
+        .noneMatch(payment -> payment.dueDate().equals(LocalDate.parse("2029-01-10")));
+    assertThat(table.totalPerBond().total()).isEqualByComparingTo("1300.00");
+    assertThat(table.totalPerBond().principal()).isEqualByComparingTo("1000");
+    assertThat(table.totalForQuantity().total()).isEqualByComparingTo("2600.00");
+  }
+
   private static String sentence(
       YieldReason reason, YieldInputs bond, String close, @Nullable ScheduleRepair repair) {
     BigDecimal clean = new BigDecimal(close);

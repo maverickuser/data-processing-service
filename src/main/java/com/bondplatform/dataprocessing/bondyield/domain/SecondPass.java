@@ -72,7 +72,8 @@ final class SecondPass {
         principal,
         Objects.requireNonNull(inputs.couponRate()).movePointRight(2),
         redemption.dueDate(),
-        published);
+        published,
+        listed.movedRedemptions(inputs.cashFlows()));
   }
 
   /** Whether the final date repays more than the face value, or that cannot be told. */
