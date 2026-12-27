@@ -6,6 +6,7 @@ import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -108,6 +109,41 @@ record IssueLevelScale(BigDecimal factor) {
       return Optional.empty();
     }
     return Optional.of(new IssueLevelScale(k.stripTrailingZeros()));
+  }
+
+  /**
+   * Returns whether repaid principal agrees with this factor (LLD section 24.3, step 5.0, second
+   * pass (a); decision 0034): at least two repayments on different due dates, the latest leaving
+   * the face value, every one with an amount and a new face value, each amount a whole number of
+   * paise divisible by the factor, and each after the first equal to the factor times the fall of
+   * the face value.
+   *
+   * @param repaid the repaid or ex-interest redemptions, in date order
+   * @param faceValue the summary's face value
+   * @return true when every repayment agrees
+   */
+  boolean agreesWithRepaid(List<StoredCashFlow> repaid, BigDecimal faceValue) {
+    if (repaid.size() < 2) {
+      return false;
+    }
+    @Nullable LocalDate previousDue = null;
+    @Nullable BigDecimal previousFace = null;
+    for (StoredCashFlow flow : repaid) {
+      BigDecimal amount = flow.amount();
+      BigDecimal left = flow.newFaceValue();
+      LocalDate due = Objects.requireNonNull(flow.dueDate());
+      if (amount == null
+          || left == null
+          || due.equals(previousDue)
+          || !divisibleToThePaisa(amount, factor)
+          || (previousFace != null
+              && amount.compareTo(factor.multiply(previousFace.subtract(left))) != 0)) {
+        return false;
+      }
+      previousDue = due;
+      previousFace = left;
+    }
+    return previousFace != null && previousFace.compareTo(faceValue) == 0;
   }
 
   /**

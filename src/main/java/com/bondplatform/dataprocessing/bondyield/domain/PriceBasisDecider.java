@@ -154,6 +154,25 @@ public final class PriceBasisDecider {
   }
 
   /**
+   * As {@link #decide(YieldInputs, Collection)}, with a bond none of whose days build in the
+   * standard pass assessed again on the second pass's days (LLD section 26.4, decision 0034). Not
+   * yet called: a later change turns it on with the second pass of the calculation.
+   */
+  PriceBasisDecision decideWithSecondPass(YieldInputs inputs, Collection<BasisEvidenceDay> days) {
+    AccrualTimeline standard = AccrualTimeline.of(inputs);
+    boolean builds =
+        days.stream()
+            .anyMatch(
+                day -> standard.buildsAt(SettlementDate.of(day.tradeDate()), day.faceValue()));
+    return decide(
+        inputs,
+        days,
+        builds
+            ? PriceBasisDecider::assess
+            : (timeline, window) -> assess(timeline.relaxed(), window));
+  }
+
+  /**
    * The range step's price conditions on the latest building day (LLD section 26.4, step 5): {@code
    * a ≥ 1.0} per ₹100, the XIRR of the close on {@code CLEAN} is {@code OUT_OF_RANGE} and on {@code
    * DIRTY} is shown, each as {@link BondYieldCalculator#calculate} gives it, and the XIRR on {@code

@@ -20,8 +20,9 @@ import org.jspecify.annotations.Nullable;
  * apart form a cluster of which only the one recorded last stays.
  *
  * @param payments the resolved payments in payment order, each with a due date
- * @param tied whether two payments of one cluster share the latest recording time, so none can be
- *     told to be the current one
+ * @param latestTie the latest due date of any payment of a tied cluster, one whose payments share
+ *     the latest recording time so none can be told to be the current one, or {@code null}
+ * @param tiedRedemption whether a tied cluster is of redemptions
  * @param finalRedemption {@link FinalRedemption#of} over the resolved payments (step 2a), or {@code
  *     null}: the final redemption every later rule reads (decision 0031)
  * @param exemptionFinalRedemption {@link FinalRedemption#of} over the step 1 payments, or {@code
@@ -29,12 +30,16 @@ import org.jspecify.annotations.Nullable;
  */
 record ResolvedPayments(
     List<StoredCashFlow> payments,
-    boolean tied,
+    @Nullable LocalDate latestTie,
+    boolean tiedRedemption,
     @Nullable FinalRedemption finalRedemption,
     @Nullable FinalRedemption exemptionFinalRedemption) {
 
   /** Payments of one kind this close or closer are one moved payment. */
   private static final long CLUSTER_GAP_DAYS = 15;
+
+  /** A redemption's record date further before its due date than this is implausible. */
+  private static final long LONGEST_RECORD_LEAD_DAYS = 60;
 
   /**
    * Resolves a bond's stored cash flows, over all payments and before settlement or record dates
@@ -51,7 +56,8 @@ record ResolvedPayments(
       byKind.computeIfAbsent(PaymentKind.of(flow.eventType()), kind -> new ArrayList<>()).add(flow);
     }
     List<StoredCashFlow> resolved = new ArrayList<>();
-    boolean tied = false;
+    @Nullable LocalDate latestTie = null;
+    boolean tiedRedemption = false;
     for (Map.Entry<PaymentKind, List<StoredCashFlow>> entry : byKind.entrySet()) {
       List<List<StoredCashFlow>> clusters = clusters(entry.getKey(), entry.getValue(), exemption);
       for (List<StoredCashFlow> cluster : clusters) {
@@ -62,10 +68,14 @@ record ResolvedPayments(
           }
         }
         Instant newestRecorded = newest.firstRecordedAt();
-        tied =
-            tied
-                || cluster.stream().filter(f -> f.firstRecordedAt().equals(newestRecorded)).count()
-                    > 1;
+        if (cluster.stream().filter(f -> f.firstRecordedAt().equals(newestRecorded)).count() > 1) {
+          LocalDate last = Objects.requireNonNull(cluster.getLast().dueDate());
+          latestTie = latestTie == null || last.isAfter(latestTie) ? last : latestTie;
+          tiedRedemption =
+              tiedRedemption
+                  || entry.getKey() == PaymentKind.FULL_REDEMPTION
+                  || entry.getKey() == PaymentKind.PARTIAL_REDEMPTION;
+        }
         resolved.add(newest);
       }
     }
@@ -75,14 +85,73 @@ record ResolvedPayments(
             .thenComparing(flow -> PaymentKind.of(flow.eventType())));
     return new ResolvedPayments(
         List.copyOf(resolved),
-        tied,
+        latestTie,
+        tiedRedemption,
         FinalRedemption.of(resolved).orElse(null),
         FinalRedemption.of(latest).orElse(null));
   }
 
+  /** Whether any cluster is tied. */
+  boolean tied() {
+    return latestTie != null;
+  }
+
+  /**
+   * These payments with each redemption's record date dropped when it is more than 60 days before
+   * the due date (second pass, step 4); interest record dates are kept.
+   */
+  ResolvedPayments withoutImplausibleRecordDates() {
+    return with(
+        payments.stream()
+            .map(
+                flow ->
+                    hasImplausibleRecordDate(flow)
+                        ? new StoredCashFlow(
+                            flow.eventType(),
+                            flow.dueDate(),
+                            null,
+                            flow.amount(),
+                            flow.newFaceValue(),
+                            flow.firstRecordedAt())
+                        : flow)
+            .toList());
+  }
+
+  /** These payments with one payment's amount replaced. */
+  ResolvedPayments withAmount(StoredCashFlow payment, BigDecimal amount) {
+    return with(
+        payments.stream()
+            .map(
+                flow ->
+                    flow.equals(payment)
+                        ? new StoredCashFlow(
+                            flow.eventType(),
+                            flow.dueDate(),
+                            flow.recordDate(),
+                            amount,
+                            flow.newFaceValue(),
+                            flow.firstRecordedAt())
+                        : flow)
+            .toList());
+  }
+
+  private static boolean hasImplausibleRecordDate(StoredCashFlow flow) {
+    PaymentKind kind = PaymentKind.of(flow.eventType());
+    LocalDate record = flow.recordDate();
+    return (kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION)
+        && record != null
+        && ChronoUnit.DAYS.between(record, Objects.requireNonNull(flow.dueDate()))
+            > LONGEST_RECORD_LEAD_DAYS;
+  }
+
+  private ResolvedPayments with(List<StoredCashFlow> changed) {
+    return new ResolvedPayments(
+        changed, latestTie, tiedRedemption, finalRedemption, exemptionFinalRedemption);
+  }
+
   /** These payments with the schedule repair's in their place (section 28.3). */
   ResolvedPayments repairedWith(List<StoredCashFlow> repaired) {
-    return new ResolvedPayments(repaired, tied, finalRedemption, exemptionFinalRedemption);
+    return with(repaired);
   }
 
   /**
@@ -107,7 +176,7 @@ record ResolvedPayments(
                         flow.newFaceValue(),
                         flow.firstRecordedAt()))
             .toList();
-    return new ResolvedPayments(scaled, tied, finalRedemption, exemptionFinalRedemption);
+    return with(scaled);
   }
 
   /**

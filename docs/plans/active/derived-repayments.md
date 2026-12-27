@@ -22,7 +22,7 @@ Goal: a yield where the repayment of the face value is provable from published d
 | Task | Scope | Test IDs | Lines |
 |---|---|---|---|
 | T0 | design documents | | |
-| T1 | second pass of decision 0034, not yet called | U-YLD-41 to 48 | 350 |
+| T1 | second pass of decision 0034, built, not yet called | U-YLD-41 to 48 | 350 |
 | T2 | `DerivedRepayment`, not yet called; fixtures | U-YLD-90 to 95 | 180 |
 | T3 | stored `repayment`, table, texts, OpenAPI | U-SCR-75, 76, I-YLD-31 | 220 |
 | T4 | both turned on; new calculation version; counts; 0039 rules follow | U-YLD-96, I-YLD-17, I-YLD-30, I-YLD-07 | 220 |
