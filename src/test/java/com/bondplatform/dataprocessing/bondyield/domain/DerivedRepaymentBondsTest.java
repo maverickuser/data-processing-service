@@ -258,6 +258,6 @@ class DerivedRepaymentBondsTest {
     }
 
     assertThat(different).isEmpty();
-    assertThat(List.of(derived, declined)).containsExactly(410, 192);
+    assertThat(List.of(derived, declined)).containsExactly(393, 209);
   }
 }

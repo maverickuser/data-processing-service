@@ -28,6 +28,9 @@ final class DerivedRepayment {
   /** The tolerance of an amount published in whole rupees, and of one with paise. */
   private static final BigDecimal WHOLE_RUPEE_TOLERANCE = new BigDecimal("0.51");
 
+  /** A smaller amount is paid in paise, so a whole one is not read as rounded. */
+  private static final BigDecimal SMALLEST_ROUNDED_AMOUNT = BigDecimal.valueOf(50);
+
   private static final BigDecimal PAISA_TOLERANCE = new BigDecimal("0.02");
 
   /** A published principal this close to the face value is the face value. */
@@ -41,6 +44,12 @@ final class DerivedRepayment {
    * further on, a final coupon could have been left out.
    */
   private static final long BLANK_ROW_SLACK_DAYS = 16;
+
+  /**
+   * The days the last interest may differ from the redemption date when no later coupon proves
+   * where the schedule ends.
+   */
+  private static final long UNPROVEN_END_DAYS = 4;
 
   private static final BigDecimal COMMON_YEAR = BigDecimal.valueOf(365);
 
@@ -125,11 +134,11 @@ final class DerivedRepayment {
         coupons.add(new Coupon(due, amount));
       }
     }
-    List<StoredCashFlow> rows =
-        ofKind(payments, PaymentKind.FULL_REDEMPTION).stream()
-            .filter(flow -> Objects.requireNonNull(flow.dueDate()).isAfter(settlement))
-            .toList();
-    if (start == null || coupons.isEmpty() || rows.size() > 1) {
+    List<StoredCashFlow> rows = ofKind(payments, PaymentKind.FULL_REDEMPTION);
+    // A redemption already due contradicts the payments still to come.
+    boolean redeemed =
+        rows.stream().anyMatch(flow -> !Objects.requireNonNull(flow.dueDate()).isAfter(settlement));
+    if (redeemed || start == null || coupons.isEmpty() || rows.size() > 1) {
       return Optional.empty();
     }
     @Nullable StoredCashFlow row = rows.isEmpty() ? null : rows.getFirst();
@@ -143,21 +152,31 @@ final class DerivedRepayment {
     // A row after the last interest holds nothing or the final, broken period's coupon.
     boolean later = finalDate.isAfter(last.date());
     @Nullable BigDecimal finalCoupon = later ? published : null;
-    if (later
-        && finalCoupon == null
-        && ChronoUnit.DAYS.between(last.date(), finalDate) > BLANK_ROW_SLACK_DAYS) {
+    if (finalCoupon == null && !endsNear(last.date(), finalDate, redemptionDate)) {
       return Optional.empty();
     }
     if (finalCoupon != null) {
       coupons.add(new Coupon(finalDate, finalCoupon));
     }
-    return judge(coupons, start, last.date())
+    // Only an interest on the final date holds principal.
+    return judge(coupons, start, later ? null : finalDate)
         .filter(code -> later || published == null || agrees(published, last.amount(), code))
         .map(code -> new Repayment(finalDate, code, face, published, finalCoupon));
   }
 
+  /**
+   * Whether a schedule no later coupon proves ends near enough: its last interest at the redemption
+   * date, and any blank row close after it.
+   */
+  private static boolean endsNear(
+      LocalDate lastInterest, LocalDate finalDate, LocalDate redemptionDate) {
+    return Math.abs(ChronoUnit.DAYS.between(redemptionDate, lastInterest)) <= UNPROVEN_END_DAYS
+        && ChronoUnit.DAYS.between(lastInterest, finalDate) <= BLANK_ROW_SLACK_DAYS;
+  }
+
   /** The rule every coupon fits, or empty when one does not fit or a period is missing. */
-  private Optional<Code> judge(List<Coupon> coupons, LocalDate start, LocalDate lastInterest) {
+  private Optional<Code> judge(
+      List<Coupon> coupons, LocalDate start, @Nullable LocalDate principalDate) {
     Code code = Code.PRINCIPAL_AT_MATURITY;
     LocalDate from = start;
     for (int index = 0; index < coupons.size(); index++) {
@@ -168,8 +187,7 @@ final class DerivedRepayment {
       }
       List<BigDecimal> fractions = fractions(from, coupon.date(), days);
       if (!fits(coupon.amount(), fractions)) {
-        // Only an interest holds principal: a later row's coupon is never read as one.
-        if (!coupon.date().equals(lastInterest) || !holdsFace(coupon.amount(), fractions)) {
+        if (!coupon.date().equals(principalDate) || !holdsFace(coupon.amount(), fractions)) {
           return Optional.empty();
         }
         code = Code.PRINCIPAL_IN_INTEREST;
@@ -224,8 +242,9 @@ final class DerivedRepayment {
   }
 
   private boolean fits(BigDecimal amount, List<BigDecimal> fractions) {
-    BigDecimal tolerance =
-        amount.stripTrailingZeros().scale() <= 0 ? WHOLE_RUPEE_TOLERANCE : PAISA_TOLERANCE;
+    boolean rounded =
+        amount.stripTrailingZeros().scale() <= 0 && amount.compareTo(SMALLEST_ROUNDED_AMOUNT) >= 0;
+    BigDecimal tolerance = rounded ? WHOLE_RUPEE_TOLERANCE : PAISA_TOLERANCE;
     return fractions.stream().anyMatch(fraction -> within(amount, coupon(fraction), tolerance));
   }
 

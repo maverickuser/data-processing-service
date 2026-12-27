@@ -119,7 +119,8 @@ def stored_schedules():
         past = [due for due, event in sorted(events) if event.startswith('INT') and due <= settlement]
         kept = [f'{event},{due},{"" if v is None else format(v, ".10g")}'
                 for (due, event), v in sorted(events.items())
-                if due > settlement or (past and due == past[-1] and event.startswith('INT'))]
+                if due > settlement or 'REDEMPTION' in event
+                or (past and due == past[-1] and event.startswith('INT'))]
         allotment = D(inst(isin).get('allotmentDate') or '')
         out.append({'isin': isin, 'face': f'{face:.2f}', 'rate': str(listed['couponRate']['value']),
                     'frequency': m, 'redemptionDate': str(redemption),

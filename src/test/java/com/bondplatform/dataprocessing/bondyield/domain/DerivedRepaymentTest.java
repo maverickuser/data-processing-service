@@ -77,14 +77,14 @@ class DerivedRepaymentTest {
 
   @Test
   void theBlankRowAfterTheLastInterestSetsTheDateAndAddsNoCoupon() {
-    assertThat(derive("2028-07-12", PAST, FIRST, LAST, redemption("2028-07-12", null)))
+    assertThat(derive("2028-07-04", PAST, FIRST, LAST, redemption("2028-07-12", null)))
         .contains(repaid("2028-07-12", DerivedRepayment.Code.PRINCIPAL_AT_MATURITY, null, null));
   }
 
   @Test
   void theBlankRowMoreThanSixteenDaysAfterTheLastInterestDeclines() {
-    assertThat(derive("2028-07-16", PAST, FIRST, LAST, redemption("2028-07-16", null))).isPresent();
-    assertThat(derive("2028-07-17", PAST, FIRST, LAST, redemption("2028-07-17", null))).isEmpty();
+    assertThat(derive("2028-07-04", PAST, FIRST, LAST, redemption("2028-07-16", null))).isPresent();
+    assertThat(derive("2028-07-04", PAST, FIRST, LAST, redemption("2028-07-17", null))).isEmpty();
   }
 
   @Test
@@ -110,12 +110,51 @@ class DerivedRepaymentTest {
   }
 
   @Test
-  void theFinalDateIsWithinSixteenDaysOfTheRedemptionDate() {
-    assertThat(derive("2028-07-16", PAST, FIRST, LAST)).isPresent();
-    assertThat(derive("2028-06-14", PAST, FIRST, LAST)).isPresent();
-    assertThat(derive("2028-07-17", PAST, FIRST, LAST)).isEmpty();
-    assertThat(derive("2028-06-13", PAST, FIRST, LAST)).isEmpty();
-    assertThat(derive("2028-07-29", PAST, FIRST, LAST, redemption("2028-07-12", null))).isEmpty();
+  void withNoLaterCouponTheLastInterestIsWithinFourDaysOfTheRedemptionDate() {
+    assertThat(derive("2028-07-04", PAST, FIRST, LAST)).isPresent();
+    assertThat(derive("2028-06-26", PAST, FIRST, LAST)).isPresent();
+    assertThat(derive("2028-07-05", PAST, FIRST, LAST)).isEmpty();
+    assertThat(derive("2028-06-25", PAST, FIRST, LAST)).isEmpty();
+    assertThat(derive("2028-07-05", PAST, FIRST, LAST, redemption("2028-06-30", null))).isEmpty();
+    assertThat(derive("2028-07-05", PAST, FIRST, LAST, redemption("2028-07-05", null))).isEmpty();
+  }
+
+  @Test
+  void theStubCouponIsWithinSixteenDaysOfTheRedemptionDate() {
+    // 1000 x 9.5% x 12/365 = 3.12
+    StoredCashFlow stub = redemption("2028-07-12", "3.12");
+    assertThat(derive("2028-07-28", PAST, FIRST, LAST, stub)).isPresent();
+    assertThat(derive("2028-07-29", PAST, FIRST, LAST, stub)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"2028-07-04,none", "2028-07-12,3.12"})
+  void principalInsideAnInterestBeforeTheFinalDateDeclines(String due, @Nullable String amount) {
+    StoredCashFlow last = interest("2028-06-30", "1095");
+    assertThat(derive(due, PAST, FIRST, last, redemption(due, amount))).isEmpty();
+  }
+
+  @Test
+  void theRedemptionAlreadyDueDeclines() {
+    assertThat(derive("2028-06-30", redemption("2026-06-30", null), PAST, FIRST, LAST)).isEmpty();
+    assertThat(derive("2028-06-30", redemption("2026-12-01", "1000"), PAST, FIRST, LAST)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"50,0.0502,true", "49,0.0495,false", "95,0.0951,true", "95.00,0.0954,true"})
+  void onlyWholeAmountsOfFiftyRupeesAreReadAsRounded(String amount, String rate, boolean fits) {
+    assertThat(
+            DerivedRepayment.derive(
+                    List.of(interest("2027-06-30", amount)),
+                    FACE,
+                    terms(1, new BigDecimal(rate).movePointRight(2).toPlainString()),
+                    date("2027-06-30"),
+                    date("2026-06-30"),
+                    SETTLEMENT)
+                .isPresent())
+        .isEqualTo(fits);
   }
 
   @Test
