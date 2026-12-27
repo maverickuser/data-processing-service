@@ -239,7 +239,9 @@ public final class ScheduleCheck {
             .map(Coupon::date)
             .filter(other -> other.isBefore(date))
             .reduce((earlier, later) -> later);
-    if (previous.isEmpty()) {
+    // A coupon without a stored amount (only an ex-interest one reaches the check) bounds the
+    // periods around it, but nothing is judged on its date.
+    if (previous.isEmpty() || (published != null && published.amount() == null)) {
       return;
     }
     LocalDate start = previous.get();

@@ -3737,7 +3737,7 @@ All of these, else the figures are those of section 24.3 alone:
 
 - **Coupon of a date:** its `INTEREST` amounts. On `F`, under condition 5 of 28.2 (no `INTEREST` payment from `F − 14` to `F`), the redemption amount less the face value.
 - **The final coupon date:** `F` when `F` has a coupon; else the latest coupon date from `F − 14` to `F`; else `F`, judged as a coupon of 0. A coupon before the final one is judged as an ordinary coupon.
-- **Judged:** the coupon dates after `S`, ex-interest ones included, ascending (an ex-interest coupon still ends one period and starts the next, so a gap before it or a wrong amount on it counts). **Period start `p`:** the previous coupon date, past and ex-interest ones included; without one the first coupon is not judged.
+- **Judged:** the coupon dates after `S`, ex-interest ones included, ascending (an ex-interest coupon still ends one period and starts the next, so a gap before it or a wrong amount on it counts; one with no stored amount only bounds the periods, and nothing is judged, added or refused on its date). **Period start `p`:** the previous coupon date, past and ex-interest ones included; without one the first coupon is not judged.
 - **Stub** `= face × rate × days ÷ Y`, `days` from `p`, `Y` = 366 when a 29 February lies in `(p, p + 12 months]`, else 365; half-even to paise. **Pro rata** means within `t` of `face × rate × days ÷ 365` or `÷ 366`.
 
 The first row that applies ("final" is the final coupon date):
@@ -3889,7 +3889,7 @@ The first rule that matches wins; rule numbers are not stored or sent. `S` is th
 - **NSDL record stored** means any of `security_name`, `issuer_name`, `instrument_type`, `allotment_date` or `redemption_date` is set, or the bond has a scheduled cash flow (a bhavcopy writes only the coupon rate).
 - `T` is the sum of the cash flows `YieldCashFlows.build` gives for the record's settlement date, price and face value, plus, for each adjustment of a stored repair due after `S` whose record date is after `S` or absent, the coupon used less the published coupon (section 28.4). If the build gives a reason, rules 18 to 22 do not apply.
 - `dirty price` and `clean price` are the record's. `{close}` is the price BSE quoted: the clean price on a `CLEAN` basis, otherwise the dirty price. A dirty price equal to `T` uses the fallback.
-- Rules 19 to 22 append " The next payment goes to the seller, not to you." when the first payment due after `S` has a record date at or before `S` and is due after the as-of date.
+- Rules 19 to 22 append " The next payment goes to the seller, not to you." when the first payment due after `S`, a coupon the stored repair added included, has a record date at or before `S` and is due after the as-of date.
 
 | Reason | Fallback sentence (no rule above applies, a needed value is missing, or the rules fail) |
 |---|---|
