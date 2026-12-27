@@ -30,6 +30,11 @@ public enum YieldReason {
   TOO_CLOSE_TO_MATURITY,
   /** NSDL's payments contradict the bond's terms and cannot be repaired (decision 0038). */
   SCHEDULE_DIFFERS_FROM_TERMS,
+  /**
+   * Nothing says whether the price holds the accrued interest, and the two readings give yields far
+   * apart on opposite sides of the coupon (decision 0041); the value is stored, not sent.
+   */
+  PRICE_BASIS_UNKNOWN,
   /** The calculation itself failed (a defect, contained per bond). */
   CALCULATION_ERROR,
   /** No record has been computed yet for the summary. */

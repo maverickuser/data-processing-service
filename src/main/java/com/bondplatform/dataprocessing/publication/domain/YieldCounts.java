@@ -56,7 +56,8 @@ public record YieldCounts(
           "INCONSISTENT_SCHEDULE",
           "NOT_CONVERGED",
           "CALCULATION_ERROR",
-          "TOO_CLOSE_TO_MATURITY");
+          "TOO_CLOSE_TO_MATURITY",
+          "PRICE_BASIS_UNKNOWN");
 
   /**
    * Copies the map in outcome order.

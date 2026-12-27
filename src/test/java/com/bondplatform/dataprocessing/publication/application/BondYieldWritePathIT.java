@@ -113,7 +113,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(7);
+    assertThat(alpha.get("calculation_version")).isEqualTo(8);
     assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
     assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
@@ -138,7 +138,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(published.yields().counts().byOutcome())
         .containsExactly(Map.entry("OUT_OF_RANGE", 1));
     Map<String, Object> alpha = yieldRow(ALPHA, DAY1);
-    assertThat(alpha.get("calculation_version")).isEqualTo(7);
+    assertThat(alpha.get("calculation_version")).isEqualTo(8);
     for (String figure : List.of("xirr", "street_yield")) {
       assertThat((BigDecimal) alpha.get(figure))
           .as(figure)
@@ -149,6 +149,49 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     // the volume-weighted price is 100, so its own yield is positive and stays shown
     assertThat((BigDecimal) alpha.get("vwap_yield")).isPositive();
     assertThat(alpha.get("vwap_yield_reason")).isNull();
+  }
+
+  // I-YLD-32 (decision 0041): DAY1 settles on 2026-10-06, 120 days before the redemption, with 67
+  // of the year's 100 accrued. At 1,030 the CLEAN reading is about 1% and the DIRTY one about 22%.
+  private static final String UNPROVEN = "INE009I07PQ9";
+
+  @Test
+  void yieldsWhoseTwoPriceReadingsDisagreeAreStoredButNotShown(CapturedOutput output) {
+    publishNsdl(
+        "run_u",
+        UNPROVEN,
+        "2025-02-03",
+        "2027-02-03",
+        "10",
+        List.of(
+            new String[] {"Interest", "2026-02-03", "100.00"},
+            new String[] {"Interest", "2027-02-03", "100.00"},
+            new String[] {"Full Redemption", "2027-02-03", "1000.00"}));
+    ClaimedJob job = startBhavcopy("run_unproven", DAY1);
+
+    PublishedSummaries published =
+        bhavcopy.publish(
+            job, List.of(faced(job, UNPROVEN, DAY1, "1030.00", "1000.00")), List.of(), outcome());
+    yieldMetrics.record(YieldMetrics.Trigger.BHAVCOPY, published.yields());
+
+    Map<String, Object> row = yieldRow(UNPROVEN, DAY1);
+    assertThat(row).containsEntry("price_basis", "CLEAN");
+    assertThat(row).containsEntry("price_basis_source", "DEFAULT");
+    for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
+      // the volume-weighted price is 100, far above the coupon on both readings
+      if (!figure.equals("vwap_yield")) {
+        assertThat(row.get(figure + "_reason")).as(figure).isEqualTo("PRICE_BASIS_UNKNOWN");
+        assertThat((BigDecimal) row.get(figure))
+            .as(figure)
+            .isPositive()
+            .isLessThan(new BigDecimal("0.07"));
+      }
+    }
+    assertThat(published.yields().counts().byOutcome())
+        .containsExactly(Map.entry("PRICE_BASIS_UNKNOWN", 1));
+    assertThat(output.getOut())
+        .contains("priceBasisUnknown=1")
+        .contains("\"Outcome\":\"PRICE_BASIS_UNKNOWN\"");
   }
 
   // I-YLD-02: bhavcopy; a failure after the records are written rolls everything back
@@ -509,13 +552,14 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .isEqualByComparingTo("14.13");
     assertThat(yieldRow(LOW, DAY1)).containsEntry("xirr_reason", "MISSING_FUTURE_AMOUNTS");
     assertThat(yieldRow(OUTSIDE, DAY1)).containsEntry("xirr_reason", "INCONSISTENT_SCHEDULE");
-    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(7);
+    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(8);
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
     String recorded =
         output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
     assertThat(recorded)
         .contains(
-            "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
+            "tooCloseToMaturity=0, priceBasisUnknown=0,"
+                + " partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
                 + "scheduleRepaired=1, scheduleMismatch=0, unitRedemptions=0, principalDerived=0")
         .doesNotContain(PROMOTED, SCALED, "8.74", "2500", "990.00");
     Object promotedXirr = yieldRow(PROMOTED, DAY1).get("xirr");
@@ -534,7 +578,8 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
             .getLast();
     assertThat(batch)
         .contains(
-            "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
+            "tooCloseToMaturity=0, priceBasisUnknown=0,"
+                + " partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
                 + "scheduleRepaired=1, scheduleMismatch=0, unitRedemptions=0, principalDerived=0");
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
   }
@@ -596,7 +641,9 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
 
     assertThat(repaired.yields().counts().scheduleRepaired()).isOne();
     Map<String, Object> row = yieldRow(ALPHA, DAY1);
-    assertThat(row.get("xirr_reason")).isNull();
+    // computed on the repaired schedule; 8.75% coupon, 84.57 accrued: hidden by decision 0041
+    assertThat(row.get("xirr")).isNotNull();
+    assertThat(row.get("xirr_reason")).isEqualTo("PRICE_BASIS_UNKNOWN");
     assertThat(String.valueOf(row.get("schedule_repair")))
         .contains("FINAL_COUPON_ADDED", "\"78.39\"");
     assertThat(cashFlowCount()).isEqualTo(3);
@@ -622,7 +669,8 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
 
     nsdl.publish(job, termsDetails(job, ALPHA, "87.5", false), FILES, JobStatus.COMPLETED, 0);
 
-    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr")).isNotNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isEqualTo("PRICE_BASIS_UNKNOWN");
     assertThat(yieldRow(ALPHA, DAY1).get("schedule_repair")).isNull();
   }
 
@@ -670,7 +718,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     recomputeStored.run(null);
 
     assertThat(yieldRow(ALPHA, DAY1).get("schedule_repair")).isNull();
-    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isEqualTo("PRICE_BASIS_UNKNOWN");
   }
 
   // I-YLD-17 and I-YLD-30 (decisions 0034 and 0040, calculation version 7)
@@ -719,7 +767,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     for (String isin : List.of(AT_MATURITY, IN_INTEREST, UNIT)) {
       assertThat(yieldRow(isin, DAY1))
           .as(isin)
-          .containsEntry("calculation_version", 7)
+          .containsEntry("calculation_version", 8)
           .containsEntry("xirr_reason", null);
     }
     assertThat(String.valueOf(yieldRow(AT_MATURITY, DAY1).get("schedule_repair")))
@@ -846,7 +894,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
   private void assertNearAndFar() {
     Map<String, Object> near = yieldRow(NEAR, DAY1);
     Map<String, Object> far = yieldRow(FAR, DAY1);
-    assertThat(near.get("calculation_version")).isEqualTo(7);
+    assertThat(near.get("calculation_version")).isEqualTo(8);
     for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
       assertThat(near.get(figure)).as(figure).isNotNull();
       assertThat(near.get(figure + "_reason")).as(figure).isEqualTo("TOO_CLOSE_TO_MATURITY");

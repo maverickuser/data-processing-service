@@ -5,11 +5,14 @@ import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
 import com.bondplatform.dataprocessing.bondyield.domain.MaturityProximityRule;
 import com.bondplatform.dataprocessing.bondyield.domain.NegativeYieldRule;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
+import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisUnknownRule;
 import com.bondplatform.dataprocessing.bondyield.domain.SettlementDate;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.publication.domain.ScheduleChecked;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
+import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
 import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -24,18 +27,24 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Runs the pure yield calculation of each summary, then {@link NegativeYieldRule} (decision 0035)
- * and the proximity rule of {@link MaturityProximityRule} (decision 0032), so that a defect in one
- * bond never fails a publication (LLD sections 24.7 and 24.9). Any {@link RuntimeException} from
- * the calculator or a rule, or from building a record (an invariant violation), gives that summary
- * the {@code CALCULATION_ERROR} record and the rest compute. An {@link Error} is not caught. Only
- * the calculation is inside: it calls no port, so a database failure is never caught here.
- * Stateless; the failures of one call are local to it.
+ * Runs the pure yield calculation of each summary, then {@link NegativeYieldRule} (decision 0035),
+ * the proximity rule of {@link MaturityProximityRule} (decision 0032) and {@link
+ * PriceBasisUnknownRule} (decision 0041), so that a defect in one bond never fails a publication
+ * (LLD sections 24.7 and 24.9). Any {@link RuntimeException} from the calculator or a rule, or from
+ * building a record (an invariant violation), gives that summary the {@code CALCULATION_ERROR}
+ * record and the rest compute. An {@link Error} is not caught. Only the calculation is inside: it
+ * calls no port, so a database failure is never caught here. Stateless; the failures of one call
+ * are local to it.
  */
 public class ContainedCalculation {
 
   private static final Logger LOG = LoggerFactory.getLogger(ContainedCalculation.class);
   private static final YieldInputs NO_INPUTS = new YieldInputs(List.of(), null, null);
+
+  /** Asks the calculator to read a price as including interest; never stored (decision 0041). */
+  private static final PriceBasisDecision DIRTY_READING =
+      new PriceBasisDecision(
+          PriceBasis.DIRTY, PriceBasisSource.INFERRED, null, 0, 0, 0, null, null);
 
   private final BondYieldCalculator calculator;
 
@@ -65,10 +74,7 @@ public class ContainedCalculation {
           decisions.getOrDefault(summary.isin(), PriceBasisDecision.cleanDefault());
       try {
         records.add(
-            MaturityProximityRule.applyTo(
-                NegativeYieldRule.applyTo(
-                    calculator.calculate(
-                        summary, inputs.getOrDefault(summary.isin(), NO_INPUTS), decision))));
+            calculateOne(summary, inputs.getOrDefault(summary.isin(), NO_INPUTS), decision));
       } catch (RuntimeException failure) {
         failures.compute(summary.isin(), (isin, seen) -> Failure.add(seen, summary, failure));
         records.add(
@@ -77,6 +83,22 @@ public class ContainedCalculation {
     }
     failures.forEach(ContainedCalculation::log);
     return records;
+  }
+
+  /**
+   * One summary's record with the rules applied. The {@code DIRTY} reading of decision 0041 is
+   * calculated only for a record it could hide.
+   */
+  private BondYieldRecord calculateOne(
+      YieldPrices summary, YieldInputs bond, PriceBasisDecision decision) {
+    BondYieldRecord record =
+        MaturityProximityRule.applyTo(
+            NegativeYieldRule.applyTo(calculator.calculate(summary, bond, decision)));
+    if (!PriceBasisUnknownRule.needsDirtyReading(record, bond.couponRate())) {
+      return record;
+    }
+    return PriceBasisUnknownRule.applyTo(
+        record, bond.couponRate(), calculator.calculate(summary, bond, DIRTY_READING));
   }
 
   /**

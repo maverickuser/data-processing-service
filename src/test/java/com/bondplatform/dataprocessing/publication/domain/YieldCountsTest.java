@@ -29,7 +29,8 @@ class YieldCountsTest {
         .isEqualTo(
             "available=0, outOfRange=0, noPrice=0, matured=0, noCashFlows=0,"
                 + " missingFutureAmounts=1, inconsistentSchedule=0, notConverged=0,"
-                + " calculationError=0, tooCloseToMaturity=0, partialAsFinal=0, scaledAmounts=0,"
+                + " calculationError=0, tooCloseToMaturity=0, priceBasisUnknown=0,"
+                + " partialAsFinal=0, scaledAmounts=0,"
                 + " lowRedemptionTotal=0, scheduleRepaired=0, scheduleMismatch=0, "
                 + "unitRedemptions=0, principalDerived=0");
   }
@@ -39,7 +40,8 @@ class YieldCountsTest {
   void tooCloseToMaturityIsCountedAfterCalculationError() {
     assertThat(YieldCounts.of(List.of("TOO_CLOSE_TO_MATURITY")).logFields())
         .contains("available=0, outOfRange=0,")
-        .contains("calculationError=0, tooCloseToMaturity=1, partialAsFinal=0");
+        .contains(
+            "calculationError=0, tooCloseToMaturity=1, priceBasisUnknown=0, partialAsFinal=0");
   }
 
   @Test
@@ -65,7 +67,8 @@ class YieldCountsTest {
     assertThat(sum.withBasis(PriceBasisCounts.none()).partialAsFinal()).isEqualTo(1);
     assertThat(sum.logFields())
         .endsWith(
-            "calculationError=0, tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1,"
+            "calculationError=0, tooCloseToMaturity=0, priceBasisUnknown=0,"
+                + " partialAsFinal=1, scaledAmounts=1,"
                 + " lowRedemptionTotal=1, scheduleRepaired=0, scheduleMismatch=0, "
                 + "unitRedemptions=0, principalDerived=0");
     assertThat(YieldCounts.none().partialAsFinal()).isZero();

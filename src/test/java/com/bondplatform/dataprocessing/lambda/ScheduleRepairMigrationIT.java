@@ -86,7 +86,7 @@ class ScheduleRepairMigrationIT extends PostgresIntegrationTest {
     final List<String> rowsBefore = rowVersions();
     final Map<String, String> before = checks();
 
-    assertThat(migrate()).endsWith("schemaVersion=20");
+    assertThat(migrate()).endsWith("schemaVersion=21");
 
     assertThat(checks()).containsOnlyKeys(before.keySet().toArray(String[]::new));
     assertThat(tableFiles()).isEqualTo(filesBefore);
@@ -163,7 +163,7 @@ class ScheduleRepairMigrationIT extends PostgresIntegrationTest {
 
     assertThat(checks()).isEqualTo(before);
     assertThat(columns("securities")).doesNotContainAnyElementsOf(TERMS);
-    assertThat(migrate()).as("rerun once the lock is free").endsWith("schemaVersion=20");
+    assertThat(migrate()).as("rerun once the lock is free").endsWith("schemaVersion=21");
   }
 
   private List<String> columns(String table) {

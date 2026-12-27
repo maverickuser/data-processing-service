@@ -42,6 +42,7 @@ class YieldRangeTest {
             "OUT_OF_RANGE",
             "TOO_CLOSE_TO_MATURITY",
             "SCHEDULE_DIFFERS_FROM_TERMS",
+            "PRICE_BASIS_UNKNOWN",
             "CALCULATION_ERROR",
             "NOT_YET_COMPUTED");
   }

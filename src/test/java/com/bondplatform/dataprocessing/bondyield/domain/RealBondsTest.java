@@ -139,7 +139,7 @@ class RealBondsTest {
   static void assertComputed(JsonNode bond, BondYieldRecord stored) {
     String isin = bond.get("isin").asString();
     PriceBasisDecision decision = decisionOf(bond);
-    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(7);
+    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(8);
     assertThat(stored.priceBasis()).as("%s basis", isin).isEqualTo(decision.basis());
     assertThat(stored.priceBasisSource()).as("%s source", isin).isEqualTo(decision.source());
     assertThat(stored.accruedInterest())
