@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,7 +82,8 @@ public class ContainedCalculation {
   /**
    * Counts the records by headline outcome: {@code AVAILABLE} when the XIRR has no reason, else its
    * reason; and how many carry each version 3 flag ({@code partialAsFinal}, {@code scaledAmounts},
-   * {@code lowRedemptionTotal}, LLD section 24.9) and schedule check (section 28.6).
+   * {@code lowRedemptionTotal}, LLD section 24.9), schedule check (section 28.6) and how many were
+   * built on a unit redemption or a derived repayment (section 30.5).
    *
    * @param records the records written
    * @return the counts
@@ -100,7 +102,15 @@ public class ContainedCalculation {
             (int) records.stream().filter(BondYieldRecord::scaledAmounts).count(),
             (int) records.stream().filter(BondYieldRecord::lowRedemptionTotal).count())
         .withSchedule(
-            countSchedule(records, false), countSchedule(records, true), checksOf(records));
+            countSchedule(records, false), countSchedule(records, true), checksOf(records))
+        .withReadings(
+            (int) records.stream().filter(BondYieldRecord::unitRedemption).count(),
+            (int) records.stream().filter(ContainedCalculation::derived).count());
+  }
+
+  private static boolean derived(BondYieldRecord record) {
+    ScheduleRepair repair = record.scheduleRepair();
+    return repair != null && repair.repayment() != null;
   }
 
   private static int countSchedule(List<BondYieldRecord> records, boolean mismatched) {
@@ -126,8 +136,10 @@ public class ContainedCalculation {
         code = mismatch.code().name();
       } else if (repayment != null) {
         code = repayment.code().name();
-      } else {
+      } else if (!repair.adjustments().isEmpty()) {
         code = repair.adjustments().getFirst().code().name();
+      } else {
+        code = Objects.requireNonNull(repair.perBond()).code().name();
       }
       checks.add(
           new ScheduleChecked(

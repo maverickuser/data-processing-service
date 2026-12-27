@@ -1,7 +1,7 @@
 # 0034 — A second pass for refused schedules
 
 Date: 2026-12-25
-Status: proposed (requirement G1 approved 2026-12-25; design awaits G2; [design](../specs/redemption-units-hld.md)); delivered with [0040](0040-derived-principal-repayments.md). The `docs/redemption-units` branch and plan are retired. Amends [0031](0031-partial-redemption-as-final.md) (its refusal of `INE549K07IV3`, AC-B2 of its requirement, and no scaling after a repayment) and [0021](0021-bond-yield-method.md) (the 14-day redemption date tolerance).
+Status: accepted, turned on with calculation version 7 (requirement G1 approved 2026-12-25; design awaits G2; [design](../specs/redemption-units-hld.md)); delivered with [0040](0040-derived-principal-repayments.md). The `docs/redemption-units` branch and plan are retired. Amends [0031](0031-partial-redemption-as-final.md) (its refusal of `INE549K07IV3`, AC-B2 of its requirement, and no scaling after a repayment) and [0021](0021-bond-yield-method.md) (the 14-day redemption date tolerance).
 
 ## Context
 
@@ -23,4 +23,4 @@ After version 4 some traded bonds still show "Schedule unclear" although their s
 
 ## Consequences
 
-LLD 24 and 26.4 change; test cases U-YLD-41 to U-YLD-48 and I-YLD-17. The log lines gain `unitRedemptions`. No schema, API, IAM, metric or alarm change. Records of a refused bond's older days may move from a reason to a figure at the recompute. Rollback: revert the code and recompute.
+LLD 24 and 26.4 change; test cases U-YLD-41 to U-YLD-48 and I-YLD-17. The log lines gain `unitRedemptions`. No schema, IAM, metric or alarm change. A yield built on amounts read for one bond (the unit redemption, and issue-level scaling in either pass) stores that reading, and the bond page shows the same figures with a note saying what NSDL lists (LLD 30.4; read OpenAPI 1.16.0, descriptions only). Records of a refused bond's older days may move from a reason to a figure at the recompute. Rollback: revert the code and recompute.

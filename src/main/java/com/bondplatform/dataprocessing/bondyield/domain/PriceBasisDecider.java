@@ -154,22 +154,33 @@ public final class PriceBasisDecider {
   }
 
   /**
-   * As {@link #decide(YieldInputs, Collection)}, with a bond none of whose days build in the
-   * standard pass assessed again on the second pass's days (LLD section 26.4, decision 0034). Not
-   * yet called: a later change turns it on with the second pass of the calculation.
+   * The decision in use (calculation version 7, LLD section 26.4): as {@link #decide(YieldInputs,
+   * Collection)}, with a bond none of whose days build in the standard pass assessed on the second
+   * pass's days (decision 0034), and one with none of those either on the derived repayment's days
+   * (decision 0040). A bond with a standard building day is decided as before.
+   *
+   * @param inputs the bond's stored inputs
+   * @param days the bond's BSE summaries, at least one, one per trade date, in any order
+   * @return the decision with its evidence
+   * @throws IllegalArgumentException when {@code days} is empty or repeats a trade date
    */
-  PriceBasisDecision decideWithSecondPass(YieldInputs inputs, Collection<BasisEvidenceDay> days) {
-    AccrualTimeline standard = AccrualTimeline.of(inputs);
-    boolean builds =
-        days.stream()
-            .anyMatch(
-                day -> standard.buildsAt(SettlementDate.of(day.tradeDate()), day.faceValue()));
-    return decide(
-        inputs,
-        days,
-        builds
-            ? PriceBasisDecider::assess
-            : (timeline, window) -> assess(timeline.relaxed(), window));
+  public PriceBasisDecision decideWithSecondPass(
+      YieldInputs inputs, Collection<BasisEvidenceDay> days) {
+    return decide(inputs, days, PriceBasisDecider::assessInTiers);
+  }
+
+  /** The window's days by the first of the three tiers in which any day builds. */
+  private static List<Assessed> assessInTiers(
+      AccrualTimeline standard, List<BasisEvidenceDay> window) {
+    List<Assessed> assessed = assess(standard, window);
+    for (AccrualTimeline.Fallback steps :
+        List.of(AccrualTimeline.Fallback.SECOND_PASS, AccrualTimeline.Fallback.DERIVED_REPAYMENT)) {
+      if (assessed.stream().anyMatch(Assessed::builds)) {
+        break;
+      }
+      assessed = assess(standard.relaxed(steps), window);
+    }
+    return assessed;
   }
 
   /**
@@ -363,11 +374,16 @@ public final class PriceBasisDecider {
       while (passed < breakpoints.size() && !breakpoints.get(passed).isAfter(settlement)) {
         passed++;
       }
-      RunKey next = new RunKey(passed, day.faceValue(), timeline.couponDatesAfter(settlement));
+      // A later step bounds a unit redemption by the close, so its bound is part of the key.
+      @Nullable BigDecimal close = timeline.readsClose() ? day.closePrice() : null;
+      boolean plausible =
+          day.faceValue() == null || UnitRedemption.priceIsPlausible(close, day.faceValue());
+      RunKey next =
+          new RunKey(passed, day.faceValue(), timeline.couponDatesAfter(settlement), plausible);
       if (!next.equals(key)) {
         key = next;
-        builds = timeline.buildsAt(settlement, day.faceValue());
-        AccrualTimeline onDay = timeline.on(settlement, day.faceValue());
+        builds = timeline.buildsAt(settlement, day.faceValue(), close);
+        AccrualTimeline onDay = timeline.on(settlement, day.faceValue(), close);
         cumulative = onDay.cumulativeAt(settlement);
         period = onDay.periodAt(settlement, day.faceValue());
       }
@@ -392,10 +408,14 @@ public final class PriceBasisDecider {
 
   /**
    * The build key of a run: the breakpoints on or before {@code S}, the face value (by {@code
-   * equals}, scale included) and the coupon dates after {@code S}.
+   * equals}, scale included), the coupon dates after {@code S} and whether the close passes the
+   * unit redemption's bound.
    */
   private record RunKey(
-      int breakpointsPassed, @Nullable BigDecimal faceValue, List<LocalDate> couponsAfter) {}
+      int breakpointsPassed,
+      @Nullable BigDecimal faceValue,
+      List<LocalDate> couponsAfter,
+      boolean closePlausible) {}
 
   /**
    * One day as the per-day methods of {@link AccrualTimeline} see it.

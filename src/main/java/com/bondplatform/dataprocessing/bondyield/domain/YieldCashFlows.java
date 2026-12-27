@@ -123,7 +123,7 @@ public record YieldCashFlows(
    *     MATURED}, {@code INCONSISTENT_SCHEDULE} by dates and kinds, {@code MISSING_FUTURE_AMOUNTS},
    *     then {@code INCONSISTENT_SCHEDULE} by amounts, then {@code SCHEDULE_DIFFERS_FROM_TERMS}
    */
-  public static YieldCashFlows build(YieldInputs inputs, YieldPrices prices, LocalDate settlement) {
+  static YieldCashFlows build(YieldInputs inputs, YieldPrices prices, LocalDate settlement) {
     BigDecimal close = prices.closePrice();
     if (close == null || close.signum() == 0) {
       return refused(YieldReason.NO_PRICE);
@@ -148,24 +148,35 @@ public record YieldCashFlows(
   }
 
   /**
-   * As {@link #build(YieldInputs, YieldPrices, LocalDate)}, with a day refused as {@code
-   * INCONSISTENT_SCHEDULE} or {@code MISSING_FUTURE_AMOUNTS} built again by the second pass of LLD
-   * section 24.3 (decision 0034). Not yet called: a later change turns it on with a new calculation
-   * version.
+   * The calculation's build (LLD section 24.3, calculation version 7): the standard pass; a day it
+   * refuses as {@code INCONSISTENT_SCHEDULE} or {@code MISSING_FUTURE_AMOUNTS} built again by the
+   * second pass (decision 0034); and one both refuse so built on the repayment the interest proves
+   * (decision 0040).
    *
    * @param inputs the bond's stored inputs
    * @param prices the summary whose close price and face value are checked
    * @param settlement the settlement date
    * @return the cash flows, or the reason
    */
-  static YieldCashFlows buildWithSecondPass(
+  public static YieldCashFlows buildWithSecondPass(
       YieldInputs inputs, YieldPrices prices, LocalDate settlement) {
     BigDecimal close = prices.closePrice();
     if (close == null || close.signum() == 0) {
       return refused(YieldReason.NO_PRICE);
     }
-    return twoPass(inputs, ResolvedPayments.of(inputs.cashFlows()), prices, settlement, close)
+    return allPasses(inputs, ResolvedPayments.of(inputs.cashFlows()), prices, settlement, close)
         .flows();
+  }
+
+  /** Both passes, then the derived repayment for a day they refuse. */
+  static Checked allPasses(
+      YieldInputs inputs,
+      ResolvedPayments resolved,
+      YieldPrices prices,
+      LocalDate settlement,
+      @Nullable BigDecimal close) {
+    Checked passes = twoPass(inputs, resolved, prices, settlement, close);
+    return DerivedPayments.apply(inputs, resolved, prices, settlement, passes).orElse(passes);
   }
 
   /**
@@ -195,9 +206,20 @@ public record YieldCashFlows(
    */
   record Checked(YieldCashFlows flows, ResolvedPayments day, ScheduleRules rules) {
 
-    /** These cash flows marked as built on a redemption read as the face value. */
-    Checked asUnitRedemption() {
-      return new Checked(flows.withUnitRedemption(), day, rules);
+    /**
+     * These cash flows marked as built on a redemption read as the face value, carrying how it was
+     * read beside any adjustment of the schedule check.
+     */
+    Checked asUnitRedemption(ScheduleRepair.PerBond reading) {
+      ScheduleRepair checked = flows.scheduleRepair();
+      ScheduleRepair repair =
+          new ScheduleRepair(
+              checked == null ? 0 : checked.frequency(),
+              checked == null ? List.of() : checked.adjustments(),
+              null,
+              null,
+              reading);
+      return new Checked(flows.with(repair).withUnitRedemption(), day, rules);
     }
   }
 
@@ -237,7 +259,16 @@ public record YieldCashFlows(
     return new Checked(published, resolved, rules);
   }
 
-  private YieldCashFlows with(ScheduleRepair repair) {
+  /**
+   * These cash flows carrying what was done to their payments. A reading of amounts for one bond
+   * already held is kept beside the adjustments of the schedule check.
+   */
+  YieldCashFlows with(ScheduleRepair done) {
+    ScheduleRepair.PerBond held = scheduleRepair == null ? null : scheduleRepair.perBond();
+    ScheduleRepair repair =
+        held == null || done.perBond() != null || done.adjustments().isEmpty()
+            ? done
+            : new ScheduleRepair(done.frequency(), done.adjustments(), null, null, held);
     return new YieldCashFlows(
         reason,
         cashFlows,
@@ -266,7 +297,7 @@ public record YieldCashFlows(
   }
 
   /** The checks of section 24.3 on one set of resolved payments. */
-  private static YieldCashFlows published(
+  static YieldCashFlows published(
       YieldInputs inputs,
       ResolvedPayments resolved,
       YieldPrices prices,
@@ -339,7 +370,30 @@ public record YieldCashFlows(
         accrued,
         promoted != null,
         scale.isPresent(),
+        false,
+        scale.map(found -> amountsPerBond(found, inputs, day, prices.faceValue())).orElse(null),
         false);
+  }
+
+  /** What a scaled schedule says it did, so the table is shown for one bond too. */
+  private static ScheduleRepair amountsPerBond(
+      IssueLevelScale scale,
+      YieldInputs inputs,
+      ResolvedPayments day,
+      @Nullable BigDecimal faceValue) {
+    return new ScheduleRepair(
+        0,
+        List.of(),
+        null,
+        null,
+        new ScheduleRepair.PerBond(
+            ScheduleRepair.PerBondCode.AMOUNTS_PER_BOND,
+            scale.factor(),
+            Objects.requireNonNull(faceValue),
+            Objects.requireNonNull(inputs.couponRate()).movePointRight(2),
+            null,
+            null,
+            day.movedRedemptions(inputs.cashFlows())));
   }
 
   private static YieldCashFlows refused(YieldReason reason) {

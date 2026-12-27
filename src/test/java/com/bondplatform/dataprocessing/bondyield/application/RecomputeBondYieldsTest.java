@@ -271,7 +271,7 @@ class RecomputeBondYieldsTest {
         .contains(
             "calculationError=0, tooCloseToMaturity=0,"
                 + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=0, "
-                + "scheduleRepaired=0, scheduleMismatch=0")
+                + "scheduleRepaired=0, scheduleMismatch=0, unitRedemptions=0, principalDerived=0")
         .doesNotContain("50.00", "99.00");
   }
 }

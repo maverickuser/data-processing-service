@@ -281,8 +281,8 @@ class ScheduleRepairTest {
             ScheduleNote.of(derived(RepaymentCode.PRINCIPAL_IN_INTEREST, "1000", "1078"), AS_OF)
                 .text())
         .isEqualTo(
-            "NSDL lists the principal inside the last interest payment. The amount above 7.8% a"
-                + " year on ₹1000.00 is exactly ₹1000.00, which we show as repayment.");
+            "NSDL lists the principal inside the last interest payment. Showing ₹1000.00 of it"
+                + " as repayment leaves interest at 7.8% a year on ₹1000.00, to within 2 paise.");
   }
 
   @Test

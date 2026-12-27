@@ -42,7 +42,10 @@ import org.jspecify.annotations.Nullable;
  * @param finalRedemptionDate the due date of the final redemption the figures were built on
  *     (version 4, LLD section 24.1), or {@code null} when no cash flows were built; read by {@link
  *     MaturityProximityRule}, never stored or sent
- * @param scheduleRepair what the schedule check did (LLD section 28.4), or {@code null}
+ * @param scheduleRepair what the schedule check did (LLD section 28.4) or the derived repayment
+ *     (section 30.4), or {@code null}
+ * @param unitRedemption whether the figures were built on a redemption read as the face value (step
+ *     5.0, second pass (b)); counted for the logs, never stored or sent
  */
 public record BondYieldRecord(
     Isin isin,
@@ -64,7 +67,8 @@ public record BondYieldRecord(
     boolean scaledAmounts,
     boolean lowRedemptionTotal,
     @Nullable LocalDate finalRedemptionDate,
-    @Nullable ScheduleRepair scheduleRepair) {
+    @Nullable ScheduleRepair scheduleRepair,
+    boolean unitRedemption) {
 
   private static final int PAISE_SCALE = 2;
 
@@ -142,7 +146,8 @@ public record BondYieldRecord(
         false,
         false,
         null,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -175,7 +180,8 @@ public record BondYieldRecord(
         scaledAmounts,
         lowRedemptionTotal,
         finalRedemptionDate,
-        scheduleRepair);
+        scheduleRepair,
+        unitRedemption);
   }
 
   /**

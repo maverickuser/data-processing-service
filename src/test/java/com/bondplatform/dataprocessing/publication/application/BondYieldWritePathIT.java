@@ -113,7 +113,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(6);
+    assertThat(alpha.get("calculation_version")).isEqualTo(7);
     assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
     assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
@@ -138,7 +138,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(published.yields().counts().byOutcome())
         .containsExactly(Map.entry("OUT_OF_RANGE", 1));
     Map<String, Object> alpha = yieldRow(ALPHA, DAY1);
-    assertThat(alpha.get("calculation_version")).isEqualTo(6);
+    assertThat(alpha.get("calculation_version")).isEqualTo(7);
     for (String figure : List.of("xirr", "street_yield")) {
       assertThat((BigDecimal) alpha.get(figure))
           .as(figure)
@@ -509,14 +509,14 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .isEqualByComparingTo("14.13");
     assertThat(yieldRow(LOW, DAY1)).containsEntry("xirr_reason", "MISSING_FUTURE_AMOUNTS");
     assertThat(yieldRow(OUTSIDE, DAY1)).containsEntry("xirr_reason", "INCONSISTENT_SCHEDULE");
-    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(6);
+    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(7);
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
     String recorded =
         output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
     assertThat(recorded)
         .contains(
             "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
-                + "scheduleRepaired=0, scheduleMismatch=0")
+                + "scheduleRepaired=1, scheduleMismatch=0, unitRedemptions=0, principalDerived=0")
         .doesNotContain(PROMOTED, SCALED, "8.74", "2500", "990.00");
     Object promotedXirr = yieldRow(PROMOTED, DAY1).get("xirr");
     Object scaledXirr = yieldRow(SCALED, DAY1).get("xirr");
@@ -535,7 +535,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(batch)
         .contains(
             "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
-                + "scheduleRepaired=0, scheduleMismatch=0");
+                + "scheduleRepaired=1, scheduleMismatch=0, unitRedemptions=0, principalDerived=0");
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
   }
 
@@ -673,6 +673,103 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
   }
 
+  // I-YLD-17 and I-YLD-30 (decisions 0034 and 0040, calculation version 7)
+  private static final String AT_MATURITY = "INE009I07QR1";
+
+  private static final String IN_INTEREST = "INE010J07ST3";
+  private static final String UNIT = "INE011K07UV5";
+
+  @Test
+  void derivedRepaymentsAndUnitRedemptionAreStoredCountedAndRepeatedByTheRecompute(
+      CapturedOutput output) {
+    publishAnnual("run_m", AT_MATURITY, "100", null);
+    publishAnnual("run_i", IN_INTEREST, "1100", null);
+    publishAnnual("run_u", UNIT, "100", "10000");
+    final long storedFlows = cashFlowCount();
+    ClaimedJob job = startBhavcopy("run_b1", DAY1);
+
+    PublishedSummaries published =
+        bhavcopy.publish(
+            job,
+            List.of(
+                faced(job, AT_MATURITY, DAY1, "1050.00", "1000.00"),
+                faced(job, IN_INTEREST, DAY1, "1050.00", "1000.00"),
+                faced(job, UNIT, DAY1, "1050.00", "1000.00")),
+            List.of(),
+            outcome());
+
+    assertThat(published.yields().counts().byOutcome()).containsExactly(Map.entry("AVAILABLE", 3));
+    assertDerivedRows();
+    final Object xirr = yieldRow(AT_MATURITY, DAY1).get("xirr");
+    assertThat(output.getOut().lines().filter(line -> line.contains("Yields recorded")))
+        .anySatisfy(
+            line ->
+                assertThat(line)
+                    .contains("scheduleRepaired=3", "unitRedemptions=1, principalDerived=2")
+                    .doesNotContain(AT_MATURITY, "1050.00"));
+
+    recomputeStored.run(null);
+
+    assertDerivedRows();
+    assertThat(yieldRow(AT_MATURITY, DAY1).get("xirr")).isEqualTo(xirr);
+    assertThat(cashFlowCount()).isEqualTo(storedFlows);
+  }
+
+  private void assertDerivedRows() {
+    for (String isin : List.of(AT_MATURITY, IN_INTEREST, UNIT)) {
+      assertThat(yieldRow(isin, DAY1))
+          .as(isin)
+          .containsEntry("calculation_version", 7)
+          .containsEntry("xirr_reason", null);
+    }
+    assertThat(String.valueOf(yieldRow(AT_MATURITY, DAY1).get("schedule_repair")))
+        .contains("PRINCIPAL_AT_MATURITY", "\"rate\": \"10\"");
+    assertThat(String.valueOf(yieldRow(IN_INTEREST, DAY1).get("schedule_repair")))
+        .contains("PRINCIPAL_IN_INTEREST", "1100");
+    assertThat(String.valueOf(yieldRow(UNIT, DAY1).get("schedule_repair")))
+        .contains("REDEMPTION_PER_BOND", "\"published\": \"10000");
+  }
+
+  /** An annual 10% bond with stored terms; NSDL lists a repayment only when one is given. */
+  private void publishAnnual(
+      String run,
+      String isin,
+      String lastInterest,
+      @org.jspecify.annotations.Nullable String redemption) {
+    ClaimedJob job = start(SubmissionEvents.nsdl(run, isin));
+    SourceReference source =
+        new SourceReference(job.job().id(), isin + "_coupon-details.json", "$.coupensVo");
+    Map<String, SecurityValue> values = new LinkedHashMap<>();
+    values.put("allotmentDate", new SecurityValue.Date(LocalDate.parse("2025-01-15")));
+    values.put("redemptionDate", new SecurityValue.Date(LocalDate.parse("2029-01-15")));
+    values.put("originalFaceValue", new SecurityValue.Decimal(new BigDecimal("1000")));
+    values.put("couponRate", new SecurityValue.Percentage(Percent.parse("10")));
+    values.put("couponRateText", new SecurityValue.Text("10%"));
+    values.put("interestFrequencyText", new SecurityValue.Text("Once a year"));
+    values.put("dayCountConvention", new SecurityValue.Text("Actual/actual"));
+    values.put("redemptionType", new SecurityValue.Text("Full Redemption"));
+    values.put("couponBasis", new SecurityValue.Text("Fixed Interest"));
+    Map<String, SecurityScalars.Field> fields = new LinkedHashMap<>();
+    values.forEach((name, value) -> fields.put(name, new SecurityScalars.Field(value, source)));
+    List<SecurityEntry<CashFlow>> entries = new ArrayList<>();
+    entries.add(recorded(isin, source, "Interest", "2026-01-15", "100"));
+    entries.add(recorded(isin, source, "Interest", "2027-01-15", "100"));
+    entries.add(recorded(isin, source, "Interest", "2028-01-15", "100"));
+    entries.add(recorded(isin, source, "Interest", "2029-01-15", lastInterest));
+    if (redemption != null) {
+      entries.add(recorded(isin, source, "Full Redemption", "2029-01-15", redemption));
+    }
+    nsdl.publish(
+        job,
+        new SecurityDetails(
+            Isin.of(isin),
+            new SecurityScalars(fields),
+            new SecurityCollections(entries, List.of(), List.of(), List.of())),
+        FILES,
+        JobStatus.COMPLETED,
+        0);
+  }
+
   private void publishFaced(String run, String tradeDate, String isin) {
     ClaimedJob job = startBhavcopy(run, tradeDate);
     bhavcopy.publish(
@@ -749,7 +846,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
   private void assertNearAndFar() {
     Map<String, Object> near = yieldRow(NEAR, DAY1);
     Map<String, Object> far = yieldRow(FAR, DAY1);
-    assertThat(near.get("calculation_version")).isEqualTo(6);
+    assertThat(near.get("calculation_version")).isEqualTo(7);
     for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
       assertThat(near.get(figure)).as(figure).isNotNull();
       assertThat(near.get(figure + "_reason")).as(figure).isEqualTo("TOO_CLOSE_TO_MATURITY");

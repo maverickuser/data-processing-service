@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.domain;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,6 +39,10 @@ public final class RepairedCashFlows {
     BigInteger factor = BigInteger.valueOf(table.quantity());
     List<CashFlowTable.Payment> payments = new ArrayList<>(table.payments());
     boolean changed = false;
+    ScheduleRepair.PerBond perBond = repair.perBond();
+    if (perBond != null) {
+      changed = showForOneBond(payments, perBond, factor);
+    }
     for (ScheduleRepair.Adjustment adjustment : repair.adjustments()) {
       if (!adjustment.dueDate().isAfter(asOfDate)) {
         continue;
@@ -78,12 +83,67 @@ public final class RepairedCashFlows {
     payments.sort(
         Comparator.comparing(CashFlowTable.Payment::dueDate)
             .thenComparing(CashFlowTable.Payment::kind));
-    PaymentAmounts perBond = PaymentAmounts.ZERO;
+    PaymentAmounts total = PaymentAmounts.ZERO;
     for (CashFlowTable.Payment payment : payments) {
-      perBond = perBond.plus(payment.perBond());
+      total = total.plus(payment.perBond());
     }
     return new CashFlowTable(
-        table.quantity(), payments, perBond, perBond.times(factor), table.faceValueAtAsOf());
+        table.quantity(), payments, total, total.times(factor), table.faceValueAtAsOf());
+  }
+
+  /**
+   * Shows amounts NSDL lists for several bonds for one (decision 0034): the one redemption as the
+   * face value, or every payment divided by the number of bonds. A redemption so read is all
+   * principal, which the proof behind it requires: the amounts are whole multiples of the face
+   * value.
+   *
+   * @return whether any row changed
+   */
+  private static boolean showForOneBond(
+      List<CashFlowTable.Payment> payments, ScheduleRepair.PerBond perBond, BigInteger factor) {
+    // An entry NSDL has since moved is not paid again: the yield counts only the later one
+    boolean changed =
+        payments.removeIf(
+            payment ->
+                perBond
+                    .moved()
+                    .contains(new ScheduleRepair.Moved(payment.dueDate(), payment.kind())));
+    for (int index = 0; index < payments.size(); index++) {
+      CashFlowTable.Payment published = payments.get(index);
+      PaymentAmounts amounts;
+      if (perBond.code() == ScheduleRepair.PerBondCode.AMOUNTS_PER_BOND) {
+        amounts = divided(published, perBond.units());
+      } else if (published.kind() == PaymentKind.FULL_REDEMPTION
+          && published.dueDate().equals(perBond.dueDate())) {
+        amounts = new PaymentAmounts(BigDecimal.ZERO, perBond.principal(), perBond.principal());
+      } else {
+        continue;
+      }
+      payments.set(
+          index,
+          new CashFlowTable.Payment(
+              published.dueDate(),
+              published.kind(),
+              amounts,
+              amounts.times(factor),
+              PaymentRepair.of(perBond, published.perBond().total())));
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** One bond's share of a row listed for several, exact to the paisa or rounded half-even. */
+  private static PaymentAmounts divided(CashFlowTable.Payment published, BigDecimal units) {
+    BigDecimal listed = published.perBond().total();
+    if (listed == null) {
+      return new PaymentAmounts(null, null, null);
+    }
+    BigDecimal share = listed.divide(units, 2, RoundingMode.HALF_EVEN);
+    return switch (published.kind()) {
+      case INTEREST -> new PaymentAmounts(share, BigDecimal.ZERO, share);
+      case PARTIAL_REDEMPTION, FULL_REDEMPTION -> new PaymentAmounts(BigDecimal.ZERO, share, share);
+      case OTHER -> new PaymentAmounts(null, null, share);
+    };
   }
 
   /**

@@ -139,7 +139,7 @@ class RealBondsTest {
   static void assertComputed(JsonNode bond, BondYieldRecord stored) {
     String isin = bond.get("isin").asString();
     PriceBasisDecision decision = decisionOf(bond);
-    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(6);
+    assertThat(stored.calculationVersion()).as("%s version", isin).isEqualTo(7);
     assertThat(stored.priceBasis()).as("%s basis", isin).isEqualTo(decision.basis());
     assertThat(stored.priceBasisSource()).as("%s source", isin).isEqualTo(decision.source());
     assertThat(stored.accruedInterest())
@@ -176,6 +176,8 @@ class RealBondsTest {
         .isEqualTo(YieldFigure.absent(YieldReason.NO_PRICE));
   }
 
+  private static final List<String> UNIT_REDEMPTIONS = List.of("INE549K07IV3", "INE039A09OX6");
+
   @Test
   void everyBondHasItsRecordedReasonOrMatchesTheOracles() throws IOException {
     List<JsonNode> bonds = bonds();
@@ -185,6 +187,17 @@ class RealBondsTest {
     for (JsonNode bond : bonds) {
       String isin = bond.get("isin").asString();
       BondYieldRecord stored = record(records, isin);
+      if (UNIT_REDEMPTIONS.contains(isin)) {
+        // decision 0034 reads their redemption as the face value; the oracle file predates it
+        assertThat(stored.unitRedemption()).as(isin).isTrue();
+        assertThat(stored.xirr().reason()).as(isin).isNull();
+        continue;
+      }
+      if (isin.equals("INE296Q07100")) {
+        // its long-past tie no longer refuses (decision 0034)
+        assertThat(stored.xirr().reason()).as(isin).isNull();
+        continue;
+      }
       if (text(bond, "reason") != null) {
         YieldReason reason = YieldReason.valueOf(bond.get("reason").asString());
         assertThat(stored.xirr()).as(isin).isEqualTo(YieldFigure.absent(reason));
@@ -195,7 +208,7 @@ class RealBondsTest {
       assertComputed(bond, stored);
       computed++;
     }
-    assertThat(refused).isEqualTo(16);
+    assertThat(refused).isEqualTo(13);
     assertThat(computed).isEqualTo(71);
   }
 
@@ -228,8 +241,8 @@ class RealBondsTest {
     // instalments labelled "Full Redemption", and a final due date a day early: both compute
     assertThat(record(records, "INE03K307215").xirr().reason()).isNull();
     assertThat(record(records, "INE01HV07593").xirr().reason()).isNull();
-    assertThat(record(records, "INE549K07IV3").xirr().reason())
-        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    // decision 0034: ₹10,000 against one bond's interest on a face value of ₹1,000
+    assertThat(record(records, "INE549K07IV3").unitRedemption()).isTrue();
     assertThat(record(records, "INE939X07275").xirr().reason())
         .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
     assertThat(record(records, "INE062A08314").xirr().reason())
@@ -274,8 +287,7 @@ class RealBondsTest {
       assertThat(record(records, isin).scaledAmounts()).as(isin).isTrue();
     }
     // AC-B2, AC-B3: per-bond interest, no coupon, no whole factor: refused as in version 2
-    for (String isin :
-        List.of("INE039A09OX6", "INE549K07IV3", "INE530B08110", "INE538L07528", "INE526R07017")) {
+    for (String isin : List.of("INE530B08110", "INE538L07528", "INE526R07017")) {
       assertThat(record(records, isin).xirr())
           .as(isin)
           .isEqualTo(YieldFigure.absent(YieldReason.INCONSISTENT_SCHEDULE));
@@ -288,10 +300,9 @@ class RealBondsTest {
           .isEqualTo(YieldFigure.absent(YieldReason.MISSING_FUTURE_AMOUNTS));
       assertThat(record(records, isin).lowRedemptionTotal()).as(isin).isTrue();
     }
-    // R equal to face is not a low total (it is refused for its near-duplicate tie, as before)
+    // R equal to face is not a low total; its long-past tie no longer refuses (decision 0034)
     assertThat(record(records, "INE296Q07100").lowRedemptionTotal()).isFalse();
-    assertThat(record(records, "INE296Q07100").xirr().reason())
-        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+    assertThat(record(records, "INE296Q07100").xirr().reason()).isNull();
   }
 
   @ParameterizedTest

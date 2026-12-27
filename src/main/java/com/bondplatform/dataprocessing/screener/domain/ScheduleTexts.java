@@ -86,10 +86,43 @@ final class ScheduleTexts {
                   face,
                   date);
       case PRINCIPAL_IN_INTEREST ->
-          ("NSDL lists the principal inside the last interest payment. The amount above %s%% a "
-                  + "year on %s is exactly %s, which we show as repayment.")
-              .formatted(rate, face, face);
+          ("NSDL lists the principal inside the last interest payment. Showing %s of it as "
+                  + "repayment leaves interest at %s%% a year on %s, to within 2 paise.")
+              .formatted(face, rate, face);
     };
+  }
+
+  /** Words why amounts NSDL lists for several bonds are shown for one. */
+  static String of(ScheduleRepair.PerBond perBond) {
+    String face = rupees(perBond.principal());
+    String rate = perBond.rate().stripTrailingZeros().toPlainString();
+    String units = perBond.units().stripTrailingZeros().toPlainString();
+    return switch (perBond.code()) {
+      case REDEMPTION_PER_BOND ->
+          ("NSDL lists %s for the repayment, %s times the face value of %s. Its interest "
+                  + "payments are within 5%% of %s%% a year on one bond of %s, so we show %s as "
+                  + "the repayment of one bond.")
+              .formatted(rupees(perBond.published()), units, face, rate, face, face);
+      case AMOUNTS_PER_BOND ->
+          ("NSDL lists this bond's amounts for %s bonds together: its repayments still to come "
+                  + "are %s times the face value of %s, and the first interest payment still to "
+                  + "come to a buyer is within 5%% of one regular payment at %s%% a year on that "
+                  + "total. We show every amount divided by %s, to the nearest paisa.")
+              .formatted(units, units, face, rate, units);
+    };
+  }
+
+  /** Words one payment row shown for one bond; {@code listed} is NSDL's amount, if it has one. */
+  static String rowOf(ScheduleRepair.PerBond perBond, @Nullable BigDecimal listed) {
+    String units = perBond.units().stripTrailingZeros().toPlainString();
+    String shown =
+        perBond.code() == ScheduleRepair.PerBondCode.REDEMPTION_PER_BOND
+            ? "the face value of one bond"
+            : "the amount for one bond";
+    return listed == null
+        ? "NSDL's amounts are for %s bonds together; this row is for one bond.".formatted(units)
+        : "NSDL lists %s for %s bonds together; we show %s."
+            .formatted(rupees(listed), units, shown);
   }
 
   /** Words the payment row of a derived repayment. */

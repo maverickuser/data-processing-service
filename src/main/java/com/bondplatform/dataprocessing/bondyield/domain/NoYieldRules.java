@@ -42,7 +42,6 @@ public final class NoYieldRules implements NoYieldExplainer {
   private static final BigDecimal FIVE = new BigDecimal("5");
   private static final BigDecimal INSTALMENT_LIMIT = new BigDecimal("1.25");
   private static final BigDecimal TOLERANCE_PER_PARTIAL = new BigDecimal("0.01");
-  private static final long REDEMPTION_TOLERANCE_DAYS = 14;
   private static final int PERPETUAL_YEAR = 9999;
   private static final int LAST_REAL_YEAR = 2100;
   private static final int LONGEST_EXACT_SCALE = 4;
@@ -141,7 +140,13 @@ public final class NoYieldRules implements NoYieldExplainer {
     boolean repaysToSeller =
         resolved.keptAfter(settlement).isEmpty()
             && resolved.dueAfter(settlement).stream()
-                .anyMatch(flow -> isRedemption(flow) && daysApart(flow, redemption));
+                .anyMatch(
+                    flow ->
+                        isRedemption(flow)
+                            && daysApart(
+                                flow,
+                                redemption,
+                                ScheduleRules.STANDARD.redemptionToleranceDays()));
     return repaysToSeller
         ? Optional.of(
             ("This bond repays on %s and the cut-off date to receive that payment has passed, so "
@@ -150,8 +155,8 @@ public final class NoYieldRules implements NoYieldExplainer {
         : Optional.empty();
   }
 
-  private static boolean daysApart(StoredCashFlow flow, LocalDate redemption) {
-    return Math.abs(ChronoUnit.DAYS.between(due(flow), redemption)) <= REDEMPTION_TOLERANCE_DAYS;
+  private static boolean daysApart(StoredCashFlow flow, LocalDate redemption, long tolerance) {
+    return Math.abs(ChronoUnit.DAYS.between(due(flow), redemption)) <= tolerance;
   }
 
   /** What rules 6 to 22 read: the calculation's payments at the record's settlement date. */
@@ -163,7 +168,9 @@ public final class NoYieldRules implements NoYieldExplainer {
       boolean cumulative,
       List<StoredCashFlow> due,
       List<StoredCashFlow> kept,
-      @Nullable BigDecimal face) {}
+      @Nullable BigDecimal face,
+      ScheduleRules rules,
+      Optional<YieldCashFlows> built) {}
 
   private static Optional<String> schedule(NoYieldFacts facts) {
     LocalDate settlement = facts.settlementDate();
@@ -181,9 +188,13 @@ public final class NoYieldRules implements NoYieldExplainer {
             facts.allotmentDate(),
             facts.redemptionDate(),
             percent == null ? null : percent.movePointLeft(2));
-    AccrualTimeline timeline = AccrualTimeline.of(inputs, resolved);
+    YieldCashFlows.Checked pass = passOf(facts, inputs, resolved, settlement);
+    AccrualTimeline timeline = AccrualTimeline.of(inputs, pass.day(), pass.rules());
     ResolvedPayments day =
-        timeline.scaleAt(settlement, facts.faceValue()).map(resolved::scaledBy).orElse(resolved);
+        timeline
+            .scaleAt(settlement, facts.faceValue())
+            .map(pass.day()::scaledBy)
+            .orElse(pass.day());
     BigDecimal face = facts.faceValue();
     Schedule schedule =
         new Schedule(
@@ -191,10 +202,12 @@ public final class NoYieldRules implements NoYieldExplainer {
             inputs,
             settlement,
             day,
-            resolved.coupons().isEmpty() || timeline.cumulativeAt(settlement),
+            pass.day().coupons().isEmpty() || timeline.cumulativeAt(settlement),
             day.dueAfter(settlement),
             day.keptAfter(settlement),
-            face != null && face.signum() > 0 ? face : null);
+            face != null && face.signum() > 0 ? face : null,
+            pass.rules(),
+            Optional.of(pass.flows()).filter(flows -> flows.reason() == null));
     if (schedule.due().isEmpty() && facts.reason() != YieldReason.OUT_OF_RANGE) {
       return noFuturePayments(schedule);
     }
@@ -209,6 +222,45 @@ public final class NoYieldRules implements NoYieldExplainer {
                   case INCONSISTENT_SCHEDULE -> inconsistent(schedule);
                   default -> outOfRange(schedule);
                 });
+  }
+
+  /**
+   * The payments and limits of the pass that gave the record's reason (LLD section 30.7). For
+   * {@code OUT_OF_RANGE} they are those the figures were built on, a stored derived repayment
+   * included; for a refusal, the second pass's when it gives that same reason; otherwise the
+   * standard pass's, on the payments as published.
+   */
+  private static YieldCashFlows.Checked passOf(
+      NoYieldFacts facts, YieldInputs inputs, ResolvedPayments resolved, LocalDate settlement) {
+    BigDecimal close = buildClose(facts);
+    YieldPrices prices =
+        new YieldPrices(
+            facts.isin(), facts.priceDate(), "BSE", close, facts.faceValue(), null, null);
+    ScheduleRepair repair = facts.scheduleRepair();
+    ScheduleRepair.Repayment repayment = repair == null ? null : repair.repayment();
+    if (facts.reason() == YieldReason.OUT_OF_RANGE && repayment != null) {
+      return DerivedPayments.build(
+          inputs,
+          resolved,
+          prices,
+          settlement,
+          repayment,
+          DerivedPayments.finalCouponOf(resolved, repayment));
+    }
+    YieldCashFlows.Checked passes =
+        YieldCashFlows.twoPass(inputs, resolved, prices, settlement, close);
+    boolean gaveIt =
+        facts.reason() == YieldReason.OUT_OF_RANGE
+            ? passes.flows().reason() == null
+            : passes.flows().reason() == facts.reason();
+    return gaveIt
+        ? passes
+        : new YieldCashFlows.Checked(passes.flows(), resolved, ScheduleRules.STANDARD);
+  }
+
+  /** The close the record was built at: its clean price on a clean basis, else its dirty one. */
+  private static @Nullable BigDecimal buildClose(NoYieldFacts facts) {
+    return facts.priceBasis() == PriceBasis.CLEAN ? facts.cleanPrice() : facts.dirtyPrice();
   }
 
   /** Rules 6 and 7. */
@@ -251,7 +303,7 @@ public final class NoYieldRules implements NoYieldExplainer {
     }
     LocalDate last = due(schedule.kept().getLast());
     return large.stream().allMatch(flow -> due(flow).equals(last))
-        && daysApart(large.getFirst(), redemption);
+        && daysApart(large.getFirst(), redemption, schedule.rules().redemptionToleranceDays());
   }
 
   /** Rule 8. */
@@ -325,7 +377,8 @@ public final class NoYieldRules implements NoYieldExplainer {
     }
     LocalDate redemption = schedule.facts().redemptionDate();
     if (redemption != null
-        && Math.abs(ChronoUnit.DAYS.between(finalDate, redemption)) > REDEMPTION_TOLERANCE_DAYS) {
+        && Math.abs(ChronoUnit.DAYS.between(finalDate, redemption))
+            > schedule.rules().redemptionToleranceDays()) {
       return Optional.of(
           ("NSDL's schedule ends on %s, but the bond's repayment date is %s, so the payment dates "
                   + "cannot be relied on.")
@@ -350,7 +403,10 @@ public final class NoYieldRules implements NoYieldExplainer {
             .filter(NoYieldRules::isRedemption)
             .noneMatch(
                 flow ->
-                    flow.amount() == null || (redemption != null && daysApart(flow, redemption)));
+                    flow.amount() == null
+                        || (redemption != null
+                            && daysApart(
+                                flow, redemption, schedule.rules().redemptionToleranceDays())));
   }
 
   /** Rule 13, with no kept full redemption: partial ones that miss the face value. */
@@ -391,21 +447,17 @@ public final class NoYieldRules implements NoYieldExplainer {
     if (close == null) {
       return Optional.empty();
     }
-    YieldCashFlows built =
-        YieldCashFlows.build(
-            schedule.inputs(),
-            new YieldPrices(
-                facts.isin(), facts.priceDate(), "BSE", dirty, facts.faceValue(), null, null),
-            schedule.settlement());
-    if (built.reason() != null) {
+    if (schedule.built().isEmpty()) {
       return Optional.empty();
     }
+    YieldCashFlows built = schedule.built().get();
     SortedMap<LocalDate, BigDecimal> payments =
         buyersPayments(built, facts.scheduleRepair(), schedule.settlement());
     BigDecimal total = sum(payments.values());
     int added =
         total.compareTo(sum(built.cashFlows().stream().map(flow -> flow.amount()).toList()));
-    String owed = owed(total, built.scaled(), added);
+    ScheduleRepair repair = facts.scheduleRepair();
+    String owed = owed(total, built, repair == null ? null : repair.repayment(), added);
     String price = "%s on %s".formatted(rupees(close), date(facts.priceDate()));
     BigDecimal coupon = facts.couponRatePercent();
     String sentence;
@@ -423,7 +475,7 @@ public final class NoYieldRules implements NoYieldExplainer {
           aboveHalf(payments, schedule.settlement(), dirty)
               ? ("The last trade (%s) is so far below the %s%s that the yield would be above 50%% "
                       + "a year, too extreme to be a reliable figure.")
-                  .formatted(price, owed, built.scaled() || added != 0 ? "," : "")
+                  .formatted(price, owed, owed.contains(",") ? "," : "")
               : ("The yield last worked out from the trade of %s was outside the range we show, "
                       + "so it is not shown.")
                   .formatted(price);
@@ -432,7 +484,8 @@ public final class NoYieldRules implements NoYieldExplainer {
     } else {
       String negative =
           "so the yield worked out from %s is negative, and we do not show it."
-              .formatted(added == 0 ? "NSDL's figures" : "these figures");
+              .formatted(
+                  owed.contains("NSDL's schedule lists") ? "NSDL's figures" : "these figures");
       if (basis == PriceBasis.CLEAN && close.compareTo(total) < 0) {
         sentence =
             facts.priceBasisSource() == PriceBasisSource.DEFAULT
@@ -505,13 +558,28 @@ public final class NoYieldRules implements NoYieldExplainer {
   }
 
   /** What is still to be paid, attributed to NSDL only as far as it is NSDL's figure. */
-  private static String owed(BigDecimal total, boolean scaled, int added) {
-    if (!scaled && added == 0) {
+  private static String owed(
+      BigDecimal total,
+      YieldCashFlows built,
+      ScheduleRepair.@Nullable Repayment repayment,
+      int added) {
+    // N2's principal is inside an amount NSDL lists, and so is one it listed itself
+    boolean derived =
+        repayment != null
+            && repayment.code() == ScheduleRepair.RepaymentCode.PRINCIPAL_AT_MATURITY
+            && !repayment.listsRepayment();
+    if (!built.scaled() && !built.unitRedemption() && !derived && added == 0) {
       return rupees(total) + " NSDL's schedule lists as still to be paid";
     }
     String text = rupees(total) + " still to be paid";
-    if (scaled) {
+    if (built.scaled()) {
       text += ", worked out per bond from NSDL's schedule";
+    }
+    if (built.unitRedemption()) {
+      text += ", reading the repayment as the face value of one bond";
+    }
+    if (derived) {
+      text += ", including the repayment we worked out from the interest";
     }
     if (added > 0) {
       text += ", including interest we added from the bond's terms";

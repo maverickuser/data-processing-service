@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.domain;
 
 import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
 import com.bondplatform.dataprocessing.screener.domain.PaymentKind;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -12,6 +13,8 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -219,6 +222,29 @@ record ResolvedPayments(
         .filter(flow -> PaymentKind.of(flow.eventType()) == PaymentKind.INTEREST)
         .filter(flow -> flow.amount() == null || flow.amount().signum() > 0)
         .toList();
+  }
+
+  /**
+   * The stored redemption entries that resolving moved payments left out of these payments.
+   *
+   * @param stored the bond's stored cash flows, the ones these payments were resolved from
+   */
+  List<ScheduleRepair.Moved> movedRedemptions(List<StoredCashFlow> stored) {
+    Set<ScheduleRepair.Moved> counted =
+        payments.stream().map(ResolvedPayments::entry).collect(Collectors.toSet());
+    return CashFlowScheduler.latestPerEvent(stored).stream()
+        .map(ResolvedPayments::entry)
+        .filter(
+            entry ->
+                entry.kind() == PaymentKind.FULL_REDEMPTION
+                    || entry.kind() == PaymentKind.PARTIAL_REDEMPTION)
+        .filter(entry -> !counted.contains(entry))
+        .toList();
+  }
+
+  private static ScheduleRepair.Moved entry(StoredCashFlow flow) {
+    return new ScheduleRepair.Moved(
+        Objects.requireNonNull(flow.dueDate()), PaymentKind.of(flow.eventType()));
   }
 
   /**

@@ -71,7 +71,8 @@ class JdbcBondYieldStoreTest {
                     ScheduleRepair.MismatchCode.LONG_PERIOD,
                     LocalDate.of(2027, 1, 5),
                     new BigDecimal("73.80"),
-                    null)));
+                    null)),
+            false);
 
     store.upsert(List.of(plain), COMPUTED_AT);
 

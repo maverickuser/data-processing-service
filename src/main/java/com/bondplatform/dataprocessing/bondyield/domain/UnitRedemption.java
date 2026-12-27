@@ -100,7 +100,8 @@ final class UnitRedemption {
     return kind == PaymentKind.FULL_REDEMPTION || kind == PaymentKind.PARTIAL_REDEMPTION;
   }
 
-  private static boolean priceIsPlausible(@Nullable BigDecimal close, BigDecimal face) {
+  /** Whether the close is from 0.5 to 1.5 times face, or there is none to bound by. */
+  static boolean priceIsPlausible(@Nullable BigDecimal close, BigDecimal face) {
     return close == null
         || (close.compareTo(face.multiply(LOWEST_PRICE)) >= 0
             && close.compareTo(face.multiply(HIGHEST_PRICE)) <= 0);
