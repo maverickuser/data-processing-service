@@ -74,8 +74,7 @@ final class ScheduleEligibility {
   }
 
   /** Whether resolving moved payments dropped one due after settlement (step 2). */
-  private static boolean movedAfter(
-      YieldInputs inputs, ResolvedPayments resolved, LocalDate settlement) {
+  static boolean movedAfter(YieldInputs inputs, ResolvedPayments resolved, LocalDate settlement) {
     long stored =
         CashFlowScheduler.latestPerEvent(inputs.cashFlows()).stream()
             .filter(flow -> Objects.requireNonNull(flow.dueDate()).isAfter(settlement))

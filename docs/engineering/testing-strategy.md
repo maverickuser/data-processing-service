@@ -585,12 +585,12 @@ IDs reserved; the second-pass cases of decision 0034 are U-YLD-41 to U-YLD-48 an
 
 | ID | Case | LLD |
 |---|---|---|
-| U-YLD-90 | Planned, task T2. N1 with no repayment row, a blank one and a coupon-sized one; `INE05F407DY4` (row 12 days after the last interest) and `INE05F407EI5` (3 days): the amount is the final coupon and the face value is repaid on its date | 30.2 |
-| U-YLD-91 | Planned, task T2. N2: the final interest row holds face plus coupon (`INE134E07CH9`); principal in an earlier row declines (`INE939X07275`) | 30.2 |
-| U-YLD-92 | Planned, task T2. Declines: a published amount neither coupon nor face (`INE03K307140`), a coupon that does not fit (`INE511C07706`), a row before `F`, missing period, different figures on one date, `F` more than 16 days from `R` | 30.2 |
-| U-YLD-93 | Planned, task T2. Each exclusion of 30.1, terms not stored, redemptions file not read, `NA` premium text and step-up included | 30.1 |
-| U-YLD-94 | Planned, task T2. One hand-checked fixture per derived bond, with the hand calculation of each period in the fixture | 30.2 |
-| U-YLD-95 | Planned, task T2. Proof over committed stored schedules: published principal hidden, every derived one equals it (within ₹1 and three days); what it does not cover is 30.6 | 30.6 |
+| U-YLD-90 | `DerivedRepaymentTest`: N1 with no repayment row, and a row on the last date that is blank, the coupon or the face value; a later row, blank (no coupon added) or the stub coupon; the 16-day window. `DerivedRepaymentBondsTest`: `INE05F407DY4` (row 12 days after the last interest; excluded by its `NA` premium, so the rule alone) and `INE05F407EI5` (3 days): the amount is the final coupon and the face value is repaid on its date | 30.2 |
+| U-YLD-91 | N2: the final interest row holds face plus coupon (`INE134E07CH9`, `DerivedRepaymentBondsTest`); principal in an earlier row declines (`INE939X07275`) | 30.2 |
+| U-YLD-92 | Declines: a published amount neither coupon nor face (`INE03K307140`), a coupon that does not fit (`INE511C07706`), a row before the last interest, a second row, a missing period, different figures on one date, `F` more than 16 days from `R`, interest without an amount or a start | 30.2 |
+| U-YLD-93 | `RepaymentEligibilityTest`: each exclusion of 30.1, terms not stored, redemptions file not read, `NA` premium text and step-up included | 30.1 |
+| U-YLD-94 | `DerivedRepaymentBondsTest` over `fixtures/derived-repayment/bonds.json`: each derived bond (`INE549K07DN1`, `INE05F407EK1`, `INE05F407EJ3`, `INE05F407EI5`, `INE134E07CH9`) with a calculation line for each period, computed by the fixture's script; the bonds excluded by stored terms | 30.2 |
+| U-YLD-95 | Proof over the 602 committed stored schedules (`stored-schedules.json`): published principal hidden, 411 derived, each equal to it (within ₹1 and three days), 191 declined; what it does not cover is 30.6 | 30.6 |
 | U-YLD-96 | Planned, task T4. Second pass and derivation only after `INCONSISTENT_SCHEDULE` or `MISSING_FUTURE_AMOUNTS`; no other golden entry changes; accrual, ex-interest and street periods read the derived set; defect contained; counts and log; `NoYieldRules` follows the pass | 30.3, 30.5, 30.7 |
 | U-SCR-75 | `repayment` stored and read exactly; two outcomes, an unknown code, a missing member or an N2 amount not above the principal are unreadable | 30.4 |
 | U-SCR-76 | Table: principal added and moved out of interest, repayment-row coupon shown as interest or left to the interest row, a listed redemption not doubled in N2, a past date ignored, totals, note and row texts, `publishedInterest` | 30.4 |
