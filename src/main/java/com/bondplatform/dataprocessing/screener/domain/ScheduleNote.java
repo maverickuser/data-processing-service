@@ -38,11 +38,23 @@ public record ScheduleNote(Status status, String title, String text) {
     if (repayment != null) {
       return new ScheduleNote(Status.REPAIRED, "Repayment worked out", ScheduleTexts.of(repayment));
     }
-    return new ScheduleNote(
-        Status.REPAIRED,
-        "Schedule repaired",
+    ScheduleRepair.PerBond perBond = repair.perBond();
+    String adjusted =
         repair.adjustments().stream()
             .map(adjustment -> ScheduleTexts.of(adjustment, repair.frequency(), asOfDate))
-            .collect(Collectors.joining(" ")));
+            .collect(Collectors.joining(" "));
+    if (perBond == null) {
+      return new ScheduleNote(Status.REPAIRED, "Schedule repaired", adjusted);
+    }
+    if (!adjusted.isEmpty()) {
+      return new ScheduleNote(
+          Status.REPAIRED, "Schedule repaired", ScheduleTexts.of(perBond) + " " + adjusted);
+    }
+    return new ScheduleNote(
+        Status.REPAIRED,
+        perBond.code() == ScheduleRepair.PerBondCode.REDEMPTION_PER_BOND
+            ? "Repayment corrected"
+            : "Shown for one bond",
+        ScheduleTexts.of(perBond));
   }
 }

@@ -6,9 +6,14 @@ import static com.bondplatform.dataprocessing.bondyield.domain.ScheduleFixtures.
 import static com.bondplatform.dataprocessing.bondyield.domain.ScheduleFixtures.payments;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bondplatform.dataprocessing.screener.domain.CashFlowScheduler;
+import com.bondplatform.dataprocessing.screener.domain.CashFlowTable;
 import com.bondplatform.dataprocessing.screener.domain.NoYieldFacts;
+import com.bondplatform.dataprocessing.screener.domain.PaymentRepair;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
+import com.bondplatform.dataprocessing.screener.domain.RepairedCashFlows;
+import com.bondplatform.dataprocessing.screener.domain.ScheduleNote;
 import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair;
 import com.bondplatform.dataprocessing.screener.domain.ScheduleRepair.RepaymentCode;
 import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
@@ -173,6 +178,66 @@ class DerivedPaymentsTest {
     assertThat(later.buildsAt(SETTLEMENT, FACE, new BigDecimal("1500"))).isTrue();
     assertThat(later.buildsAt(SETTLEMENT, FACE, new BigDecimal("1501"))).isFalse();
     assertThat(later.buildsAt(SETTLEMENT, FACE, new BigDecimal("499"))).isFalse();
+  }
+
+  private static CashFlowTable tableOf(YieldInputs bond, ScheduleRepair repair) {
+    return RepairedCashFlows.apply(
+        CashFlowScheduler.schedule(bond.cashFlows(), FACE, SETTLEMENT, 2), repair, SETTLEMENT);
+  }
+
+  @Test
+  void unitRedemptionTableShowsOneBondAndTotalsWhatTheYieldUses() {
+    List<StoredCashFlow> flows = interestOnly("100.00");
+    flows.add(flow("Full Redemption", "2029-01-15", null, "10000.00"));
+    YieldInputs bond = inputs(flows, "2029-01-15");
+    YieldCashFlows built = build(bond);
+    ScheduleRepair repair =
+        ScheduleRepair.fromStored(
+            java.util.Objects.requireNonNull(built.scheduleRepair()).toStored());
+
+    CashFlowTable table = tableOf(bond, repair);
+
+    assertThat(table.totalPerBond().total()).isEqualByComparingTo("1300.00");
+    assertThat(table.totalPerBond().principal()).isEqualByComparingTo("1000");
+    assertThat(table.totalForQuantity().total()).isEqualByComparingTo("2600.00");
+    ScheduleNote note = ScheduleNote.of(repair, SETTLEMENT);
+    assertThat(note.title()).isEqualTo("Repayment corrected");
+    assertThat(note.text())
+        .isEqualTo(
+            "NSDL lists ₹10000.00 for the repayment, 10 times the face value of ₹1000.00. Its"
+                + " interest payments are within 5% of 10% a year on one bond of ₹1000.00, so we"
+                + " show ₹1000.00 as the repayment of one bond.");
+    PaymentRepair row = java.util.Objects.requireNonNull(table.payments().getLast().repair());
+    assertThat(row.type()).isEqualTo(PaymentRepair.Type.CORRECTED);
+    assertThat(row.publishedInterest()).isNull();
+    assertThat(row.text())
+        .isEqualTo(
+            "NSDL lists ₹10000.00 for 10 bonds together; we show the face value of one bond.");
+  }
+
+  @Test
+  void issueLevelTableShowsEveryAmountForOneBond() {
+    List<StoredCashFlow> flows =
+        payments(
+            flow("Interest", "2026-01-15", null, "10000.00"),
+            flow("Interest", "2027-01-15", null, "10000.00"),
+            flow("Interest", "2028-01-15", null, "10000.00"),
+            flow("Interest", "2029-01-15", null, "10000.00"),
+            flow("Full Redemption", "2029-01-15", null, "100000.00"));
+    YieldInputs bond = inputs(flows, "2029-01-15");
+    YieldCashFlows built = build(bond);
+    assertThat(built.scaled()).isTrue();
+    ScheduleRepair repair =
+        ScheduleRepair.fromStored(
+            java.util.Objects.requireNonNull(built.scheduleRepair()).toStored());
+
+    CashFlowTable table = tableOf(bond, repair);
+
+    assertThat(table.totalPerBond().total()).isEqualByComparingTo("1300.00");
+    assertThat(table.totalPerBond().principal()).isEqualByComparingTo("1000.00");
+    assertThat(table.totalPerBond().interest()).isEqualByComparingTo("300.00");
+    assertThat(ScheduleNote.of(repair, SETTLEMENT).text())
+        .startsWith("NSDL lists this bond's amounts for 100 bonds together");
   }
 
   private static String sentence(

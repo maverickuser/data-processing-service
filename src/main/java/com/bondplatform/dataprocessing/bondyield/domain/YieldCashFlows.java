@@ -206,9 +206,20 @@ public record YieldCashFlows(
    */
   record Checked(YieldCashFlows flows, ResolvedPayments day, ScheduleRules rules) {
 
-    /** These cash flows marked as built on a redemption read as the face value. */
-    Checked asUnitRedemption() {
-      return new Checked(flows.withUnitRedemption(), day, rules);
+    /**
+     * These cash flows marked as built on a redemption read as the face value, carrying how it was
+     * read beside any adjustment of the schedule check.
+     */
+    Checked asUnitRedemption(ScheduleRepair.PerBond reading) {
+      ScheduleRepair checked = flows.scheduleRepair();
+      ScheduleRepair repair =
+          new ScheduleRepair(
+              checked == null ? 0 : checked.frequency(),
+              checked == null ? List.of() : checked.adjustments(),
+              null,
+              null,
+              reading);
+      return new Checked(flows.with(repair).withUnitRedemption(), day, rules);
     }
   }
 
@@ -248,8 +259,16 @@ public record YieldCashFlows(
     return new Checked(published, resolved, rules);
   }
 
-  /** These cash flows carrying what was done to their payments. */
-  YieldCashFlows with(ScheduleRepair repair) {
+  /**
+   * These cash flows carrying what was done to their payments. A reading of amounts for one bond
+   * already held is kept beside the adjustments of the schedule check.
+   */
+  YieldCashFlows with(ScheduleRepair done) {
+    ScheduleRepair.PerBond held = scheduleRepair == null ? null : scheduleRepair.perBond();
+    ScheduleRepair repair =
+        held == null || done.perBond() != null || done.adjustments().isEmpty()
+            ? done
+            : new ScheduleRepair(done.frequency(), done.adjustments(), null, null, held);
     return new YieldCashFlows(
         reason,
         cashFlows,
@@ -351,7 +370,26 @@ public record YieldCashFlows(
         accrued,
         promoted != null,
         scale.isPresent(),
+        false,
+        scale.map(found -> amountsPerBond(found, inputs, prices.faceValue())).orElse(null),
         false);
+  }
+
+  /** What a scaled schedule says it did, so the table is shown for one bond too. */
+  private static ScheduleRepair amountsPerBond(
+      IssueLevelScale scale, YieldInputs inputs, @Nullable BigDecimal faceValue) {
+    return new ScheduleRepair(
+        0,
+        List.of(),
+        null,
+        null,
+        new ScheduleRepair.PerBond(
+            ScheduleRepair.PerBondCode.AMOUNTS_PER_BOND,
+            scale.factor(),
+            Objects.requireNonNull(faceValue),
+            Objects.requireNonNull(inputs.couponRate()).movePointRight(2),
+            null,
+            null));
   }
 
   private static YieldCashFlows refused(YieldReason reason) {

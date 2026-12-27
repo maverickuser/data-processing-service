@@ -52,7 +52,27 @@ final class SecondPass {
         && !correctedRedemptionCoupon(second.flows().scheduleRepair(), read)) {
       return Optional.empty();
     }
-    return Optional.of(unit.isPresent() ? second.asUnitRedemption() : second);
+    return Optional.of(
+        unit.isPresent() ? second.asUnitRedemption(reading(inputs, dated, face)) : second);
+  }
+
+  /** How the one redemption was read as the face value, for the table to say and show. */
+  private static ScheduleRepair.PerBond reading(
+      YieldInputs inputs, ResolvedPayments listed, @Nullable BigDecimal face) {
+    StoredCashFlow redemption =
+        listed.payments().stream()
+            .filter(flow -> PaymentKind.of(flow.eventType()) == PaymentKind.FULL_REDEMPTION)
+            .findFirst()
+            .orElseThrow();
+    BigDecimal published = Objects.requireNonNull(redemption.amount());
+    BigDecimal principal = Objects.requireNonNull(face);
+    return new ScheduleRepair.PerBond(
+        ScheduleRepair.PerBondCode.REDEMPTION_PER_BOND,
+        published.divideToIntegralValue(principal),
+        principal,
+        Objects.requireNonNull(inputs.couponRate()).movePointRight(2),
+        redemption.dueDate(),
+        published);
   }
 
   /** Whether the final date repays more than the face value, or that cannot be told. */

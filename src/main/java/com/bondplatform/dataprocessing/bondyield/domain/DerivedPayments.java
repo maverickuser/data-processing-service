@@ -75,7 +75,8 @@ final class DerivedPayments {
             terms.largestRate());
     YieldCashFlows.Checked built =
         build(inputs, resolved, prices, settlement, repayment, found.finalCoupon());
-    return built.flows().reason() == null
+    // A repayment on amounts for several bonds would leave the table's other rows as listed
+    return !built.flows().scaled() && built.flows().reason() == null
         ? Optional.of(
             new YieldCashFlows.Checked(
                 built

@@ -15,18 +15,22 @@ import org.jspecify.annotations.Nullable;
 /**
  * What was done to one bond's payments (LLD sections 28.4 and 30.4, decisions 0038 and 0040): the
  * adjustments that repaired them, or the one mismatch that refused them, or the repayment the
- * interest proves. Stored as {@code security_yields.schedule_repair}.
+ * interest proves; and how NSDL's amounts for several bonds are read for one (decision 0034), alone
+ * or with adjustments. Stored as {@code security_yields.schedule_repair}.
  *
- * @param frequency the payments a year of the bond's terms: 1, 2, 4 or 12
+ * @param frequency the payments a year of the bond's terms: 1, 2, 4 or 12; 0 when only {@code
+ *     perBond} is held, which reads no terms
  * @param adjustments the repaired coupons; empty for a mismatch or a repayment
  * @param mismatch why the schedule was refused, or {@code null}
  * @param repayment the derived repayment of the face value, or {@code null}
+ * @param perBond how amounts for several bonds are read for one, or {@code null}
  */
 public record ScheduleRepair(
     int frequency,
     List<Adjustment> adjustments,
     @Nullable Mismatch mismatch,
-    @Nullable Repayment repayment) {
+    @Nullable Repayment repayment,
+    @Nullable PerBond perBond) {
 
   private static final Set<Integer> FREQUENCIES = Set.of(1, 2, 4, 12);
 
@@ -34,20 +38,32 @@ public record ScheduleRepair(
   private static final Pattern PLAIN_DECIMAL = Pattern.compile("-?\\d{1,30}(\\.\\d{1,30})?");
 
   /**
-   * Checks that the value holds exactly one of the three outcomes.
+   * Checks the outcomes held: a mismatch or a repayment alone, else adjustments, a per-bond reading
+   * or both.
    *
-   * @throws IllegalArgumentException if it holds several or none, or the frequency is unknown
+   * @throws IllegalArgumentException if it holds none or ones that exclude each other, or the
+   *     frequency is unknown
    */
   public ScheduleRepair {
     adjustments = List.copyOf(adjustments);
-    if (!FREQUENCIES.contains(frequency)) {
+    boolean termsRead = !adjustments.isEmpty() || mismatch != null || repayment != null;
+    if (termsRead ? !FREQUENCIES.contains(frequency) : frequency != 0) {
       throw new IllegalArgumentException("Unknown payment frequency");
     }
-    int outcomes =
-        (adjustments.isEmpty() ? 0 : 1) + (mismatch == null ? 0 : 1) + (repayment == null ? 0 : 1);
-    if (outcomes != 1) {
-      throw new IllegalArgumentException("A repair has adjustments, one mismatch or one repayment");
+    int alone = (mismatch == null ? 0 : 1) + (repayment == null ? 0 : 1);
+    boolean others = !adjustments.isEmpty() || perBond != null;
+    if (alone > 1 || (alone == 1) == others) {
+      throw new IllegalArgumentException("A repair has one outcome, or adjustments per bond");
     }
+  }
+
+  /** A value of the schedule check or of a derived repayment, without a per-bond reading. */
+  public ScheduleRepair(
+      int frequency,
+      List<Adjustment> adjustments,
+      @Nullable Mismatch mismatch,
+      @Nullable Repayment repayment) {
+    this(frequency, adjustments, mismatch, repayment, null);
   }
 
   /**
@@ -58,7 +74,48 @@ public record ScheduleRepair(
    * @param mismatch why the schedule was refused, or {@code null}
    */
   public ScheduleRepair(int frequency, List<Adjustment> adjustments, @Nullable Mismatch mismatch) {
-    this(frequency, adjustments, mismatch, null);
+    this(frequency, adjustments, mismatch, null, null);
+  }
+
+  /** How NSDL lists amounts for more than one bond (decision 0034, LLD section 24.3 step 5.0). */
+  public enum PerBondCode {
+    /** The one redemption is for several bonds; the interest is for one. */
+    REDEMPTION_PER_BOND,
+    /** Every amount is for the same number of bonds. */
+    AMOUNTS_PER_BOND
+  }
+
+  /**
+   * Amounts the yield reads for one bond.
+   *
+   * @param code which amounts are for several bonds
+   * @param units the number of bonds they cover, a whole number above 1
+   * @param principal the face value of one bond
+   * @param rate the yearly rate the interest was checked against, in percent
+   * @param dueDate the redemption's date for {@code REDEMPTION_PER_BOND}, else {@code null}
+   * @param published NSDL's redemption amount for {@code REDEMPTION_PER_BOND}, else {@code null}
+   */
+  public record PerBond(
+      PerBondCode code,
+      BigDecimal units,
+      BigDecimal principal,
+      BigDecimal rate,
+      @Nullable LocalDate dueDate,
+      @Nullable BigDecimal published) {
+
+    /**
+     * Checks that the values its texts name are there.
+     *
+     * @throws IllegalArgumentException if one is missing or out of range
+     */
+    public PerBond {
+      if (principal.signum() <= 0
+          || units.compareTo(BigDecimal.ONE) <= 0
+          || units.stripTrailingZeros().scale() > 0
+          || (code == PerBondCode.REDEMPTION_PER_BOND && (dueDate == null || published == null))) {
+        throw new IllegalArgumentException("A per-bond reading lacks a value of its text");
+      }
+    }
   }
 
   /** Why a coupon was added or corrected. */
@@ -200,11 +257,14 @@ public record ScheduleRepair(
   public Map<String, Object> toStored() {
     Map<String, Object> stored = new LinkedHashMap<>();
     stored.put("frequency", frequency);
+    if (perBond != null) {
+      stored.put("perBond", stored(perBond));
+    }
     if (repayment != null) {
       stored.put("repayment", stored(repayment));
-    } else if (mismatch == null) {
+    } else if (!adjustments.isEmpty()) {
       stored.put("adjustments", adjustments.stream().map(ScheduleRepair::stored).toList());
-    } else {
+    } else if (mismatch != null) {
       Map<String, Object> refused = new LinkedHashMap<>();
       refused.put("code", mismatch.code().name());
       refused.put("dueDate", mismatch.dueDate().toString());
@@ -262,10 +322,34 @@ public record ScheduleRepair(
                 decimal(members, "published"),
                 Objects.requireNonNull(decimal(members, "rate")));
       }
-      return new ScheduleRepair(integer(stored, "frequency"), adjustments, mismatch, repayment);
+      PerBond perBond = null;
+      if (stored.get("perBond") != null) {
+        Map<?, ?> members = object(stored.get("perBond"));
+        perBond =
+            new PerBond(
+                PerBondCode.valueOf(requiredText(members, "code")),
+                Objects.requireNonNull(decimal(members, "units")),
+                Objects.requireNonNull(decimal(members, "principal")),
+                Objects.requireNonNull(decimal(members, "rate")),
+                date(members, "dueDate"),
+                decimal(members, "published"));
+      }
+      return new ScheduleRepair(
+          integer(stored, "frequency"), adjustments, mismatch, repayment, perBond);
     } catch (NullPointerException | DateTimeException e) {
       throw new IllegalArgumentException("Unreadable schedule repair", e);
     }
+  }
+
+  private static Map<String, Object> stored(PerBond perBond) {
+    Map<String, Object> members = new LinkedHashMap<>();
+    members.put("code", perBond.code().name());
+    members.put("units", plain(perBond.units()));
+    members.put("principal", plain(perBond.principal()));
+    members.put("rate", plain(perBond.rate()));
+    members.put("dueDate", Objects.toString(perBond.dueDate(), null));
+    members.put("published", plain(perBond.published()));
+    return members;
   }
 
   private static Map<String, Object> stored(Repayment repayment) {

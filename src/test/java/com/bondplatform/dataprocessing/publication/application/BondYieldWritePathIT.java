@@ -516,7 +516,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(recorded)
         .contains(
             "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
-                + "scheduleRepaired=0, scheduleMismatch=0, unitRedemptions=0, principalDerived=0")
+                + "scheduleRepaired=1, scheduleMismatch=0, unitRedemptions=0, principalDerived=0")
         .doesNotContain(PROMOTED, SCALED, "8.74", "2500", "990.00");
     Object promotedXirr = yieldRow(PROMOTED, DAY1).get("xirr");
     Object scaledXirr = yieldRow(SCALED, DAY1).get("xirr");
@@ -535,7 +535,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(batch)
         .contains(
             "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
-                + "scheduleRepaired=0, scheduleMismatch=0, unitRedemptions=0, principalDerived=0");
+                + "scheduleRepaired=1, scheduleMismatch=0, unitRedemptions=0, principalDerived=0");
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
   }
 
@@ -705,7 +705,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .anySatisfy(
             line ->
                 assertThat(line)
-                    .contains("scheduleRepaired=2", "unitRedemptions=1, principalDerived=2")
+                    .contains("scheduleRepaired=3", "unitRedemptions=1, principalDerived=2")
                     .doesNotContain(AT_MATURITY, "1050.00"));
 
     recomputeStored.run(null);
@@ -726,7 +726,8 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .contains("PRINCIPAL_AT_MATURITY", "\"rate\": \"10\"");
     assertThat(String.valueOf(yieldRow(IN_INTEREST, DAY1).get("schedule_repair")))
         .contains("PRINCIPAL_IN_INTEREST", "1100");
-    assertThat(yieldRow(UNIT, DAY1).get("schedule_repair")).isNull();
+    assertThat(String.valueOf(yieldRow(UNIT, DAY1).get("schedule_repair")))
+        .contains("REDEMPTION_PER_BOND", "\"published\": \"10000");
   }
 
   /** An annual 10% bond with stored terms; NSDL lists a repayment only when one is given. */

@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -135,8 +136,10 @@ public class ContainedCalculation {
         code = mismatch.code().name();
       } else if (repayment != null) {
         code = repayment.code().name();
-      } else {
+      } else if (!repair.adjustments().isEmpty()) {
         code = repair.adjustments().getFirst().code().name();
+      } else {
+        code = Objects.requireNonNull(repair.perBond()).code().name();
       }
       checks.add(
           new ScheduleChecked(

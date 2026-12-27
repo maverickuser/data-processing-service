@@ -23,4 +23,4 @@ After version 4 some traded bonds still show "Schedule unclear" although their s
 
 ## Consequences
 
-LLD 24 and 26.4 change; test cases U-YLD-41 to U-YLD-48 and I-YLD-17. The log lines gain `unitRedemptions`. No schema, API, IAM, metric or alarm change. Records of a refused bond's older days may move from a reason to a figure at the recompute. Rollback: revert the code and recompute.
+LLD 24 and 26.4 change; test cases U-YLD-41 to U-YLD-48 and I-YLD-17. The log lines gain `unitRedemptions`. No schema, IAM, metric or alarm change. A yield built on amounts read for one bond (the unit redemption, and issue-level scaling in either pass) stores that reading, and the bond page shows the same figures with a note saying what NSDL lists (LLD 30.4; read OpenAPI 1.16.0, descriptions only). Records of a refused bond's older days may move from a reason to a figure at the recompute. Rollback: revert the code and recompute.

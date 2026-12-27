@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -2937,7 +2937,7 @@
             "description": "Why the bond has no yield, a sentence worded by the service to show as it is; null exactly when ytm.reason is null. On the details it is worded from the same read as yieldToMaturity (since 1.14.0)."
           },
           "scheduleNote": {
-            "description": "What the schedule check did to the bond's payments, or (since 1.15.0) how a repayment NSDL does not publish as one was worked out from its interest, worded by the service, amounts per one bond; null when nothing was done (since 1.13.0).",
+            "description": "What the schedule check did to the bond's payments, or (since 1.15.0) how a repayment NSDL does not publish as one was worked out from its interest, or (since 1.16.0) that amounts NSDL lists for several bonds are shown for one, worded by the service, amounts per one bond; null when nothing was done (since 1.13.0).",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ScreenerScheduleNote"
@@ -3273,7 +3273,7 @@
             "$ref": "#/components/schemas/ScreenerAmounts"
           },
           "repair": {
-            "description": "Set on a coupon the schedule repair added or corrected (since 1.13.0), and on the row of a derived repayment (since 1.15.0); the row's amounts and the totals use the repaired figures.",
+            "description": "Set on a coupon the schedule repair added or corrected (since 1.13.0), and on the row of a derived repayment (since 1.15.0) or of an amount shown for one bond (since 1.16.0, type CORRECTED, publishedInterest null); the row's amounts and the totals use the repaired figures.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ScreenerPaymentRepair"
