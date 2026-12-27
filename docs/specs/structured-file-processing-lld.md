@@ -3165,7 +3165,7 @@ Metrics (section 23.8), recorded after the transaction commits; a failure to rec
 |---|---|---|
 | Proximity rule: fewer than 91 calendar days from settlement to the final redemption (decision 0032) | `MaturityProximityRule.MINIMUM_DAYS` in `bondyield.domain` | requirement value |
 | Second-pass limits (decision 0034): redemption record date implausible above 60 days before due; redemption date tolerance 16 days; redemption read as face value: coupon tolerance 5%, close from 0.5 to 1.5 times face, a kept coupon within 16 days of the redemption | constants in `bondyield.domain` | requirement values; the coupon tolerance and the price bound are design values |
-| Derived repayment (decision 0040): day-count candidates, tolerances ₹0.51, ₹0.02 and ₹1, the 16-day window (section 30) | planned constants in `bondyield.domain` (tasks T2 and T4) | design values (decision 0040) |
+| Derived repayment (decision 0040): day-count candidates, tolerances ₹0.51 (whole amounts of ₹50 or more), ₹0.02 and ₹1, the 16-day and 4-day windows (section 30) | planned constants in `bondyield.domain` (tasks T2 and T4) | design values (decision 0040) |
 | Settlement rule, range −5% to 50% (shown from 0%, decision 0035), search −99% to +1,000%, 15-day duplicate gap, face-value band 0.5 to 5, 200 iterations, tolerances, 20 and 25 digits | constants in `bondyield.domain` | requirement values (owner answers 7 and 9) and this section |
 | Recompute batch 500 ISINs, time budget 12 minutes, `lock_timeout` 30 seconds | constants in `RecomputeStoredYields` and `RecomputeBondYields` | design values |
 | `yield-recompute` timeout 900 s, reserved concurrency 1, 1,024 MB (Terraform, `infra/application`) | as stated | design values |
@@ -3946,6 +3946,7 @@ Only to a summary that sections 24.3 and 28 refuse with `MISSING_FUTURE_AMOUNTS`
 - not perpetual and not a STRPP; `redemption_date` `R` stored with a year of at most 2100;
 - `redemption_type` is stored (the redemptions file was read) and `redemption_premium` is not stored (any stored text excludes, as in 28.2);
 - the summary's `face_value` is above 0 and equal to `original_face_value` (nothing has been repaid);
+- no `FULL_REDEMPTION` due on or before `S`: one already due contradicts the payments still to come;
 - no stored `PARTIAL_REDEMPTION`, no kept `OTHER` payment, at most one resolved `FULL_REDEMPTION` due after `S`, and step 2 collapsed no cluster among payments due after `S`;
 - at least one `INTEREST` payment is due after `S`, each with an amount above 0, and an accrual start exists (the latest `INTEREST` due date on or before `S`, else `allotment_date`).
 
@@ -3953,18 +3954,20 @@ Only to a summary that sections 24.3 and 28 refuse with `MISSING_FUTURE_AMOUNTS`
 
 `DerivedRepayment.derive(payments, face, terms, R, allotment, S)`, pure, returns one repayment of the face value, or a decline. `c` is the single rate and `m` the frequency.
 
-**Fits.** The day fractions of a period `(p, d]` are `days ÷ 365`, `days ÷ 366`, the split-year Actual/Actual fraction over `(p, d]` and over `(p + 1, d + 1]`, and `1 ÷ m` when `days` is within 5 of `365 ÷ m`. An amount fits a period when it is within tolerance of `face × c × y` for one of them: ₹0.51 for a whole-rupee amount, else ₹0.02. `BigDecimal` at `MathContext(25, HALF_EVEN)`. There is no search for any other principal and no tie-break.
+**Fits.** The day fractions of a period `(p, d]` are `days ÷ 365`, `days ÷ 366`, the split-year Actual/Actual fraction over `(p, d]` and over `(p + 1, d + 1]`, and `1 ÷ m` when `days` is within 5 of `365 ÷ m`. An amount fits a period when it is within tolerance of `face × c × y` for one of them: ₹0.51 only for an amount of whole rupees of at least ₹50, else ₹0.02 (below that a whole amount is not read as rounded). `BigDecimal` at `MathContext(25, HALF_EVEN)`. There is no search for any other principal and no tie-break.
 
 **The final date `F`.**
-1. With `L` the last `INTEREST` due date after `S`: a repayment row due after `L` and within 16 days of `R` sets `F` to its date, however short or long the gap to `L`. If it has an amount, the amount must fit the period `(L, F]`: it is the final coupon (`INE05F407DY4`, `INE05F407EI5`). Otherwise decline.
-2. A repayment row on `L` sets `F = L`, and `L` must be within 16 days of `R`.
-3. With no repayment row, `F = L`, and `L` must be within 16 days of `R`.
+1. With `L` the last `INTEREST` due date after `S`: a repayment row due after `L` and within 16 days of `R` sets `F` to its date. If it has an amount, the amount must fit the period `(L, F]`: it is the final coupon (`INE05F407DY4`, `INE05F407EI5`). Otherwise decline.
+2. A repayment row on `L` sets `F = L`.
+3. With no repayment row, `F = L`.
 
-A repayment row on any other date declines. A row in (1) without an amount adds no coupon; `F` is still its date.
+Without a stub coupon to prove the gap (cases 2 and 3, and case 1 with no amount), `L` must be within 4 days of `R`.
+
+A repayment row on any other date declines. A row in (1) without an amount adds no coupon; `F` is still its date, but only when it is also at most 16 days after `L`: further on nothing proves the period, and an omitted final coupon would be lost, so it declines. A face value there is not the stub coupon and declines too.
 
 **Coupons.** Every coupon after `S`, in date order, the final one of (1) included, must fit the period from the previous coupon date, and from the second on the gap must be at most `366 ÷ m + 12` days. One exception:
 
-- **N2:** the `INTEREST` amount on `F` is within ₹0.02 of `face + face × c × y`: it holds the whole remaining principal and its coupon.
+- **N2:** the `INTEREST` amount on `F` (never one before it: with a later repayment row N2 declines) is within ₹0.02 of `face + face × c × y`: it holds the whole remaining principal and its coupon.
 
 Any other row that does not fit declines.
 
@@ -3997,7 +4000,7 @@ The N1 note does not say the interest runs up to {date}: a repayment row after t
 
 ### 30.6 What the evidence does not cover
 
-With published principal hidden, the rule derives 411 of 602 stored schedules, all equal to the published repayment, and declines 191. That run does **not** test: N2 (no such schedule in the population); a coupon-sized or stub amount on the repayment row (amounts are hidden); the published-amount guard; the stored-term and redemptions-file exclusions of 30.1; moved payments and record dates; bonds without raw files. The guards were chosen on the same data. Each derived bond therefore has a hand-checked fixture, and the owner reads each derived line after the recompute.
+With published principal hidden, the rule derives 393 of 602 stored schedules, all equal to the published repayment, and declines 209. The 4-day limit declines 6 that would otherwise derive, the ₹50 floor on the rounding tolerance 9, and 2 more fail both; the past-redemption exclusion declines none of them. That run does **not** test: N2 (no such schedule in the population); a coupon-sized or stub amount on the repayment row (amounts are hidden); the published-amount guard; the stored-term and redemptions-file exclusions of 30.1; moved payments and record dates; bonds without raw files. The guards were chosen on the same data. Each derived bond therefore has a hand-checked fixture, and the owner reads each derived line after the recompute.
 
 ### 30.7 Decision 0039 and rollout
 

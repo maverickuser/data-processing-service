@@ -57,7 +57,7 @@ final class ScheduleFixtures {
     return flow("Interest", due, date(due).minusDays(15).toString(), amount);
   }
 
-  static StoredCashFlow redemption(String due, String amount) {
+  static StoredCashFlow redemption(String due, @Nullable String amount) {
     return flow("Full Redemption", due, date(due).minusDays(15).toString(), amount);
   }
 
