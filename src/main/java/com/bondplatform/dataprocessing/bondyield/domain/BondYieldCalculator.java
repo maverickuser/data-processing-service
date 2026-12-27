@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class BondYieldCalculator {
   /** The version of the calculation, stored with every record (LLD section 22.1). */
-  public static final int VERSION = 6;
+  public static final int VERSION = 7;
 
   private static final int PAISE_SCALE = 2;
 
@@ -62,10 +62,12 @@ public final class BondYieldCalculator {
     LocalDate settlement = SettlementDate.of(prices.tradeDate());
     BigDecimal close = positive(prices.closePrice());
     BigDecimal vwap = vwapPrice(prices);
-    YieldCashFlows flows = YieldCashFlows.build(inputs, withClose(prices, close), settlement);
+    YieldCashFlows flows =
+        YieldCashFlows.buildWithSecondPass(inputs, withClose(prices, close), settlement);
     YieldCashFlows vwapFlows = flows;
     if (flows.reason() == YieldReason.NO_PRICE && vwap != null) {
-      vwapFlows = YieldCashFlows.build(inputs, withClose(prices, positive(vwap)), settlement);
+      vwapFlows =
+          YieldCashFlows.buildWithSecondPass(inputs, withClose(prices, positive(vwap)), settlement);
     }
     BigDecimal accrued = accruedOf(flows, vwapFlows);
     boolean clean = decision.basis() == PriceBasis.CLEAN;
@@ -96,7 +98,8 @@ public final class BondYieldCalculator {
         built.scaled(),
         built.lowRedemptionTotal(),
         built.finalRedemptionDate(),
-        built.scheduleRepair());
+        built.scheduleRepair(),
+        built.unitRedemption());
   }
 
   /** The close plus the accrued interest, or {@code null} without either. */

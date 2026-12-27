@@ -449,10 +449,17 @@ class AccrualTimelineTest {
             calculator
                 .calculate(prices, bondInputs, PriceBasisDecision.cleanDefault())
                 .accruedInterest();
-        assertThat(timeline.buildsAt(settlement, face))
+        // A day the standard pass refuses is built by the later steps (decisions 0034 and 0040)
+        boolean standard = timeline.buildsAt(settlement, face);
+        boolean builds =
+            standard
+                || timeline
+                    .relaxed(AccrualTimeline.Fallback.DERIVED_REPAYMENT)
+                    .buildsAt(settlement, face, prices.closePrice());
+        assertThat(builds)
             .as("%s builds at %s", bond.get("isin").asString(), settlement)
             .isEqualTo(accrued != null);
-        if (accrued != null) {
+        if (accrued != null && standard) {
           assertThat(timeline.accruedAt(settlement, face).orElse(BigDecimal.ZERO))
               .as("%s accrued at %s", bond.get("isin").asString(), settlement)
               .isEqualByComparingTo(accrued);

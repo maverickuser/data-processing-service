@@ -44,15 +44,22 @@ public final class AccrualTimeline {
   /** The pass whose payments these are. */
   private final ScheduleRules rules;
 
-  /** Whether a day the standard pass refuses is assessed again by the second pass. */
-  private final boolean relaxed;
+  /** Which later steps assess a day the standard pass refuses. */
+  private final Fallback fallback;
+
+  /** How far a day the standard pass refuses is taken (LLD section 26.4). */
+  enum Fallback {
+    NONE,
+    SECOND_PASS,
+    DERIVED_REPAYMENT
+  }
 
   private AccrualTimeline(
-      YieldInputs inputs, ResolvedPayments resolved, ScheduleRules rules, boolean relaxed) {
+      YieldInputs inputs, ResolvedPayments resolved, ScheduleRules rules, Fallback fallback) {
     this.inputs = inputs;
     this.resolved = resolved;
     this.rules = rules;
-    this.relaxed = relaxed;
+    this.fallback = fallback;
     this.coupons = resolved.coupons();
   }
 
@@ -73,15 +80,20 @@ public final class AccrualTimeline {
 
   /** The timeline of one pass's payments. */
   static AccrualTimeline of(YieldInputs inputs, ResolvedPayments resolved, ScheduleRules rules) {
-    return new AccrualTimeline(inputs, resolved, rules, false);
+    return new AccrualTimeline(inputs, resolved, rules, Fallback.NONE);
   }
 
   /**
-   * This timeline with days the standard pass refuses assessed by the second pass (LLD section
-   * 26.4, decision 0034), for a bond with no standard building day.
+   * This timeline with days the standard pass refuses assessed by the later steps (LLD section
+   * 26.4): the second pass (decision 0034) or also the derived repayment (decision 0040).
    */
-  AccrualTimeline relaxed() {
-    return new AccrualTimeline(inputs, resolved, rules, true);
+  AccrualTimeline relaxed(Fallback steps) {
+    return new AccrualTimeline(inputs, resolved, rules, steps);
+  }
+
+  /** Whether the close price can change what a day builds. */
+  boolean readsClose() {
+    return fallback != Fallback.NONE;
   }
 
   /**
@@ -90,10 +102,16 @@ public final class AccrualTimeline {
    * coupons; otherwise this one.
    */
   AccrualTimeline on(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    if (inputs.couponTerms() == null && !relaxed) {
+    return on(settlement, faceValue, null);
+  }
+
+  /** As {@link #on(LocalDate, BigDecimal)}, with the close that bounds a unit redemption. */
+  AccrualTimeline on(
+      LocalDate settlement, @Nullable BigDecimal faceValue, @Nullable BigDecimal close) {
+    if (inputs.couponTerms() == null && fallback == Fallback.NONE) {
       return this;
     }
-    YieldCashFlows.Checked checked = checked(settlement, faceValue);
+    YieldCashFlows.Checked checked = checked(settlement, faceValue, close);
     // Built cash flows carrying a repair are the ones built on repaired payments.
     boolean changed =
         checked.flows().scheduleRepair() != null || checked.rules() == ScheduleRules.SECOND;
@@ -102,12 +120,16 @@ public final class AccrualTimeline {
         : of(inputs, checked.day(), checked.rules());
   }
 
-  /** The build of one day, by both passes when relaxed; a day without a price has no bound. */
-  private YieldCashFlows.Checked checked(LocalDate settlement, @Nullable BigDecimal faceValue) {
+  /** The build of one day, by this timeline's steps; a day without a price has no bound. */
+  private YieldCashFlows.Checked checked(
+      LocalDate settlement, @Nullable BigDecimal faceValue, @Nullable BigDecimal close) {
     YieldPrices prices = probe(settlement, faceValue);
-    return relaxed
-        ? YieldCashFlows.twoPass(inputs, resolved, prices, settlement, null)
-        : YieldCashFlows.checked(inputs, resolved, prices, settlement, rules);
+    return switch (fallback) {
+      case NONE -> YieldCashFlows.checked(inputs, resolved, prices, settlement, rules);
+      case SECOND_PASS -> YieldCashFlows.twoPass(inputs, resolved, prices, settlement, close);
+      case DERIVED_REPAYMENT ->
+          YieldCashFlows.allPasses(inputs, resolved, prices, settlement, close);
+    };
   }
 
   /**
@@ -259,7 +281,13 @@ public final class AccrualTimeline {
    * @return whether cash flows exist at that settlement date
    */
   public boolean buildsAt(LocalDate settlement, @Nullable BigDecimal faceValue) {
-    return checked(settlement, faceValue).flows().reason() == null;
+    return buildsAt(settlement, faceValue, null);
+  }
+
+  /** As {@link #buildsAt(LocalDate, BigDecimal)}, with the close that bounds a unit redemption. */
+  boolean buildsAt(
+      LocalDate settlement, @Nullable BigDecimal faceValue, @Nullable BigDecimal close) {
+    return checked(settlement, faceValue, close).flows().reason() == null;
   }
 
   /**

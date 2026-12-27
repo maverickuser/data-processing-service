@@ -58,3 +58,4 @@ flowchart LR
 ## Progress log
 
 - 2026-12-25: design written; nothing merged.
+- 2026-12-27: T1 (#191), T3 (#192) and T2 (#193) merged; T4 built (second pass and derivation on, calculation version 7), not yet merged.

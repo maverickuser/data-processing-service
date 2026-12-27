@@ -188,7 +188,7 @@ class RecordBondYieldsTest {
         .contains(
             "calculationError=0, tooCloseToMaturity=0,"
                 + " partialAsFinal=0, scaledAmounts=0, lowRedemptionTotal=0, "
-                + "scheduleRepaired=0, scheduleMismatch=0,"
+                + "scheduleRepaired=0, scheduleMismatch=0, unitRedemptions=0, principalDerived=0,"
                 + " basisClean=0, basisDirty=1, basisAccreted=0, sourceReported=1,"
                 + " sourceInferred=0, sourceDefault=0, basisNew=1, basisSourceChanged=0,"
                 + " basisChanged=0, basisRecomputedSummaries=0, durationMs=")

@@ -1,7 +1,7 @@
 # 0040. Derive a principal repayment that the published interest proves
 
 Date: 2026-12-25
-Status: proposed (owner requirement approved; [design](../specs/derived-repayments-hld.md), LLD section 30).
+Status: accepted, turned on with calculation version 7 (owner requirement approved; [design](../specs/derived-repayments-hld.md), LLD section 30).
 
 ## Context
 

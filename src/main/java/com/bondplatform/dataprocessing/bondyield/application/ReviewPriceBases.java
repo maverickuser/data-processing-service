@@ -98,7 +98,7 @@ public class ReviewPriceBases {
       PriceBasisDecision before = previous.get(isin);
       PriceBasisDecision decision;
       try {
-        decision = decider.decide(stored.getOrDefault(isin, NO_INPUTS), days);
+        decision = decider.decideWithSecondPass(stored.getOrDefault(isin, NO_INPUTS), days);
       } catch (RuntimeException failure) {
         // A defect in one bond keeps its stored decision; its records become CALCULATION_ERROR
         // where they are calculated, and the publication goes on.

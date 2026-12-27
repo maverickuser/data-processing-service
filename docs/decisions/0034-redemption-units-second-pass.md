@@ -1,7 +1,7 @@
 # 0034 — A second pass for refused schedules
 
 Date: 2026-12-25
-Status: proposed (requirement G1 approved 2026-12-25; design awaits G2; [design](../specs/redemption-units-hld.md)); delivered with [0040](0040-derived-principal-repayments.md). The `docs/redemption-units` branch and plan are retired. Amends [0031](0031-partial-redemption-as-final.md) (its refusal of `INE549K07IV3`, AC-B2 of its requirement, and no scaling after a repayment) and [0021](0021-bond-yield-method.md) (the 14-day redemption date tolerance).
+Status: accepted, turned on with calculation version 7 (requirement G1 approved 2026-12-25; design awaits G2; [design](../specs/redemption-units-hld.md)); delivered with [0040](0040-derived-principal-repayments.md). The `docs/redemption-units` branch and plan are retired. Amends [0031](0031-partial-redemption-as-final.md) (its refusal of `INE549K07IV3`, AC-B2 of its requirement, and no scaling after a repayment) and [0021](0021-bond-yield-method.md) (the 14-day redemption date tolerance).
 
 ## Context
 

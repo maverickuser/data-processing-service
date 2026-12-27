@@ -318,7 +318,7 @@ class RecomputeStoredYieldsTest {
         .contains(
             "calculationError=0, tooCloseToMaturity=0,"
                 + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=1, "
-                + "scheduleRepaired=0, scheduleMismatch=0")
+                + "scheduleRepaired=0, scheduleMismatch=0, unitRedemptions=0, principalDerived=0")
         .doesNotContain("50.00", "5.00");
   }
 
