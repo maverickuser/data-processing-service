@@ -21,7 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.namedparam.EmptySqlParameterSource;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -35,6 +38,8 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class JdbcBondYieldInputs implements BondYieldInputs {
+
+  private static final Logger LOG = LoggerFactory.getLogger(JdbcBondYieldInputs.class);
 
   private final NamedParameterJdbcOperations jdbc;
 
@@ -75,7 +80,7 @@ public class JdbcBondYieldInputs implements BondYieldInputs {
                   row.getObject("allotment_date", LocalDate.class),
                   row.getObject("redemption_date", LocalDate.class),
                   rate,
-                  CouponTerms.parse(storedTermsOf(row), rate).orElse(null)));
+                  termsOf(isin, storedTermsOf(row), stored -> CouponTerms.parse(stored, rate))));
         });
     Map<Isin, YieldInputs> inputs = new LinkedHashMap<>();
     for (Isin isin : isins) {
@@ -86,6 +91,25 @@ public class JdbcBondYieldInputs implements BondYieldInputs {
               new YieldInputs(flows.getOrDefault(isin.value(), List.of()), null, null)));
     }
     return inputs;
+  }
+
+  /**
+   * The bond's parsed terms, or {@code null} when incomplete; a defect of the parser is contained
+   * to the bond, which then reads as incomplete. The term texts are never logged.
+   */
+  static @Nullable CouponTerms termsOf(
+      String isin,
+      CouponTerms.Stored stored,
+      Function<CouponTerms.Stored, Optional<CouponTerms>> parser) {
+    try {
+      return parser.apply(stored).orElse(null);
+    } catch (RuntimeException failure) {
+      LOG.warn(
+          "Coupon terms unreadable, isin={}, exceptionClass={}",
+          isin,
+          failure.getClass().getName());
+      return null;
+    }
   }
 
   private static CouponTerms.Stored storedTermsOf(ResultSet row) throws SQLException {

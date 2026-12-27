@@ -448,9 +448,29 @@ public final class NoYieldRules implements NoYieldExplainer {
                 .formatted(price, owed, negative);
       }
     }
-    StoredCashFlow next = schedule.due().getFirst();
-    boolean toSeller = !schedule.kept().contains(next) && due(next).isAfter(facts.asOfDate());
-    return Optional.of(toSeller ? sentence + SELLER : sentence);
+    return Optional.of(nextPaymentGoesToSeller(schedule) ? sentence + SELLER : sentence);
+  }
+
+  /**
+   * Whether the first payment due after settlement, a coupon the stored repair added included, is
+   * one the buyer does not get, and it is still to come at the as-of date.
+   */
+  private static boolean nextPaymentGoesToSeller(Schedule schedule) {
+    StoredCashFlow published = schedule.due().getFirst();
+    LocalDate next = due(published);
+    boolean toSeller = !schedule.kept().contains(published);
+    ScheduleRepair repair = schedule.facts().scheduleRepair();
+    if (repair != null) {
+      for (ScheduleRepair.Adjustment adjustment : repair.adjustments()) {
+        LocalDate date = adjustment.dueDate();
+        if (date.isAfter(schedule.settlement()) && date.isBefore(next)) {
+          LocalDate record = adjustment.recordDate();
+          next = date;
+          toSeller = record != null && !record.isAfter(schedule.settlement());
+        }
+      }
+    }
+    return toSeller && next.isAfter(schedule.facts().asOfDate());
   }
 
   /**

@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class BondYieldCalculator {
   /** The version of the calculation, stored with every record (LLD section 22.1). */
-  public static final int VERSION = 5;
+  public static final int VERSION = 6;
 
   private static final int PAISE_SCALE = 2;
 
@@ -96,7 +96,7 @@ public final class BondYieldCalculator {
         built.scaled(),
         built.lowRedemptionTotal(),
         built.finalRedemptionDate(),
-        null);
+        built.scheduleRepair());
   }
 
   /** The close plus the accrued interest, or {@code null} without either. */

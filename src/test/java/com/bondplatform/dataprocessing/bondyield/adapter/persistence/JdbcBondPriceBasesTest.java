@@ -116,7 +116,7 @@ class JdbcBondPriceBasesTest {
     assertThat(rows[0].getValue("inferredPoints")).isEqualTo(12);
     assertThat(rows[0].getValue("inferredSlope")).isEqualTo(new BigDecimal("1.0100"));
     assertThat(rows[0].getValue("inferredSlopeError")).isEqualTo(new BigDecimal("0.0500"));
-    assertThat(rows[0].getValue("calculationVersion")).isEqualTo(5);
+    assertThat(rows[0].getValue("calculationVersion")).isEqualTo(6);
     assertThat(rows[0].getValue("decidedAt"))
         .isEqualTo(OffsetDateTime.parse("2026-12-23T10:00:00Z"));
   }

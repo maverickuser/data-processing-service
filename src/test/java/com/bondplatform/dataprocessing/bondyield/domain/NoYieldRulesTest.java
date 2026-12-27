@@ -464,6 +464,36 @@ class NoYieldRulesTest {
   }
 
   @Test
+  void readsTheSellerFromAnAddedCouponBeforeTheNextPublishedOne() {
+    Bond bond =
+        new Bond(YieldReason.OUT_OF_RANGE)
+            .flows(flow(INTEREST, "2027-12-30", "100"), flow(FULL, "2029-02-05", "1000"))
+            .price("1300", "1300", PriceBasis.DIRTY);
+    bond.repair = addedCoupon(LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 15));
+    assertThat(explain(bond)).endsWith(" The next payment goes to the seller, not to you.");
+
+    // the added coupon is the buyer's
+    bond.repair = addedCoupon(LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 28));
+    assertThat(explain(bond)).doesNotContain("goes to the seller");
+  }
+
+  private static ScheduleRepair addedCoupon(LocalDate due, LocalDate recordDate) {
+    return new ScheduleRepair(
+        1,
+        List.of(
+            new ScheduleRepair.Adjustment(
+                due,
+                ScheduleRepair.AdjustmentCode.MISSING_COUPON_ADDED,
+                null,
+                new BigDecimal("100"),
+                recordDate,
+                null,
+                365,
+                new BigDecimal("10"))),
+        null);
+  }
+
+  @Test
   void hasFallbackForEveryReasonAndUsesItWithoutData() {
     for (YieldReason reason : YieldReason.values()) {
       assertThat(NoYieldFallbacks.of(reason)).isNotBlank().doesNotContain("no positive yield");

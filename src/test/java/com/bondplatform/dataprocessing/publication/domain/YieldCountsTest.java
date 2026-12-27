@@ -30,7 +30,7 @@ class YieldCountsTest {
             "available=0, outOfRange=0, noPrice=0, matured=0, noCashFlows=0,"
                 + " missingFutureAmounts=1, inconsistentSchedule=0, notConverged=0,"
                 + " calculationError=0, tooCloseToMaturity=0, partialAsFinal=0, scaledAmounts=0,"
-                + " lowRedemptionTotal=0");
+                + " lowRedemptionTotal=0, scheduleRepaired=0, scheduleMismatch=0");
   }
 
   // U-YLD-13 (decision 0032)
@@ -65,7 +65,7 @@ class YieldCountsTest {
     assertThat(sum.logFields())
         .endsWith(
             "calculationError=0, tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1,"
-                + " lowRedemptionTotal=1");
+                + " lowRedemptionTotal=1, scheduleRepaired=0, scheduleMismatch=0");
     assertThat(YieldCounts.none().partialAsFinal()).isZero();
     assertThat(YieldCounts.none().scaledAmounts()).isZero();
     assertThat(YieldCounts.none().lowRedemptionTotal()).isZero();

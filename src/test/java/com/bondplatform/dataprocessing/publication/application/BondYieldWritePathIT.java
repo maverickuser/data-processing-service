@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bondplatform.dataprocessing.admission.SubmissionEvents;
 import com.bondplatform.dataprocessing.admission.application.AdmitSubmission;
 import com.bondplatform.dataprocessing.bondyield.application.BondYieldInputs;
+import com.bondplatform.dataprocessing.bondyield.application.RecomputeProgress;
 import com.bondplatform.dataprocessing.bondyield.application.RecomputeStoredYields;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
@@ -112,7 +113,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(alpha.get("vwap_yield")).isNotNull();
     assertThat(alpha.get("street_yield_compounding")).isEqualTo("HALF_YEARLY");
     assertThat(String.valueOf(alpha.get("settlement_date"))).isEqualTo("2026-10-06");
-    assertThat(alpha.get("calculation_version")).isEqualTo(5);
+    assertThat(alpha.get("calculation_version")).isEqualTo(6);
     assertThat(alpha.get("price_basis")).isEqualTo("CLEAN");
     assertThat(alpha.get("price_basis_source")).isEqualTo("DEFAULT");
     assertThat((BigDecimal) alpha.get("clean_price")).isEqualByComparingTo("100.00");
@@ -137,7 +138,7 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertThat(published.yields().counts().byOutcome())
         .containsExactly(Map.entry("OUT_OF_RANGE", 1));
     Map<String, Object> alpha = yieldRow(ALPHA, DAY1);
-    assertThat(alpha.get("calculation_version")).isEqualTo(5);
+    assertThat(alpha.get("calculation_version")).isEqualTo(6);
     for (String figure : List.of("xirr", "street_yield")) {
       assertThat((BigDecimal) alpha.get(figure))
           .as(figure)
@@ -508,12 +509,14 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
         .isEqualByComparingTo("14.13");
     assertThat(yieldRow(LOW, DAY1)).containsEntry("xirr_reason", "MISSING_FUTURE_AMOUNTS");
     assertThat(yieldRow(OUTSIDE, DAY1)).containsEntry("xirr_reason", "INCONSISTENT_SCHEDULE");
-    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(5);
+    assertThat(yieldRow(PROMOTED, DAY1).get("calculation_version")).isEqualTo(6);
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
     String recorded =
         output.getOut().lines().filter(line -> line.contains("Yields recorded")).toList().getLast();
     assertThat(recorded)
-        .contains("tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1")
+        .contains(
+            "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
+                + "scheduleRepaired=0, scheduleMismatch=0")
         .doesNotContain(PROMOTED, SCALED, "8.74", "2500", "990.00");
     Object promotedXirr = yieldRow(PROMOTED, DAY1).get("xirr");
     Object scaledXirr = yieldRow(SCALED, DAY1).get("xirr");
@@ -530,7 +533,9 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
             .toList()
             .getLast();
     assertThat(batch)
-        .contains("tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1");
+        .contains(
+            "tooCloseToMaturity=0, partialAsFinal=1, scaledAmounts=1, lowRedemptionTotal=1, "
+                + "scheduleRepaired=0, scheduleMismatch=0");
     assertThat(cashFlowCount()).isEqualTo(storedFlows);
   }
 
@@ -579,10 +584,172 @@ class BondYieldWritePathIT extends PostgresIntegrationTest {
     assertStoredBasesAreTheDecidersOwn();
   }
 
+  // I-YLD-25: the write path stores a repair, a mismatch, or neither for incomplete terms; the
+  // stored cash flows stay as published
+  @Test
+  void nsdlPublishAppliesTheScheduleRuleToTheStoredYields() {
+    publishFaced("run_b1", DAY1, ALPHA);
+    ClaimedJob job = startNsdl("run_n1");
+
+    PublishedDetails repaired =
+        nsdl.publish(job, termsDetails(job, ALPHA, "87.5", true), FILES, JobStatus.COMPLETED, 0);
+
+    assertThat(repaired.yields().counts().scheduleRepaired()).isOne();
+    Map<String, Object> row = yieldRow(ALPHA, DAY1);
+    assertThat(row.get("xirr_reason")).isNull();
+    assertThat(String.valueOf(row.get("schedule_repair")))
+        .contains("FINAL_COUPON_ADDED", "\"78.39\"");
+    assertThat(cashFlowCount()).isEqualTo(3);
+
+    ClaimedJob mismatch = startNsdl("run_n2");
+    nsdl.publish(
+        mismatch, termsDetails(mismatch, ALPHA, "50", true), FILES, JobStatus.COMPLETED, 0);
+
+    Map<String, Object> refused = yieldRow(ALPHA, DAY1);
+    for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
+      assertThat(refused.get(figure + "_reason"))
+          .as(figure)
+          .isEqualTo("SCHEDULE_DIFFERS_FROM_TERMS");
+    }
+    assertThat(String.valueOf(refused.get("schedule_repair"))).contains("mismatch");
+  }
+
+  // I-YLD-25: incomplete terms stay as today
+  @Test
+  void incompleteTermsLeaveTheYieldAsPublished() {
+    publishFaced("run_b1", DAY1, ALPHA);
+    ClaimedJob job = startNsdl("run_n1");
+
+    nsdl.publish(job, termsDetails(job, ALPHA, "87.5", false), FILES, JobStatus.COMPLETED, 0);
+
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("schedule_repair")).isNull();
+  }
+
+  // I-YLD-25: a failing yield upsert rolls the whole publication back
+  @Test
+  void failingUpsertOfARepairRollsThePublicationBack() {
+    publishFaced("run_b1", DAY1, ALPHA);
+    failEveryYieldWrite();
+    ClaimedJob job = startNsdl("run_n1");
+
+    assertThatThrownBy(
+            () ->
+                nsdl.publish(
+                    job, termsDetails(job, ALPHA, "87.5", true), FILES, JobStatus.COMPLETED, 0))
+        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+
+    assertThat(cashFlowCount()).isZero();
+    assertThat(yieldRow(ALPHA, DAY1).get("schedule_repair")).isNull();
+  }
+
+  // I-YLD-26: a recompute repeats the records and counts them, a failed run resumes, and once the
+  // rule no longer applies the upsert clears the repair
+  @Test
+  void recomputeRepeatsTheRepairAndClearsItWhenTheRuleNoLongerApplies() {
+    publishFaced("run_b1", DAY1, ALPHA);
+    ClaimedJob job = startNsdl("run_n1");
+    nsdl.publish(job, termsDetails(job, ALPHA, "87.5", true), FILES, JobStatus.COMPLETED, 0);
+    failEveryYieldWrite();
+    assertThatThrownBy(() -> recomputeStored.run(null))
+        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    removeTheInjectedFailure();
+
+    RecomputeProgress first = recomputeStored.run(null);
+    Map<String, Object> once = yieldRow(ALPHA, DAY1);
+    RecomputeProgress second = recomputeStored.run(null);
+
+    assertThat(first.counts().scheduleRepaired()).isOne();
+    assertThat(second.counts().scheduleRepaired()).isOne();
+    assertThat(yieldRow(ALPHA, DAY1))
+        .usingRecursiveComparison()
+        .ignoringFields("computed_at")
+        .isEqualTo(once);
+
+    jdbc.sql("UPDATE securities_data.securities SET coupon_basis = NULL").update();
+    recomputeStored.run(null);
+
+    assertThat(yieldRow(ALPHA, DAY1).get("schedule_repair")).isNull();
+    assertThat(yieldRow(ALPHA, DAY1).get("xirr_reason")).isNull();
+  }
+
+  private void publishFaced(String run, String tradeDate, String isin) {
+    ClaimedJob job = startBhavcopy(run, tradeDate);
+    bhavcopy.publish(
+        job,
+        List.of(
+            new DailyMarketSummary(
+                Isin.of(isin),
+                TradeDate.parseIso(tradeDate),
+                ExchangeName.of("BSE"),
+                "961826",
+                null,
+                null,
+                null,
+                new BigDecimal("1050.00"),
+                new BigInteger("100"),
+                BigInteger.ONE,
+                new BigDecimal("105000.00"),
+                new BigDecimal("1000.00"),
+                null,
+                new SourceReference(job.job().id(), "BSE_fgroup.csv", "2"))),
+        List.of(),
+        outcome());
+  }
+
+  /** {@code INE906B07DF8}'s dates, terms and last rows; {@code last} is the 2028 coupon. */
+  private static SecurityDetails termsDetails(
+      ClaimedJob job, String isin, String last, boolean complete) {
+    Map<String, SecurityValue> values = new LinkedHashMap<>();
+    values.put("allotmentDate", new SecurityValue.Date(LocalDate.parse("2014-02-05")));
+    values.put("redemptionDate", new SecurityValue.Date(LocalDate.parse("2029-02-05")));
+    values.put("originalFaceValue", new SecurityValue.Decimal(new BigDecimal("1000")));
+    values.put("couponRate", new SecurityValue.Percentage(Percent.parse("8.75")));
+    values.put("couponRateText", new SecurityValue.Text("8.75%"));
+    values.put(
+        "interestFrequencyText", new SecurityValue.Text("ANNUALLY ON 15TH MARCH EVERY YEAR"));
+    values.put("dayCountConvention", new SecurityValue.Text("Actual/actual"));
+    values.put("redemptionType", new SecurityValue.Text("Full Redemption"));
+    if (complete) {
+      values.put("couponBasis", new SecurityValue.Text("Fixed Interest"));
+    }
+    SourceReference source =
+        new SourceReference(job.job().id(), isin + "_coupon-details.json", "$.coupensVo");
+    Map<String, SecurityScalars.Field> fields = new LinkedHashMap<>();
+    values.forEach((name, value) -> fields.put(name, new SecurityScalars.Field(value, source)));
+    return new SecurityDetails(
+        Isin.of(isin),
+        new SecurityScalars(fields),
+        new SecurityCollections(
+            List.of(
+                recorded(isin, source, "Interest", "2027-03-15", "87.5"),
+                recorded(isin, source, "Interest", "2028-03-15", last),
+                recorded(isin, source, "Full Redemption", "2029-02-05", "1000")),
+            List.of(),
+            List.of(),
+            List.of()));
+  }
+
+  /** A schedule payment with a record date 15 days before it. */
+  private static SecurityEntry<CashFlow> recorded(
+      String isin, SourceReference source, String type, String due, String amount) {
+    return new SecurityEntry<>(
+        Isin.of(isin),
+        new CashFlow(
+            CashFlow.SourceCategory.SCHEDULE,
+            type,
+            LocalDate.parse(due).minusDays(15),
+            LocalDate.parse(due),
+            new BigDecimal(amount),
+            null,
+            null),
+        source);
+  }
+
   private void assertNearAndFar() {
     Map<String, Object> near = yieldRow(NEAR, DAY1);
     Map<String, Object> far = yieldRow(FAR, DAY1);
-    assertThat(near.get("calculation_version")).isEqualTo(5);
+    assertThat(near.get("calculation_version")).isEqualTo(6);
     for (String figure : List.of("xirr", "street_yield", "vwap_yield")) {
       assertThat(near.get(figure)).as(figure).isNotNull();
       assertThat(near.get(figure + "_reason")).as(figure).isEqualTo("TOO_CLOSE_TO_MATURITY");

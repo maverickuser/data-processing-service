@@ -95,8 +95,22 @@ public class ReviewPriceBases {
       if (days.isEmpty()) {
         continue;
       }
-      PriceBasisDecision decision = decider.decide(stored.getOrDefault(isin, NO_INPUTS), days);
       PriceBasisDecision before = previous.get(isin);
+      PriceBasisDecision decision;
+      try {
+        decision = decider.decide(stored.getOrDefault(isin, NO_INPUTS), days);
+      } catch (RuntimeException failure) {
+        // A defect in one bond keeps its stored decision; its records become CALCULATION_ERROR
+        // where they are calculated, and the publication goes on.
+        LOG.warn(
+            "Price basis not decided, isin={}, exceptionClass={}",
+            isin.value(),
+            failure.getClass().getName());
+        if (before != null) {
+          inForce.put(isin, before);
+        }
+        continue;
+      }
       Change change = Change.of(before, decision);
       inForce.put(isin, decision);
       changes.put(isin, change);

@@ -13,7 +13,9 @@ import org.slf4j.LoggerFactory;
  * {@code YieldComputation} once per outcome that occurred and {@code YieldComputationDuration}
  * once, nothing of either for a publication that wrote no yield record; and {@code YieldPriceBasis}
  * once per basis and source pair in force and once per change of the write's price-basis review
- * (LLD section 26.8). A failure to record is logged and ignored, as for every metric. Stateless.
+ * (LLD section 26.8); then one {@code Schedule checked} line per bond with a schedule repair or
+ * mismatch and {@code ScheduleRepairs} (section 28.6). A failure to record is logged and ignored,
+ * as for every metric. Stateless.
  */
 public class YieldMetrics {
 
@@ -82,6 +84,23 @@ public class YieldMetrics {
         .forEach(
             (change, count) ->
                 record(Metric.YIELD_PRICE_BASIS_CHANGE, count, Map.of(CHANGE, change)));
+    write
+        .counts()
+        .scheduleChecks()
+        .values()
+        .forEach(
+            check ->
+                LOG.info(
+                    "Schedule checked, isin={}, status={}, code={}",
+                    check.isin(),
+                    check.status(),
+                    check.code()));
+    if (write.counts().scheduleRepaired() > 0) {
+      record(
+          Metric.SCHEDULE_REPAIRS,
+          write.counts().scheduleRepaired(),
+          Map.of(TRIGGER, trigger.label()));
+    }
     if (write.counts().total() == 0) {
       return;
     }

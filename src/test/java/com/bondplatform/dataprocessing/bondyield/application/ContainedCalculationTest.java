@@ -15,6 +15,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.CouponTerms;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
 import com.bondplatform.dataprocessing.bondyield.domain.MaturityProximityRule;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
@@ -22,6 +23,7 @@ import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
+import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
@@ -372,5 +374,88 @@ class ContainedCalculationTest {
     assertThat(log.list.get(0).getFormattedMessage())
         .contains("exceptionClass=java.lang.IllegalStateException")
         .contains("topFrame=" + MaturityProximityRule.class.getName() + ".applyTo");
+  }
+
+  // U-YLD-69: the record carries the repair, the counts and the check per bond
+  @Test
+  void countsRepairsAndMismatchesAndNamesEachBondsLatest() {
+    ContainedCalculation real =
+        new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+    YieldCounts counts =
+        ContainedCalculation.countsOf(
+            real.calculate(
+                List.of(
+                    repairPrices(GOOD, "2026-12-16"),
+                    repairPrices(GOOD, "2026-12-17"),
+                    repairPrices(BAD, "2026-12-17")),
+                Map.of(
+                    Isin.of(GOOD), repairable(1, "87.5"),
+                    Isin.of(BAD), repairable(1, "50")),
+                Map.of()));
+
+    assertThat(counts.scheduleRepaired()).isEqualTo(2);
+    assertThat(counts.scheduleMismatch()).isEqualTo(1);
+    assertThat(counts.count("SCHEDULE_DIFFERS_FROM_TERMS")).isEqualTo(1);
+    assertThat(counts.logFields()).contains("scheduleRepaired=2, scheduleMismatch=1");
+    assertThat(counts.scheduleChecks().values())
+        .extracting(check -> check.isin() + " " + check.status() + " " + check.code())
+        .containsExactly(GOOD + " REPAIRED FINAL_COUPON_ADDED", BAD + " MISMATCH COUPON_AMOUNT");
+    assertThat(counts.scheduleChecks().get(GOOD))
+        .extracting(check -> check.tradeDate())
+        .isEqualTo(LocalDate.parse("2026-12-17"));
+  }
+
+  @Test
+  void checkDefectIsContainedWithNoRepair() {
+    ContainedCalculation real =
+        new ContainedCalculation(new BondYieldCalculator(new DecimalMath(), new YieldSolver()));
+
+    List<BondYieldRecord> records =
+        real.calculate(
+            List.of(repairPrices(BAD, "2026-12-17")),
+            Map.of(Isin.of(BAD), repairable(0, "87.5")),
+            Map.of());
+
+    assertThat(records.getFirst().xirr().reason()).isEqualTo(YieldReason.CALCULATION_ERROR);
+    assertThat(records.getFirst().scheduleRepair()).isNull();
+  }
+
+  private static YieldPrices repairPrices(String isin, String tradeDate) {
+    return new YieldPrices(
+        Isin.of(isin),
+        LocalDate.parse(tradeDate),
+        "BSE",
+        new BigDecimal("1100"),
+        new BigDecimal("1000"),
+        null,
+        null);
+  }
+
+  /** One year's gap to the redemption with no final coupon; {@code last} is the coupon before. */
+  private static YieldInputs repairable(int frequency, String last) {
+    Instant recorded = Instant.parse("2026-01-01T00:00:00Z");
+    BigDecimal face = new BigDecimal("1000");
+    return new YieldInputs(
+        List.of(
+            new StoredCashFlow(
+                "Interest",
+                LocalDate.parse("2027-03-15"),
+                LocalDate.parse("2027-02-28"),
+                new BigDecimal("87.5"),
+                null,
+                recorded),
+            new StoredCashFlow(
+                "Interest",
+                LocalDate.parse("2028-03-15"),
+                LocalDate.parse("2028-02-28"),
+                new BigDecimal(last),
+                null,
+                recorded),
+            flow("Full Redemption", "2029-02-05", "1000", recorded)),
+        LocalDate.parse("2026-03-15"),
+        null,
+        null,
+        new CouponTerms(
+            frequency, List.of(new BigDecimal("8.75")), true, true, false, false, true, face));
   }
 }

@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.bondyield.application;
 
 import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.NOW;
 import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.bond;
+import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.flow;
 import static com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFixtures.prices;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,14 +16,17 @@ import com.bondplatform.dataprocessing.bondyield.application.YieldApplicationFix
 import com.bondplatform.dataprocessing.bondyield.domain.BasisEvidenceDay;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldCalculator;
 import com.bondplatform.dataprocessing.bondyield.domain.BondYieldRecord;
+import com.bondplatform.dataprocessing.bondyield.domain.CouponTerms;
 import com.bondplatform.dataprocessing.bondyield.domain.DecimalMath;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecider;
 import com.bondplatform.dataprocessing.bondyield.domain.PriceBasisDecision;
+import com.bondplatform.dataprocessing.bondyield.domain.YieldInputs;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldPrices;
 import com.bondplatform.dataprocessing.bondyield.domain.YieldSolver;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasis;
 import com.bondplatform.dataprocessing.screener.domain.PriceBasisSource;
+import com.bondplatform.dataprocessing.screener.domain.StoredCashFlow;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
 import java.lang.reflect.Method;
@@ -279,6 +283,66 @@ class ReviewPriceBasesTest {
     assertThat(failed.priceBasis()).isEqualTo(PriceBasis.DIRTY);
     assertThat(store.written.get(1).xirr().reason()).isNotEqualTo(YieldReason.CALCULATION_ERROR);
     assertThat(result.counts().recomputedSummaries()).isEqualTo(3);
+  }
+
+  @Test
+  void defectInOneBondsDecisionKeepsItsStoredOneAndTheReviewGoesOn() {
+    noReportedPrices();
+    PriceBasisDecision before = stored(PriceBasis.DIRTY, PriceBasisSource.SOURCE);
+    bases.stored.put(BOND, before);
+    inputs.inputs.put(
+        BOND,
+        new YieldInputs(
+            bond().cashFlows(),
+            null,
+            null,
+            null,
+            new CouponTerms(
+                0, List.of(BigDecimal.TEN), true, true, false, false, true, BigDecimal.TEN)));
+    inputs.inputs.put(OTHER, bond());
+    inputs.summaries.add(prices(OTHER.value(), "2026-10-02", "100.00"));
+    inputs.evidence.put(OTHER, List.of(day("2026-10-02", null)));
+
+    PriceBasisReview result = review.review(List.of(BOND, OTHER), inputs.inputs, Set.of(), NOW);
+
+    assertThat(result.decisions()).containsEntry(BOND, before).containsKey(OTHER);
+    assertThat(bases.upserts).hasSize(1);
+    assertThat(bases.upserts.get(0)).containsOnlyKeys(OTHER);
+  }
+
+  // U-YLD-73: the repaired accrual turns the reported prices into votes and moves a stored basis
+  @Test
+  void repairMovesStoredBasisAndRecomputes() {
+    Instant recorded = Instant.parse("2026-01-01T00:00:00Z");
+    List<StoredCashFlow> gap =
+        List.of(
+            flow("Interest", "2025-03-01", "8", recorded),
+            flow("Interest", "2027-03-01", "8", recorded),
+            flow("Interest", "2028-03-01", "8", recorded),
+            flow("Full Redemption", "2028-03-01", "100", recorded));
+    // The close less the accrued interest from the added 1 Mar 2026 coupon.
+    inputs.evidence.put(BOND, List.of(day("2026-06-01", "97.96"), day("2026-06-02", "97.94")));
+    bases.stored.put(BOND, stored(PriceBasis.CLEAN, PriceBasisSource.DEFAULT));
+    YieldInputs published = new YieldInputs(gap, null, null, null, null);
+
+    inputs.inputs.put(BOND, published);
+    assertThat(run(Set.of()).counts().byChange()).doesNotContainKey("BASIS_CHANGED");
+    assertThat(store.written).isEmpty();
+    bases.stored.put(BOND, stored(PriceBasis.CLEAN, PriceBasisSource.DEFAULT));
+    CouponTerms terms =
+        new CouponTerms(
+            1, List.of(new BigDecimal("8")), true, true, false, false, true, new BigDecimal("100"));
+    inputs.inputs.put(BOND, new YieldInputs(gap, null, null, null, terms));
+    PriceBasisReview result = run(Set.of());
+
+    assertThat(result.counts().byChange()).containsExactly(Map.entry("BASIS_CHANGED", 1));
+    assertThat(store.written)
+        .hasSize(3)
+        .allSatisfy(
+            r -> {
+              assertThat(r.priceBasis()).isEqualTo(PriceBasis.DIRTY);
+              assertThat(r.scheduleRepair()).isNotNull();
+            });
   }
 
   @Test

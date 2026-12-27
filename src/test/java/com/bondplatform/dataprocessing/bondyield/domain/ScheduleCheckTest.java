@@ -270,10 +270,10 @@ class ScheduleCheckTest {
   }
 
   @Test
-  void judgesNothingBeforeTheFirstCouponOrOnAnExInterestOne() {
+  void judgesNoFirstCouponButJudgesExInterestOnes() {
     assertThat(check(ANNUAL, SETTLEMENT, redemption("2029-03-01", "1000")))
         .isInstanceOf(ScheduleOutcome.Agrees.class);
-    // the wrong coupon is ex-interest, and only starts the next period
+    // an ex-interest coupon is judged all the same
     assertThat(
             check(
                 ANNUAL,
@@ -282,6 +282,30 @@ class ScheduleCheckTest {
                 interest("2027-03-01", "50"),
                 interest("2028-03-01", "80"),
                 redemption("2028-03-01", "1000")))
+        .isInstanceOf(ScheduleOutcome.Mismatched.class);
+  }
+
+  /** An ex-interest coupon without an amount bounds periods; nothing is judged on its date. */
+  @Test
+  void judgesNothingOnAnExInterestCouponWithoutAmount() {
+    // earlier, with a gap before it that stays as published
+    assertThat(
+            check(
+                ANNUAL,
+                "2027-02-20",
+                interest("2025-03-01", "80"),
+                flow("Interest", "2027-03-01", "2027-02-14", null),
+                interest("2028-03-01", "80"),
+                redemption("2028-03-01", "1000")))
+        .isInstanceOf(ScheduleOutcome.Agrees.class);
+    // the final one
+    assertThat(
+            check(
+                ANNUAL,
+                "2028-02-20",
+                interest("2027-03-01", "80"),
+                flow("Interest", "2028-03-01", "2028-02-14", null),
+                redemption("2028-03-15", "1000")))
         .isInstanceOf(ScheduleOutcome.Agrees.class);
   }
 
@@ -486,7 +510,7 @@ class ScheduleCheckTest {
                 interest("2028-03-01", "80"),
                 redemption("2028-03-15", "1000")))
         .isInstanceOf(ScheduleOutcome.Agrees.class);
-    // already ex-interest, so the final date is not judged
+    // already ex-interest, and judged all the same
     assertThat(
             check(
                 ANNUAL,
@@ -494,7 +518,7 @@ class ScheduleCheckTest {
                 interest("2027-03-01", "80"),
                 interest("2028-03-01", "50"),
                 redemption("2028-03-15", "1000")))
-        .isInstanceOf(ScheduleOutcome.Agrees.class);
+        .isInstanceOf(ScheduleOutcome.Mismatched.class);
   }
 
   @Test

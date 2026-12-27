@@ -1,6 +1,6 @@
 # 0038. Repair a payment schedule only where the bond's terms prove it
 
-Date: 2026-12-25. Status: proposed. Calculation version: the next free one at merge (expected 6).
+Date: 2026-12-25. Status: accepted. Calculation version: 6.
 
 ## Context
 

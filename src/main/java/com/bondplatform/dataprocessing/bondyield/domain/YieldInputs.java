@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
  * the coupon rate: it is read by the range step of {@link PriceBasisDecider} (LLD section 26.4 step
  * 5, the owner's D-2a5 decision of 2026-12-24) and, since calculation version 3, by {@link
  * BondYieldCalculator} for the coupon cross-check of the issue-level scaling (section 24.3, step
- * 5.0; decision 0031). The coupon terms are read but no figure uses them yet (decision 0038; the
- * schedule check is not yet called).
+ * 5.0; decision 0031). The coupon terms are read by the schedule check inside the cash-flow build
+ * (decision 0038).
  *
  * @param cashFlows the bond's {@code SCHEDULE} cash flows as stored, in any order
  * @param allotmentDate the {@code allotment_date}, the start of the first accrual period, or {@code

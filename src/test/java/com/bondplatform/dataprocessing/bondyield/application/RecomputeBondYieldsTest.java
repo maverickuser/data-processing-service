@@ -270,7 +270,8 @@ class RecomputeBondYieldsTest {
         .startsWith("Yields recomputed, isin=" + ISIN + ", summaries=1, available=1")
         .contains(
             "calculationError=0, tooCloseToMaturity=0,"
-                + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=0")
+                + " partialAsFinal=1, scaledAmounts=0, lowRedemptionTotal=0, "
+                + "scheduleRepaired=0, scheduleMismatch=0")
         .doesNotContain("50.00", "99.00");
   }
 }

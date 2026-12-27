@@ -288,7 +288,7 @@ class PriceBasisWritePathIT extends PostgresIntegrationTest {
         .containsEntry("price_basis", "DIRTY")
         .containsEntry("price_basis_source", "SOURCE")
         .containsEntry("source_dirty_days", 2)
-        .containsEntry("calculation_version", 5)
+        .containsEntry("calculation_version", 6)
         .containsEntry("decided_now", true);
   }
 
@@ -434,7 +434,7 @@ class PriceBasisWritePathIT extends PostgresIntegrationTest {
     assertThat(rows.get(2))
         .containsEntry("price_basis", "CLEAN")
         .containsEntry("price_basis_source", "DEFAULT")
-        .containsEntry("calculation_version", 5);
+        .containsEntry("calculation_version", 6);
   }
 
   // I-YLD-12: no reported-trades file at all leaves the decision to the other evidence

@@ -2,18 +2,24 @@ package com.bondplatform.dataprocessing.publication.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts;
 import com.bondplatform.dataprocessing.publication.domain.PriceBasisCounts.Decision;
+import com.bondplatform.dataprocessing.publication.domain.ScheduleChecked;
 import com.bondplatform.dataprocessing.publication.domain.YieldCounts;
 import com.bondplatform.dataprocessing.publication.domain.YieldWrite;
 import com.bondplatform.dataprocessing.shared.application.Metric;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics.Recorded;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
 
 /** U-YLD-13: the yield metrics, their dimensions and their failure handling. */
 class YieldMetricsTest {
@@ -137,5 +143,46 @@ class YieldMetricsTest {
     assertThat(Metric.YIELD_PRICE_BASIS.dimensionSets())
         .containsExactly(List.of("Trigger", "Basis", "Source"));
     assertThat(Metric.YIELD_PRICE_BASIS_CHANGE.dimensionSets()).containsExactly(List.of("Change"));
+  }
+
+  // U-YLD-69: one Schedule checked line per bond and the ScheduleRepairs metric
+  @Test
+  void logsEachBondsScheduleCheckAndCountsTheRepairs() {
+    ListAppender<ILoggingEvent> log = new ListAppender<>();
+    Logger logger = (Logger) LoggerFactory.getLogger(YieldMetrics.class);
+    log.start();
+    logger.addAppender(log);
+    YieldCounts counts =
+        YieldCounts.of(List.of("AVAILABLE", "SCHEDULE_DIFFERS_FROM_TERMS"))
+            .withSchedule(
+                1,
+                1,
+                List.of(
+                    new ScheduleChecked(
+                        "INE000000001",
+                        "REPAIRED",
+                        "FINAL_COUPON_ADDED",
+                        LocalDate.parse("2026-12-17")),
+                    new ScheduleChecked(
+                        "INE000000002",
+                        "MISMATCH",
+                        "COUPON_AMOUNT",
+                        LocalDate.parse("2026-12-17"))));
+
+    try {
+      metrics.record(YieldMetrics.Trigger.RECOMPUTE, new YieldWrite(counts.plus(counts), 5));
+    } finally {
+      logger.detachAppender(log);
+    }
+
+    assertThat(log.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly(
+            "Schedule checked, isin=INE000000001, status=REPAIRED, code=FINAL_COUPON_ADDED",
+            "Schedule checked, isin=INE000000002, status=MISMATCH, code=COUPON_AMOUNT");
+    assertThat(recorded.of(Metric.SCHEDULE_REPAIRS))
+        .containsExactly(new Recorded(Metric.SCHEDULE_REPAIRS, 2, Map.of("Trigger", "recompute")));
+    assertThat(Metric.SCHEDULE_REPAIRS.metricName()).isEqualTo("ScheduleRepairs");
+    assertThat(Metric.SCHEDULE_REPAIRS.dimensionSets()).containsExactly(List.of("Trigger"));
   }
 }

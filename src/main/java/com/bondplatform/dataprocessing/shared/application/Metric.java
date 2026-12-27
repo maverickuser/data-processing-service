@@ -46,6 +46,9 @@ public enum Metric {
    */
   YIELD_COMPUTATION("YieldComputation", "Count", List.of("Trigger", "Outcome"), List.of("Outcome")),
 
+  /** How many records a write built on a repaired schedule, by what computed them (LLD 28.6). */
+  SCHEDULE_REPAIRS("ScheduleRepairs", "Count", List.of("Trigger")),
+
   /** How long computing and writing the yield records took, by what computed them. */
   YIELD_COMPUTATION_DURATION("YieldComputationDuration", "Milliseconds", List.of("Trigger")),
 
