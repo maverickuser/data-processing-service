@@ -63,6 +63,7 @@ final class UnitRedemption {
         || !payments.keptAfter(settlement).contains(redemption)
         || amount.compareTo(face.multiply(BAND_LIMIT)) <= 0
         || amount.remainder(face).signum() != 0
+        || !hasKeptCouponNear(payments, redemption, settlement)
         || !couponsAreOfOneBond(payments.coupons(), face.multiply(rate), inputs.allotmentDate())) {
       return Optional.empty();
     }
@@ -76,6 +77,22 @@ final class UnitRedemption {
       return Optional.empty();
     }
     return Optional.of(replaced);
+  }
+
+  /**
+   * Whether a coupon still to be received falls within the second pass's redemption tolerance of
+   * the redemption; without one nothing ties the coupons of one bond to this repayment.
+   */
+  private static boolean hasKeptCouponNear(
+      ResolvedPayments payments, StoredCashFlow redemption, LocalDate settlement) {
+    LocalDate repaid = Objects.requireNonNull(redemption.dueDate());
+    List<StoredCashFlow> kept = payments.keptAfter(settlement);
+    return payments.coupons().stream()
+        .filter(kept::contains)
+        .anyMatch(
+            coupon ->
+                Math.abs(ChronoUnit.DAYS.between(Objects.requireNonNull(coupon.dueDate()), repaid))
+                    <= ScheduleRules.SECOND.redemptionToleranceDays());
   }
 
   private static boolean isRedemption(StoredCashFlow flow) {

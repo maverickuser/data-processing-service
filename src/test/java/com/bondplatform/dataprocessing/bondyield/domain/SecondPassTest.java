@@ -144,6 +144,20 @@ class SecondPassTest {
     }
   }
 
+  @ParameterizedTest
+  @CsvSource({"2026-12-30, true", "2026-12-29, false"})
+  void theFaceValueReadingNeedsKeptCouponWithinSixteenDays(String coupon, boolean read) {
+    YieldInputs inputs =
+        bond(
+            "2027-01-15",
+            "0.10",
+            interest("2026-01-15", "100"),
+            interest(coupon, "100"),
+            full("2027-01-15", "10000"));
+
+    assertThat(second(inputs, "1000", "1000").unitRedemption()).isEqualTo(read);
+  }
+
   @Test
   void theRequirementBondsWithStoredSchedulesComputeAsOneBond() {
     YieldInputs ox6 =
@@ -198,7 +212,10 @@ class SecondPassTest {
     "2025-07-15, 20000, 800, 30000, 600", // drop does not match k
     "2025-07-15, 20000.50, 800, 20000, 600", // not divisible to the paisa
     "2025-07-15, 20000, , 20000, 600", // no new face value
-    "2026-01-15, 20000, 800, 20000, 600" // one due date
+    "2026-01-15, 20000, 800, 20000, 600", // one due date
+    "2025-07-15, 20000, 600, 0, 600", // no fall
+    "2025-07-15, 0, 800, 20000, 600", // nothing repaid on a row
+    "2025-07-15, 20000, 400, -20000, 600" // the face value rises
   })
   void repaymentsThatDoNotProveTheFactorStayRefused(
       String firstDue, String first, @Nullable String firstFace, String next, String nextFace) {
@@ -206,6 +223,18 @@ class SecondPassTest {
         partRepaid(repaid(firstDue, first, firstFace), repaid("2026-01-15", next, nextFace));
 
     assertThat(second(inputs, "600", "600").reason()).isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
+  }
+
+  @Test
+  void repaidRowWithoutAnAmountStaysRefused() {
+    StoredCashFlow unpublished =
+        new StoredCashFlow(
+            "Partial Redemption", date("2025-07-15"), null, null, new BigDecimal("800"), RECORDED);
+
+    assertThat(
+            second(partRepaid(unpublished, repaid("2026-01-15", "20000", "600")), "600", "600")
+                .reason())
+        .isEqualTo(YieldReason.INCONSISTENT_SCHEDULE);
   }
 
   @Test

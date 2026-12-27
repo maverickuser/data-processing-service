@@ -114,9 +114,10 @@ record IssueLevelScale(BigDecimal factor) {
   /**
    * Returns whether repaid principal agrees with this factor (LLD section 24.3, step 5.0, second
    * pass (a); decision 0034): at least two repayments on different due dates, the latest leaving
-   * the face value, every one with an amount and a new face value, each amount a whole number of
-   * paise divisible by the factor, and each after the first equal to the factor times the fall of
-   * the face value.
+   * the face value, every one with an amount above 0 and a new face value, each amount a whole
+   * number of paise divisible by the factor, and each after the first equal to the factor times the
+   * fall of the face value, so every later fall is above 0 and at least one real fall confirms the
+   * factor.
    *
    * @param repaid the repaid or ex-interest redemptions, in date order
    * @param faceValue the summary's face value
@@ -133,6 +134,7 @@ record IssueLevelScale(BigDecimal factor) {
       BigDecimal left = flow.newFaceValue();
       LocalDate due = Objects.requireNonNull(flow.dueDate());
       if (amount == null
+          || amount.signum() <= 0
           || left == null
           || due.equals(previousDue)
           || !divisibleToThePaisa(amount, factor)
