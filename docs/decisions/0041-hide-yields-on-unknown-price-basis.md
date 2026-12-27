@@ -27,3 +27,4 @@ A bond with no evidence on its price basis is read as `CLEAN` by default ([0028]
 - Stored records of earlier versions keep their yields until the owner reruns the recompute (LLD 24.8) after the release.
 - A premium bond with little accrued interest is still shown: its two readings are close.
 - A bond that really is quoted clean at a large premium with much accrued interest is hidden too; nothing stored can tell the cases apart.
+- Rollback: do not plain-revert once a row with the reason is stored, because the previous release cannot read it. Keep the reason readable, disable the rule and recompute. The same applies to a Lambda alias rollback.
