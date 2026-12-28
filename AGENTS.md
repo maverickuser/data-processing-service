@@ -38,6 +38,7 @@ contracts/                      YAML processing contracts, packaged as classpath
 docs/                           specs, plans, engineering standards, decision records
 scripts/                        contract, docs, coverage, and package checks; release, smoke, yield-recompute (`recompute_yields.sh`) and source-reprocess (`reprocess_sources.sh`) scripts, with tests
 infra/bootstrap                 Lambda package bucket (the deploy workflow creates the state bucket)
+infra/log-forwarding            Lambda and subscriptions sending this and the fetch service's logs to HyperDX (decision 0044)
 infra/modules/network           read-only view of the shared network state for this service
 infra/persistent                RDS PostgreSQL, canonical-file S3 bucket, screener origin secret (never destroyed by the application workflow)
 infra/application               Lambda functions, API Gateway, SQS queues, schedules, alarms, DNS, IAM (disposable)

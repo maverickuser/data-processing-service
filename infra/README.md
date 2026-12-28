@@ -7,6 +7,7 @@ Terraform for the production environment in `ap-south-1`, pinned to Terraform `~
 | `bootstrap/` | The Lambda package bucket `data-processing-service-artifacts` |
 | `persistent/` | RDS PostgreSQL 16, its subnet group, parameter group, security group, and log group; the canonical-file bucket `data-processing-service-canonical`; the screener origin secret and its SSM parameter. The database and bucket are `prevent_destroy` and outlive every application deployment |
 | `application/` | The six Lambda functions and their IAM roles, the HTTP API at `processing.kagent.app`, the FIFO processing queue and its DLQ, schedules, alarms, and DNS. Disposable: destroying it keeps every byte of data |
+| `log-forwarding/` | The `bondplatform-log-forwarder` function and its subscriptions on the processing and fetch services' log groups, which it does not own (decision 0044). Needs the hand-made SSM `SecureString` `/bondplatform/hyperdx/ingestion-key`. The deploy workflow runs it last |
 | `modules/network/` | Nothing: a read-only view of the shared network state for this service |
 
 The network (VPC, subnets, NAT gateway, endpoints, Lambda security groups) is owned by [cloud-platform-network](https://github.com/maverickuser/cloud-platform-network). Never define network resources here.

@@ -209,3 +209,9 @@ jobs:
           TF_VAR_enable_live_triggers: 'true'
           TF_VAR_enable_screener_triggers: 'true'
         run: terraform -chdir=infra/application apply -input=false -auto-approve -lock-timeout=10m
+      # Last, after the application root: the log groups it subscribes must exist (decision 0044).
+      - name: Forward logs to HyperDX
+        run: |
+          set -euo pipefail
+          terraform -chdir=infra/log-forwarding init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET" -backend-config="key=log-forwarding/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="use_lockfile=true"
+          terraform -chdir=infra/log-forwarding apply -input=false -auto-approve -lock-timeout=10m
