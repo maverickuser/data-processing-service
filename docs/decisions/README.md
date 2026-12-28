@@ -46,6 +46,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0039 — Say why each bond has no yield](0039-no-yield-reasons.md)
 - [0040 — Derive a principal repayment that the published interest proves](0040-derived-principal-repayments.md)
 - [0041 — No yield is shown when the price basis is unknown and the two readings disagree (calculation version 8)](0041-hide-yields-on-unknown-price-basis.md)
+- [0044 — Forward logs to HyperDX](0044-forward-logs-to-hyperdx.md)
 
 ## Template
 

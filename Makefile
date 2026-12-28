@@ -3,7 +3,7 @@ MVN := ./mvnw --batch-mode --no-transfer-progress
 COVERAGE_REPORT := target/site/jacoco/jacoco.csv
 TERRAFORM ?= terraform
 # Every Terraform directory, each checked on its own with its committed provider lock file
-INFRA_DIRS := infra/modules/network infra/bootstrap infra/persistent infra/application
+INFRA_DIRS := infra/modules/network infra/bootstrap infra/persistent infra/application infra/log-forwarding
 
 .PHONY: compile package check-package fmt lint build test-unit coverage-check test-integration test-load check-contracts check-docs check-infra test-validation
 
@@ -85,6 +85,7 @@ check-docs:
 
 ## check-infra: Terraform formatting, then validate and the mocked `terraform test` suites in every infra directory; no AWS credentials
 check-infra:
+	python3 scripts/test_log_forwarder.py
 	$(TERRAFORM) fmt -check -recursive infra
 	set -e; for dir in $(INFRA_DIRS); do \
 	  $(TERRAFORM) -chdir=$$dir init -backend=false -input=false -lockfile=readonly; \
