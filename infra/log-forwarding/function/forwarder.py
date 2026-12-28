@@ -93,7 +93,7 @@ def _key():
     if _api_key is None:
         import boto3  # provided by the Lambda runtime
 
-        _api_key = boto3.client("ssm").get_parameter(
+        _api_key = boto3.client("ssm", region_name=os.environ.get("API_KEY_REGION")).get_parameter(
             Name=os.environ["API_KEY_PARAMETER"], WithDecryption=True
         )["Parameter"]["Value"]
     return _api_key

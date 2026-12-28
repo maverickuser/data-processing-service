@@ -4023,7 +4023,7 @@ Order: decisions 0039 and 0038 first, then T3, then T4, then the owner's "Recomp
 
 ## 31. Log forwarding to HyperDX
 
-Decision 0044. The Terraform root `infra/log-forwarding` owns the `bondplatform-log-forwarder` function in `ap-south-1` and a subscription on each log group listed in its `log_groups` variable:
+Decision 0044. The Terraform root `infra/log-forwarding` owns the `bondplatform-log-forwarder` function, run in `ap-south-1` and `us-east-1`, and a subscription on each log group listed in `log_groups` (ap-south-1) and `us_east_1_log_groups`. A subscription's function must be in its log group's region, and CloudFront delivers to us-east-1 only:
 
 | `service.name` | Log groups |
 |---|---|
