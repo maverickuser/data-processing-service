@@ -21,4 +21,4 @@ Logs of the processing and fetch services are in CloudWatch, one group per funct
 - Log content, the database's included, is now held by a third party.
 - A batch HyperDX refuses is retried twice by Lambda, then dropped from HyperDX only; CloudWatch keeps it. Nothing alarms on this yet.
 - A new log group is forwarded only when added to `log_groups`. A listed group that does not exist fails the deployment, so removing a service's log groups needs the list changed first.
-- Website access logs are not included; they are a later change in `bond-screener-web`.
+- Website access logs are the `bond-screener-web-access` group, `service.name` `bondplatform-web`; `bond-screener-web` creates it, without viewer addresses (its decision 0044).

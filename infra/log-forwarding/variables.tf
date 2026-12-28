@@ -18,6 +18,7 @@ variable "log_groups" {
   description = "Existing log group name to the service.name shown in HyperDX."
   type        = map(string)
   default = {
+    "bond-screener-web-access"                             = "bondplatform-web"
     "/aws/apigateway/data-processing-service"              = "bondplatform-processing"
     "/aws/lambda/data-processing-service-migration"        = "bondplatform-processing"
     "/aws/lambda/data-processing-service-outbox-sweeper"   = "bondplatform-processing"
