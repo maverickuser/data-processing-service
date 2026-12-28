@@ -36,3 +36,11 @@ variable "log_groups" {
     "/aws/lambda/data-fetch-service-reconciler"            = "bondplatform-fetch"
   }
 }
+
+variable "us_east_1_log_groups" {
+  description = "As log_groups, for groups in us-east-1."
+  type        = map(string)
+  default = {
+    "bond-screener-web-access" = "bondplatform-web"
+  }
+}

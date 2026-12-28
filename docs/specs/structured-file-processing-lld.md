@@ -4020,3 +4020,19 @@ With published principal hidden, the rule derives 393 of 602 stored schedules, a
 Decision 0039's sentences are worded at read time and must follow the second pass: `NoYieldRules` reads the payment set and limits of the pass that gave the stored reason: for a refusal, the second pass's when it gives that same reason, else the standard pass's; for `OUT_OF_RANGE`, the set the figures were built on, a stored derived repayment included (its limits are 16 days in the second pass, rules 14 and 16 and the large-interest exception; missing partial amounts fall under `MISSING_FUTURE_AMOUNTS`). Rules 18 to 22 attribute `{T}` to NSDL only when it is NSDL's figure: a redemption read as the face value says "reading the repayment as the face value of one bond", and a derived repayment NSDL did not list says "including the repayment we worked out from the interest", and the negative sentence then says "these figures". A derived bond with a shown yield has no sentence.
 
 Order: decisions 0039 and 0038 first, then T3, then T4, then the owner's "Recompute yields". Rollback: revert T4, then run "Recompute yields" at once; T3 stays. Between the two, a record whose value holds `perBond` alone is unreadable to the reverted release: expect `UnreadableScheduleRepairs`, `CALCULATION_ERROR` and no note on those pages. A record holding adjustments and `perBond` is read without `perBond`, so its page shows the unscaled table until the recompute.
+
+## 31. Log forwarding to HyperDX
+
+Decision 0044. The Terraform root `infra/log-forwarding` owns the `bondplatform-log-forwarder` function, run in `ap-south-1` and `us-east-1`, and a subscription on each log group listed in `log_groups` (ap-south-1) and `us_east_1_log_groups`. A subscription's function must be in its log group's region, and CloudFront delivers to us-east-1 only:
+
+| `service.name` | Log groups |
+|---|---|
+| `bondplatform-processing` | This service's API Gateway, Lambda and database groups |
+| `bondplatform-fetch` | The fetch service's API Gateway and Lambda groups |
+| `bondplatform-web` | `bond-screener-web-access`, the website's CloudFront access logs (created by `bond-screener-web`, its decision 0044) |
+
+- The function posts OTLP/HTTP JSON to `https://in-otel.hyperdx.io/v1/logs`, with the ingestion key from the SSM `SecureString` `/bondplatform/hyperdx/ingestion-key`, created by hand.
+- IPv4 addresses are cut to /24 and IPv6 to /48 before anything leaves AWS. The website's logs hold no viewer address.
+- CloudWatch keeps logs 30 days; HyperDX, on its free plan (3 GB a month), keeps 3.
+- A refused batch is retried twice by Lambda, then dropped from HyperDX only. Nothing alarms on this.
+- A listed group that does not exist fails the deployment.
