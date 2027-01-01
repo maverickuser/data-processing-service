@@ -72,8 +72,8 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/198",
       "reviewed_sha": null
     },
     {
@@ -108,7 +108,7 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "pr": null,
       "reviewed_sha": null
     },
@@ -267,8 +267,8 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/75",
       "reviewed_sha": null
     },
     {
@@ -315,7 +315,7 @@
       "depends_on": [
         "T8"
       ],
-      "estimated_prod_lines": 330,
+      "estimated_prod_lines": 360,
       "design_refs": [
         "web LLD 2.1, 3.1, 4.2 Tiles, Table"
       ],
@@ -326,11 +326,14 @@
         "AC-11: Show as a table has date, bonds traded, price, YTM, trades and turnover, with dashes and Not applicable",
         "Lint refuses arithmetic in domain/tradingChart*.ts and allows reading value there",
         "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
-        "Same PR: the new modules are added to the repository map in the web AGENTS.md"
+        "Same PR: the new modules are added to the repository map in the web AGENTS.md",
+        "priceBasisText(basis, source) in domain/yield.ts per LLD 3.1, the only part of yield-price-basis W-2 built here; the chart's price-basis line uses it for BOND scope and is absent for CLEAN, null and ISSUER (U-WEB-69)",
+        "A tile sub-line whose value is null is left out; out-of-range days say 'outside your range' in the accessible name text and the table"
       ],
       "test_ids": [
         "U-WEB-69",
-        "U-WEB-74"
+        "U-WEB-74",
+        "U-WEB-47"
       ],
       "nfr": [],
       "status": "planned",
@@ -442,7 +445,9 @@
         "tests/e2e/derived-values.spec.ts drops every .liquidity-statistics expectation: I-WEB-20 (near line 261) and the I-WEB-19 cases",
         "tests/e2e/liquidity.spec.ts (I-WEB-17, I-WEB-21) and its playwright.config.ts entry are removed, replaced by I-WEB-38 to I-WEB-40",
         "I-WEB-40 keeps the dialog checks of liquidity.spec.ts: a volume figure opens the dialog without opening the row, the table is a Tab stop, Escape returns focus to the figure, and axe is clean on the dialog in both themes",
-        "The W-3 parts of U-WEB-26 (BondScreen calls on the new chart) and U-WEB-35 (outlines and count on the new chart) pass"
+        "The W-3 parts of U-WEB-26 (BondScreen calls on the new chart) and U-WEB-35 (outlines and count on the new chart) pass",
+        "I-WEB-38 shows the price-basis line on the bond page",
+        "AGENTS.md no longer names the liquidity spec (playwright.config.ts map entry and the make test-integration row)"
       ],
       "test_ids": [
         "U-WEB-25",

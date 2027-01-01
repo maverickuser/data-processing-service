@@ -20,7 +20,7 @@ Lead repository: data-processing-service (it owns every value and position). Als
 - AC-12 The list page's chart popup shows the same design.
 
 ## Decisions
-- Price is the BSE close as traded, with the existing price-basis line.
+- Price is the BSE close as traded, with a price-basis line under the chart.
 - Changes run from the first to the last shown value in the window, labelled "since <date>"; none with a single value.
 - Removed from the UI: the 12-month period, week and month bars, and the traded-by-period table. API parameters stay.
 
@@ -40,4 +40,5 @@ The mockup is the visual reference; its client-side maths is not the implementat
 ## Answers at G2 (2027-01-02)
 - AC-3 deviations accepted: custom windows of 71 to about 125 market days label every other traded day; longer ones every 3rd or 4th; phones at 6 months and beyond every 2nd to 4th week; phones may skip a crowded week at any length.
 - The usual-range band and the statistics sentence are removed from the site.
+- Correction: the price-basis line was described at G1 as existing, but it was designed in yield-price-basis and never built. T9 builds it.
 - Every merge deploys, documents included (no [skip ci]), as decided on 2026-12-22.

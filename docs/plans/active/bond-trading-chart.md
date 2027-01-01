@@ -34,7 +34,7 @@ T1 and T7 may run in parallel, and so may T6 and T8 after T5; T14 follows T6 and
 | T5 (D-2b) | data-processing-service | Response and read OpenAPI 1.18.0 (YAML and JSON); the PR records the size and end-to-end latency of a 12-month bond answer against the 300 ms p95 alarm | U-SCR-85, I-READ-23 |
 | T6 | data-processing-service | Owner release check, no PR: after T5 deploys, the volumes alarms (needs AWS credentials); blocks only T14 | - |
 | T8 (W-1) | bond-screener-web | Re-sync to 1.18.0, view types, shape check, fixtures; starts once a public GET through `https://bonds.kagent.app` answers `chart` | U-WEB-68, C-WEB-01, C-WEB-02 |
-| T9 (W-2a) | bond-screener-web | Chart text, lint rule, tiles and table; not yet used | U-WEB-69, U-WEB-74 |
+| T9 (W-2a) | bond-screener-web | Chart text, lint rule, tiles, table and the price-basis line (`priceBasisText`, which the web's yield-price-basis W-2 then reuses); not yet used | U-WEB-47, U-WEB-69, U-WEB-74 |
 | T10 (W-2b) | bond-screener-web | Panes, date labels and styles; not yet used | U-WEB-20, U-WEB-70 |
 | T11 (W-2c) | bond-screener-web | Chart container: day selection, readout, periods, filters, states; not yet used | U-WEB-71 to U-WEB-73 |
 | T12 (W-3) | bond-screener-web | Switch bond page and popup; remove the period table and the old chart's Playwright spec and cases | U-WEB-25, U-WEB-26, U-WEB-35, U-WEB-73, U-WEB-75, I-WEB-16, I-WEB-19, I-WEB-20, I-WEB-38 to I-WEB-40 |
@@ -45,6 +45,8 @@ T1 and T7 may run in parallel, and so may T6 and T8 after T5; T14 follows T6 and
 
 | Task | Branch | PR | State |
 |---|---|---|---|
+| T1 | `docs/bond-trading-chart` | [#198](https://github.com/maverickuser/data-processing-service/pull/198) | in review |
+| T7 | `docs/bond-trading-chart-web` | [bond-screener-web#75](https://github.com/maverickuser/bond-screener-web/pull/75) | in review |
 
 ## Task DAG
 
@@ -114,3 +116,4 @@ wave 12: T14 (data-processing-service)
 
 - 2027-01-01: design written for G2.
 - 2027-01-02: G2 approved; task plan written for G3 and revised after critique round 1; critique round 2 clean and G3 approved.
+- 2027-01-02: T1 and T7 opened; the review found that the price-basis line was never built, so T9 builds it.

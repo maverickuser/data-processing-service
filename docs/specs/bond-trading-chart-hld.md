@@ -145,7 +145,7 @@ Additive response property; data service first, web second, roll back web first.
 | Criterion or failure | Service (unit / integration) | Web (unit / Playwright) |
 |---|---|---|
 | AC-1 tiles | U-SCR-80, U-SCR-81, I-READ-23 | U-WEB-69 / I-WEB-38 |
-| AC-2 panes, gaps, dots | U-SCR-81, U-SCR-85 | U-WEB-70 / I-WEB-38 |
+| AC-2 panes, gaps, dots | U-SCR-80, U-SCR-81, U-SCR-85 | U-WEB-70 / I-WEB-38 |
 | AC-3 labels | U-SCR-82 | U-WEB-70 / I-WEB-39 |
 | AC-4 cap, top 3, median | U-SCR-80 | U-WEB-70 / I-WEB-38 |
 | AC-5 readout | U-SCR-81, I-SCR-32 | U-WEB-71 / I-WEB-39 |
@@ -176,8 +176,8 @@ Rollback: revert T13 to T8, newest first, before reverting T5.
 
 | Risk | Mitigation |
 |---|---|
-| The web copy is at 1.14.0, so W-1 also brings in 1.15.0 to 1.17.0 | W-1 runs type, shape and fixture checks; anything beyond type and fixture updates is reported before W-2a |
-| A BSE close with accrued interest jumps on coupon dates | Accepted (requirement); the price-basis line says how the price is quoted |
+| The web copy is at 1.14.0, so T8 (W-1) also brings in 1.15.0 to 1.17.0 | T8 runs type, shape and fixture checks; anything beyond type and fixture updates is reported before T9 (W-2a) |
+| A BSE close with accrued interest jumps on coupon dates | Accepted (requirement); the price-basis line, built in T9 (U-WEB-69, I-WEB-38), says how the price is quoted |
 | Past yields change after a recompute | Accepted (requirement); 60 s edge cache only |
 | 250 daily slots are about 1 px wide on a phone | Reachable only by custom dates; the table gives every value |
 | A large `ISSUER` window is slow | Unchanged statement; existing alarm |
@@ -190,6 +190,6 @@ Decided by the owner at G2 (2027-01-02):
    - Phones at 6 months and beyond label every second to fourth week, not about one a week.
    - Phones of any window length, 3 months included, leave out a week's label that would fall too close to the one before, such as a Monday after a labelled Friday.
 
-   Also unlike the mockup: wider screens set day labels in two alternating rows, and price and yield tick labels sit inside the plot, so that long prices and every day of 3 months fit.
+   The mockup was a visual guide with sample data and is not published; this document and the web LLD replace it. Also unlike the mockup: wider screens set day labels in two alternating rows, and price and yield tick labels sit inside the plot, so that long prices and every day of 3 months fit.
 2. Today's usual-range band and statistics sentence (longest stretch without a trade) are removed from the site. The API still sends both.
 3. Every merge deploys, documentation included, with no `[skip ci]`, as decided on 2026-12-22 (Q-B).
