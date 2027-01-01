@@ -162,7 +162,7 @@ flowchart TD
   end
   subgraph S-WEB["S-WEB · bond-screener-web"]
     W-1["W-1: Resync to read OpenAPI 1.10.0: sync_dps_openapi.sh copy and provenance, regenerated types, view types and shape checks with priceBasis and priceBasisSource, fixtures; renders nothing new<br/>contract · planned"]
-    W-2["W-2: Render: priceBasisText, ytmKeyFigure.basis, one line in BondPage for DIRTY or ACCRETED (none for CLEAN), the ytm topic text for every basis and the default; closes the web plan (move to docs/plans/completed/, status file)<br/>code · planned"]
+    W-2["W-2: Render, after bond-trading-chart T9, whose priceBasisText it reuses: ytmKeyFigure.basis, one line in BondPage for DIRTY or ACCRETED (none for CLEAN), the ytm topic text for every basis and the default; closes the web plan (move to docs/plans/completed/, status file)<br/>code · planned"]
   end
   D-0 --> D-1a
   D-0 --> D-1b1
