@@ -38,7 +38,7 @@ class TradingChartTest {
 
   @Test
   void placesEachMarketDayInTheMiddleOfItsSlot() {
-    TradingChart chart = TradingChart.of(volumes(YEAR_END, 5, 0, 7), null);
+    TradingChart chart = volumeChart(volumes(YEAR_END, 5, 0, 7), null);
 
     assertThat(chart.hasTrade()).isTrue();
     assertThat(chart.slotPercent()).isEqualTo(new BigDecimal("33.33"));
@@ -54,7 +54,7 @@ class TradingChartTest {
   @Test
   void alignsTooltipsByPositionUpToTwentyAndFromEightyPercent() {
     // 40 slots of 2.5: the 8th day is at 18.75, the 9th at 21.25, the 32nd at 78.75, the 33rd 81.25
-    List<Day> days = TradingChart.of(everyDayTraded(40), null).days();
+    List<Day> days = volumeChart(everyDayTraded(40), null).days();
 
     assertThat(days.subList(0, 8)).extracting(Day::tooltipAlign).containsOnly(TooltipAlign.START);
     assertThat(days.subList(8, 32)).extracting(Day::tooltipAlign).containsOnly(TooltipAlign.MIDDLE);
@@ -67,7 +67,7 @@ class TradingChartTest {
     DailyVolumes volumes =
         new DailyVolumes(days, Map.of(days.get(0), BigInteger.TEN, days.get(1), BigInteger.ZERO));
 
-    TradingChart chart = TradingChart.of(volumes, null);
+    TradingChart chart = volumeChart(volumes, null);
 
     assertThat(chart.days()).extracting(Day::traded).containsExactly(true, false, false);
     for (Day idle : chart.days().subList(1, 3)) {
@@ -94,7 +94,7 @@ class TradingChartTest {
     int[] units = new int[traded * 2];
     IntStream.range(0, traded).forEach(index -> units[index * 2] = index + 1);
 
-    TradingChart chart = TradingChart.of(volumes(YEAR_END, units), null);
+    TradingChart chart = volumeChart(volumes(YEAR_END, units), null);
 
     BigDecimal typicalHeight = MarketDayAxis.percentOf(decimal(typical), decimal(cap));
     assertThat(chart.volume())
@@ -114,7 +114,7 @@ class TradingChartTest {
     units[4] = 8;
     units[5] = 1_000;
 
-    TradingChart chart = TradingChart.of(volumes(YEAR_END, units), null);
+    TradingChart chart = volumeChart(volumes(YEAR_END, units), null);
 
     assertThat(chart.volume().cap()).isEqualTo(units(8));
     Day atCap = chart.days().get(4);
@@ -140,7 +140,7 @@ class TradingChartTest {
     units[40] = 50;
     units[41] = 20;
 
-    List<Day> days = TradingChart.of(volumes(YEAR_END, units), null).days();
+    List<Day> days = volumeChart(volumes(YEAR_END, units), null).days();
 
     assertThat(days).filteredOn(Day::aboveCap).hasSize(5);
     Map<Integer, Integer> ranks = new HashMap<>();
@@ -158,7 +158,7 @@ class TradingChartTest {
     BigInteger huge = new BigInteger("123456789012345678901234567890");
     DailyVolumes volumes = new DailyVolumes(List.of(YEAR_END), Map.of(YEAR_END, huge));
 
-    TradingChart chart = TradingChart.of(volumes, null);
+    TradingChart chart = volumeChart(volumes, null);
 
     assertThat(chart.tiles().bondsTraded()).isEqualTo(new TradingChart.BondsTraded(huge, huge));
     assertThat(chart.days().getFirst().barHeightPercent()).isEqualTo(new BigDecimal("100.00"));
@@ -166,7 +166,7 @@ class TradingChartTest {
 
   @Test
   void windowWithoutMarketDaysHasNoDaysAndNoScale() {
-    TradingChart chart = TradingChart.of(new DailyVolumes(List.of(), Map.of()), null);
+    TradingChart chart = volumeChart(new DailyVolumes(List.of(), Map.of()), null);
 
     assertThat(chart)
         .isEqualTo(
@@ -184,7 +184,7 @@ class TradingChartTest {
   @Test
   void windowWithoutTradedDayKeepsItsDaysAndHasNoScale() {
     TradingChart chart =
-        TradingChart.of(volumes(YEAR_END, 0, 0), new VolumeRange(BigInteger.ONE, null));
+        volumeChart(volumes(YEAR_END, 0, 0), new VolumeRange(BigInteger.ONE, null));
 
     assertThat(chart.hasTrade()).isFalse();
     assertThat(chart.slotPercent()).isEqualTo(new BigDecimal("50.00"));
@@ -204,7 +204,7 @@ class TradingChartTest {
   @ParameterizedTest(name = "{0} market days label every {1}th traded day")
   @CsvSource({"5, 1", "22, 1", "70, 1", "71, 2", "126, 2", "250, 4"})
   void dayLabelsAlternateBetweenTwoRowsWithoutCrowding(int marketDays, int step) {
-    List<Day> days = TradingChart.of(everyDayTraded(marketDays), null).days();
+    List<Day> days = volumeChart(everyDayTraded(marketDays), null).days();
 
     Map<LabelRow, Integer> lastInRow = new HashMap<>();
     LabelRow expected = LabelRow.TOP;
@@ -229,7 +229,7 @@ class TradingChartTest {
     int[] units = new int[71];
     units[0] = units[3] = units[4] = units[9] = 1;
 
-    List<Day> days = TradingChart.of(volumes(YEAR_END, units), null).days();
+    List<Day> days = volumeChart(volumes(YEAR_END, units), null).days();
 
     assertThat(indexes(days, day -> day.labelRow() != null)).containsExactly(0, 4);
     assertThat(days.get(0).labelRow()).isEqualTo(LabelRow.TOP);
@@ -244,7 +244,7 @@ class TradingChartTest {
     Arrays.fill(units, 1);
     units[0] = 0;
 
-    List<Day> days = TradingChart.of(volumes(last, units), null).days();
+    List<Day> days = volumeChart(volumes(last, units), null).days();
 
     // 1 January belongs to the week of 28 December
     assertThat(days)
@@ -262,7 +262,7 @@ class TradingChartTest {
     int[] units = new int[20];
     Arrays.fill(units, 1);
 
-    List<Day> days = TradingChart.of(volumes(YEAR_END, units), null).days();
+    List<Day> days = volumeChart(volumes(YEAR_END, units), null).days();
 
     assertThat(days.get(0).date().getDayOfWeek()).isEqualTo(DayOfWeek.FRIDAY);
     assertThat(indexes(days, Day::phoneLabel)).containsExactly(0, 6, 11, 16);
@@ -272,7 +272,7 @@ class TradingChartTest {
   @ValueSource(ints = {5, 22, 70, 71, 126, 250})
   void phoneLabelsKeepTheirLeastDistance(int marketDays) {
     List<Integer> labelled =
-        indexes(TradingChart.of(everyDayTraded(marketDays), null).days(), Day::phoneLabel);
+        indexes(volumeChart(everyDayTraded(marketDays), null).days(), Day::phoneLabel);
 
     assertThat(labelled).isNotEmpty().startsWith(0);
     for (int index = 1; index < labelled.size(); index++) {
@@ -288,7 +288,7 @@ class TradingChartTest {
     // Weeks of 21 September, 5 October (the week between is idle), 12 October and 19 October
     units[1] = units[11] = units[16] = units[21] = 1;
 
-    List<Day> days = TradingChart.of(volumes(YEAR_END, units), null).days();
+    List<Day> days = volumeChart(volumes(YEAR_END, units), null).days();
 
     assertThat(days.get(1).date()).isEqualTo(LocalDate.parse("2026-09-21"));
     assertThat(indexes(days, Day::phoneLabel)).containsExactly(1, 16);
@@ -296,7 +296,7 @@ class TradingChartTest {
 
   @Test
   void monthLabelsOfSixMonthsFitWidePlotAndPhone() {
-    List<Day> days = TradingChart.of(everyDayTraded(126), null).days();
+    List<Day> days = volumeChart(everyDayTraded(126), null).days();
 
     assertThat(days.getFirst().date()).isEqualTo(LocalDate.parse("2026-07-09"));
     assertThat(labelsByMonth(days, Day::monthLabel))
@@ -316,7 +316,7 @@ class TradingChartTest {
 
   @Test
   void monthLabelsOfTwelveMonthsAreComparedWithTheLastKeptOne() {
-    List<Day> days = TradingChart.of(everyDayTraded(250), null).days();
+    List<Day> days = volumeChart(everyDayTraded(250), null).days();
 
     assertThat(days.getFirst().date()).isEqualTo(LocalDate.parse("2026-01-16"));
     assertThat(labelsByMonth(days, Day::monthLabel))
@@ -340,7 +340,7 @@ class TradingChartTest {
   void sizeRangeMarksTradedDaysOnlyWithItsEndsIncluded() {
     VolumeRange range = new VolumeRange(units(10), units(20));
 
-    TradingChart chart = TradingChart.of(volumes(YEAR_END, 9, 10, 0, 20, 21), range);
+    TradingChart chart = volumeChart(volumes(YEAR_END, 9, 10, 0, 20, 21), range);
 
     assertThat(chart.days())
         .extracting(Day::outsideRange)
@@ -352,8 +352,8 @@ class TradingChartTest {
   void sizeRangeChangesNoBarTileCapOrMedian() {
     DailyVolumes volumes = everyDayTraded(40);
 
-    TradingChart plain = TradingChart.of(volumes, null);
-    TradingChart filtered = TradingChart.of(volumes, new VolumeRange(null, units(5)));
+    TradingChart plain = volumeChart(volumes, null);
+    TradingChart filtered = volumeChart(volumes, new VolumeRange(null, units(5)));
 
     assertThat(plain.sizeFilter()).isNull();
     assertThat(plain.days()).extracting(Day::outsideRange).containsOnlyNulls();
@@ -362,6 +362,10 @@ class TradingChartTest {
         .usingRecursiveComparison()
         .ignoringFields("sizeFilter", "days.outsideRange")
         .isEqualTo(plain);
+  }
+
+  private static TradingChart volumeChart(DailyVolumes volumes, @Nullable VolumeRange range) {
+    return TradingChart.of(volumes, Map.of(), VolumeScope.BOND, range);
   }
 
   /** The market days are the weekdays ending on a day; each has the units at its index. */

@@ -3,7 +3,6 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 import com.bondplatform.dataprocessing.screener.domain.YieldFigure;
 import com.bondplatform.dataprocessing.screener.domain.YieldReason;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,16 +18,9 @@ import org.jspecify.annotations.Nullable;
 record YieldFigureResponse(
     @Nullable BigDecimal value, @Nullable BigDecimal percent, @Nullable YieldReason reason) {
 
-  private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
-  private static final int PERCENT_SCALE = 2;
-
   /** Maps a stored figure; the value is sent only while there is no reason. */
   static YieldFigureResponse of(YieldFigure figure) {
     BigDecimal value = figure.reason() == null ? figure.value() : null;
-    BigDecimal percent =
-        value == null
-            ? null
-            : value.multiply(HUNDRED).setScale(PERCENT_SCALE, RoundingMode.HALF_UP);
-    return new YieldFigureResponse(value, percent, figure.reason());
+    return new YieldFigureResponse(value, figure.shownPercent(), figure.reason());
   }
 }

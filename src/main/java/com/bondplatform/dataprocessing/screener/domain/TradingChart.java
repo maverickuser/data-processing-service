@@ -6,6 +6,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
@@ -74,6 +76,10 @@ public record TradingChart(
    * @param topRank 1 to 3 for the above-cap days with the most units, otherwise {@code null}
    * @param outsideRange whether its units are outside the reader's size range, or {@code null}
    *     without a range or on a day not traded
+   * @param closePrice the bond's close price as traded, or {@code null} without one
+   * @param ytm the bond's yield to maturity, or {@code null} on a day not traded and for an issuer
+   * @param numberOfTrades the bond's trades, or {@code null} when not recorded
+   * @param turnover the bond's turnover in rupees, or {@code null} when not recorded
    */
   public record Day(
       LocalDate date,
@@ -88,7 +94,19 @@ public record TradingChart(
       BigDecimal barHeightPercent,
       boolean aboveCap,
       @Nullable Integer topRank,
-      @Nullable Boolean outsideRange) {}
+      @Nullable Boolean outsideRange,
+      @Nullable BigDecimal closePrice,
+      @Nullable DayYield ytm,
+      @Nullable BigInteger numberOfTrades,
+      @Nullable BigDecimal turnover) {}
+
+  /** A traded day's yield in percent, or {@code null} with the reason it is not shown. */
+  public record DayYield(@Nullable BigDecimal percent, @Nullable YieldReason reason) {
+
+    private static DayYield of(YieldFigure figure) {
+      return new DayYield(figure.shownPercent(), figure.reason());
+    }
+  }
 
   /** The headline figures. */
   public record Tiles(BondsTraded bondsTraded, DaysTraded daysTraded) {}
@@ -112,20 +130,29 @@ public record TradingChart(
    * Builds the chart of a window.
    *
    * @param volumes the window's market days, ascending, and the chosen bonds' units on each
+   * @param trades the bond's stored trading by trade date; a traded day it lacks has no price and a
+   *     yield not yet computed, and a day not traded is ignored
+   * @param scope whose units they are; for {@link VolumeScope#ISSUER} the trades are ignored and
+   *     the chart has no price or yield
    * @param range the reader's size range, or {@code null} without one; it marks and counts days and
    *     changes no other value
    * @return the chart; without a traded day it has no cap, typical day or label
    */
-  public static TradingChart of(DailyVolumes volumes, @Nullable VolumeRange range) {
+  public static TradingChart of(
+      DailyVolumes volumes,
+      Map<LocalDate, DailyTrade> trades,
+      VolumeScope scope,
+      @Nullable VolumeRange range) {
     MarketDayAxis axis = new MarketDayAxis(volumes.marketDays());
     SortedMap<LocalDate, BigInteger> tradedUnits = tradedUnits(volumes);
+    SortedMap<LocalDate, DailyTrade> bondTrades = bondTrades(tradedUnits.keySet(), trades, scope);
     ChartVolumeScale scale = ChartVolumeScale.of(tradedUnits);
     BigInteger total = tradedUnits.values().stream().reduce(BigInteger.ZERO, BigInteger::add);
     LocalDate lastTradedDay = tradedUnits.isEmpty() ? null : tradedUnits.lastKey();
     return new TradingChart(
         !tradedUnits.isEmpty(),
         axis.slotPercent(),
-        days(axis, tradedUnits, scale, range),
+        days(axis, tradedUnits, bondTrades, scale, range),
         new Tiles(
             new BondsTraded(total, scale.typical()),
             new DaysTraded(tradedUnits.size(), axis.marketDays().size(), lastTradedDay)),
@@ -144,9 +171,24 @@ public record TradingChart(
     return tradedUnits;
   }
 
+  /**
+   * One entry per traded day of a bond; none for an issuer, whose bonds share no price or yield.
+   */
+  private static SortedMap<LocalDate, DailyTrade> bondTrades(
+      Set<LocalDate> tradedDays, Map<LocalDate, DailyTrade> trades, VolumeScope scope) {
+    SortedMap<LocalDate, DailyTrade> bondTrades = new TreeMap<>();
+    if (scope == VolumeScope.BOND) {
+      for (LocalDate day : tradedDays) {
+        bondTrades.put(day, trades.getOrDefault(day, DailyTrade.notRecorded()));
+      }
+    }
+    return bondTrades;
+  }
+
   private static List<Day> days(
       MarketDayAxis axis,
       SortedMap<LocalDate, BigInteger> tradedUnits,
+      SortedMap<LocalDate, DailyTrade> bondTrades,
       ChartVolumeScale scale,
       @Nullable VolumeRange range) {
     ChartDateLabels labels = ChartDateLabels.of(axis, tradedUnits.keySet());
@@ -154,6 +196,7 @@ public record TradingChart(
     for (LocalDate date : axis.marketDays()) {
       BigDecimal x = axis.horizontalPercent(days.size());
       BigInteger units = tradedUnits.getOrDefault(date, BigInteger.ZERO);
+      DailyTrade trade = bondTrades.get(date);
       days.add(
           new Day(
               date,
@@ -168,7 +211,11 @@ public record TradingChart(
               scale.barHeightPercent(units),
               scale.isAboveCap(units),
               scale.topRanks().get(date),
-              outsideRange(units, range)));
+              outsideRange(units, range),
+              trade == null ? null : trade.closePrice(),
+              trade == null ? null : DayYield.of(trade.xirr()),
+              trade == null ? null : trade.numberOfTrades(),
+              trade == null ? null : trade.turnover()));
     }
     return days;
   }
