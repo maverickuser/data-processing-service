@@ -611,7 +611,7 @@ IDs reserved; the second-pass cases of decision 0034 are U-YLD-41 to U-YLD-48 an
 
 ### Trading chart (`screener`, decision 0045)
 
-IDs reserved.
+T2 (D-1a) implements U-SCR-80 and U-SCR-83 except their price and yield parts, which T3 (D-1b) adds, and all of U-SCR-82. The other IDs are reserved.
 
 | ID | Case | LLD |
 |---|---|---|

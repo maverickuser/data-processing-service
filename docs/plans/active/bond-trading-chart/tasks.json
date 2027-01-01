@@ -72,9 +72,9 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/198",
-      "reviewed_sha": null
+      "reviewed_sha": "d089a7af0b9178ebc1abf70e7f30d5183d08e103"
     },
     {
       "id": "T2",
@@ -98,7 +98,8 @@
         "AC-7: tiles bondsTraded and daysTraded (of all market days, with last traded day) work for BOND and ISSUER",
         "AC-8: no market day and no traded day give hasTrade false, slotPercent 0 without days, null cap and typical",
         "AC-10: a size range sets outsideRange and sizeFilter only and changes no bar, tile, cap or median",
-        "Same PR: docs/plans/implementation-status.md, the lead plan's progress log and this task's test-catalogue rows are updated"
+        "Same PR: docs/plans/implementation-status.md, the lead plan's progress log and this task's test-catalogue rows are updated",
+        "Also: docs/plans/active/yield-price-basis.md and its tasks.json say W-2 reuses priceBasisText from bond-trading-chart T9 and merges after it; the lead plan's DAG and PR table are current"
       ],
       "test_ids": [
         "U-SCR-80",
@@ -108,8 +109,8 @@
       "nfr": [
         "reliability"
       ],
-      "status": "in_progress",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/199",
       "reviewed_sha": null
     },
     {
@@ -269,7 +270,7 @@
       "nfr": [],
       "status": "pr_open",
       "pr": "https://github.com/maverickuser/bond-screener-web/pull/75",
-      "reviewed_sha": null
+      "reviewed_sha": "6201a498cc97b88fa4e1254b2a7c3b896a7fd78a"
     },
     {
       "id": "T8",
@@ -291,7 +292,9 @@
         "The shape check accepts chart and chart null and refuses a missing or wrongly typed property",
         "Every volumes fixture carries chart, together covering a hidden yield, gap, single-day run, above-cap bar, size filter, issuer answer, no-trade window and null trades and turnover",
         "make check-contracts DPS_DIR=<checkout> output is in the PR; anything from 1.15.0 to 1.17.0 beyond types and fixtures is reported before W-2a",
-        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated"
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
+        "Also: web LLD 3.1 says priceBasisText 'will be built by' T9",
+        "Also: I-WEB-11's light-theme Firefox case (tests/e2e/accessibility.spec.ts:39) times out at 30 s on slow CI runners (main run 52269414307, PR #75 run 53184708555); give that test a longer timeout, with every axe check kept"
       ],
       "test_ids": [
         "U-WEB-68",
@@ -399,7 +402,8 @@
         "ChartFilters no longer imports its query type from LiquidityChart: the type moves to a module both charts can import, so W-4 can delete LiquidityChart",
         "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
         "Same PR: the new modules are added to the repository map in the web AGENTS.md",
-        "The new chart has its own period list; CHART_PERIODS and the live chart's output are unchanged"
+        "The new chart has its own period list; CHART_PERIODS and the live chart's output are unchanged",
+        "Empty days takes precedence over hasTrade false and shows no tiles; a day outside the size range ends its accessible name with ', outside your range'"
       ],
       "test_ids": [
         "U-WEB-71",

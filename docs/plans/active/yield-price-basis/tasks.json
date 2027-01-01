@@ -1005,7 +1005,7 @@
     },
     {
       "id": "W-2",
-      "title": "Render: priceBasisText, ytmKeyFigure.basis, one line in BondPage for DIRTY or ACCRETED (none for CLEAN), the ytm topic text for every basis and the default; closes the web plan (move to docs/plans/completed/, status file)",
+      "title": "Render, after bond-trading-chart T9, whose priceBasisText it reuses: ytmKeyFigure.basis, one line in BondPage for DIRTY or ACCRETED (none for CLEAN), the ytm topic text for every basis and the default; closes the web plan (move to docs/plans/completed/, status file)",
       "repo": "bond-screener-web",
       "type": "code",
       "stack": "S-WEB",

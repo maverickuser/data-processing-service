@@ -45,8 +45,9 @@ T1 and T7 may run in parallel, and so may T6 and T8 after T5; T14 follows T6 and
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| T1 | `docs/bond-trading-chart` | [#198](https://github.com/maverickuser/data-processing-service/pull/198) | in review |
+| T1 | `docs/bond-trading-chart` | [#198](https://github.com/maverickuser/data-processing-service/pull/198) | merged (53bd00d) |
 | T7 | `docs/bond-trading-chart-web` | [bond-screener-web#75](https://github.com/maverickuser/bond-screener-web/pull/75) | in review |
+| T2 (D-1a) | `feat/bond-trading-chart-domain-volume` | [#199](https://github.com/maverickuser/data-processing-service/pull/199) | in review |
 
 ## Task DAG
 
@@ -55,8 +56,8 @@ Source: [tasks.json](bond-trading-chart/tasks.json). Solid arrows are dependenci
 ```mermaid
 flowchart TD
   subgraph S1["S1 · data-processing-service"]
-    T1["T1: D-0 design documents (data service)<br/>design · planned"]
-    T2["T2: D-1a TradingChart domain: days, volume scale, volume tiles, size filter and labels (not called)<br/>code · planned"]
+    T1["T1: D-0 design documents (data service)<br/>design · merged"]
+    T2["T2: D-1a TradingChart domain: days, volume scale, volume tiles, size filter and labels (not called)<br/>code · pr_open"]
     T3["T3: D-1b TradingChart domain: price and yield days, panes, ticks, changes and tiles (not called)<br/>code · planned"]
     T4["T4: D-2a Read the bond's trades and yields in the volumes snapshot and build the chart (not yet in the response)<br/>code · planned"]
     T5["T5: D-2b Volumes response gains chart; read OpenAPI 1.18.0 (YAML and JSON)<br/>contract · planned"]
@@ -66,7 +67,7 @@ flowchart TD
     T6["T6: Owner checks the volumes latency and 5xx alarms after the D-2b deploy<br/>release · planned"]
   end
   subgraph S3["S3 · bond-screener-web"]
-    T7["T7: W-0 design documents (web)<br/>design · planned"]
+    T7["T7: W-0 design documents (web)<br/>design · pr_open"]
     T8["T8: W-1 Re-sync to read OpenAPI 1.18.0: view types, shape check, fixtures<br/>contract · planned"]
     T9["T9: W-2a Chart text, arithmetic lint rule, tiles and table (not used)<br/>code · planned"]
     T10["T10: W-2b Price, yield and volume panes with date labels and styles (not used)<br/>code · planned"]
@@ -89,6 +90,8 @@ flowchart TD
   T6 --> T14
   T13 --> T14
   T5 -.-> T14
+  class T1 merged
+  class T2,T7 pr_open
   classDef merged fill:#d3f9d8,stroke:#2b8a3e
   classDef approved fill:#e7f5ff,stroke:#1971c2
   classDef pr_open fill:#fff9db,stroke:#e67700
@@ -117,3 +120,4 @@ wave 12: T14 (data-processing-service)
 - 2027-01-01: design written for G2.
 - 2027-01-02: G2 approved; task plan written for G3 and revised after critique round 1; critique round 2 clean and G3 approved.
 - 2027-01-02: T1 and T7 opened; the review found that the price-basis line was never built, so T9 builds it.
+- 2027-01-02: T2 built: `TradingChart.of(volumes, range)` with days, volume scale, volume tiles, size filter and labels (U-SCR-80, U-SCR-82, U-SCR-83), not called. T3 adds the `trades` and `scope` arguments with the values that need them.
