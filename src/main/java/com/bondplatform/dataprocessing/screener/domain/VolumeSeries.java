@@ -89,7 +89,7 @@ public record VolumeSeries(List<Bar> bars, BigInteger totalUnits, @Nullable Band
   }
 
   /** The value at rank ceil(p × n / 100), counted from 1, of an ascending list. */
-  private static BigInteger nearestRank(List<BigInteger> sorted, int percentile) {
+  static BigInteger nearestRank(List<BigInteger> sorted, int percentile) {
     int rank = Math.ceilDiv(percentile * sorted.size(), 100);
     return sorted.get(Math.max(rank, 1) - 1);
   }
