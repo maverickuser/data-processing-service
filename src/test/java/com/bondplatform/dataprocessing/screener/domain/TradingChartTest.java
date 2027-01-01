@@ -62,6 +62,13 @@ class TradingChartTest {
   }
 
   @Test
+  void positionExactlyBetweenTwoHundredthsRoundsUp() {
+    // The middle of the first of 16 slots is at 3.125
+    assertThat(volumeChart(everyDayTraded(16), null).days().getFirst().horizontalPercent())
+        .isEqualTo(new BigDecimal("3.13"));
+  }
+
+  @Test
   void alignsTooltipsByPositionUpToTwentyAndFromEightyPercent() {
     // 40 slots of 2.5: the 8th day is at 18.75, the 9th at 21.25, the 32nd at 78.75, the 33rd 81.25
     List<Day> days = volumeChart(everyDayTraded(40), null).days();
@@ -98,15 +105,21 @@ class TradingChartTest {
 
   /** Units are 1 to n, so the value at a rank is the rank. */
   @ParameterizedTest(name = "{0} traded days: cap {1}, typical {2}, {3} above the cap")
-  @CsvSource({"1, 1, 1, 0", "2, 2, 1, 0", "19, 19, 10, 0", "20, 19, 10, 1", "250, 238, 125, 12"})
-  void capAndTypicalAreNearestRanksOfTradedDays(int traded, int cap, int typical, int above) {
+  @CsvSource({
+    "1, 1, 1, 0, 100.00",
+    "2, 2, 1, 0, 50.00",
+    "19, 19, 10, 0, 52.63",
+    "20, 19, 10, 1, 52.63",
+    "250, 238, 125, 12, 52.52"
+  })
+  void capAndTypicalAreNearestRanksOfTradedDays(
+      int traded, int cap, int typical, int above, BigDecimal typicalHeight) {
     // An idle day after each traded one must not count
     int[] units = new int[traded * 2];
     IntStream.range(0, traded).forEach(index -> units[index * 2] = index + 1);
 
     TradingChart chart = volumeChart(volumes(YEAR_END, units), null);
 
-    BigDecimal typicalHeight = MarketDayAxis.percentOf(decimal(typical), decimal(cap));
     assertThat(chart.volume())
         .isEqualTo(
             new TradingChart.Volume(
@@ -552,6 +565,21 @@ class TradingChartTest {
   }
 
   @Test
+  void monthLabelThatEndsExactlyWhereTheNextStartsIsKept() {
+    // From 9 April 2026: June is at 20.68 and July at 31.68, exactly one label width apart
+    List<Day> days = volumeChart(everyDayTraded(191), null).days();
+
+    assertThat(labelsByMonth(days, Day::monthLabel))
+        .containsExactly(
+            Map.entry(Month.APRIL, MonthLabel.START),
+            Map.entry(Month.JUNE, MonthLabel.START),
+            Map.entry(Month.JULY, MonthLabel.START),
+            Map.entry(Month.AUGUST, MonthLabel.START),
+            Map.entry(Month.OCTOBER, MonthLabel.START),
+            Map.entry(Month.DECEMBER, MonthLabel.START));
+  }
+
+  @Test
   void monthLabelsOfSixMonthsFitWidePlotAndPhone() {
     List<Day> days = volumeChart(everyDayTraded(126), null).days();
 
@@ -747,9 +775,5 @@ class TradingChartTest {
 
   private static BigInteger units(int units) {
     return BigInteger.valueOf(units);
-  }
-
-  private static BigDecimal decimal(int value) {
-    return BigDecimal.valueOf(value);
   }
 }
