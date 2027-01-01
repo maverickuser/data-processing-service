@@ -1,0 +1,531 @@
+{
+  "feature": "bond-trading-chart",
+  "lead_repo": "data-processing-service",
+  "repos": {
+    "data-processing-service": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/data-processing-service",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    },
+    "bond-screener-web": {
+      "path": "/Users/saurabhmittal/Workspace/BondPlatform/bond-screener-web",
+      "default_branch": "main",
+      "pr_line_budget": 400
+    }
+  },
+  "approvals": {
+    "G1": "2027-01-01",
+    "G2": "2027-01-02",
+    "G3": "2027-01-02"
+  },
+  "stacks": [
+    {
+      "id": "S1",
+      "repo": "data-processing-service",
+      "order": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T14"
+      ]
+    },
+    {
+      "id": "S2",
+      "repo": "data-processing-service",
+      "order": [
+        "T6"
+      ]
+    },
+    {
+      "id": "S3",
+      "repo": "bond-screener-web",
+      "order": [
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T11",
+        "T12",
+        "T13"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "D-0 design documents (data service)",
+      "repo": "data-processing-service",
+      "type": "design",
+      "stack": "S1",
+      "branch": "docs/bond-trading-chart",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-trading-chart-hld.md",
+        "docs/specs/structured-file-processing-lld.md 20.11, 20.13",
+        "docs/decisions/0045-trading-chart-in-volume-series.md"
+      ],
+      "acceptance": [
+        "The HLD, LLD diff, decision 0045, reserved test IDs, requirement, plan and tasks.json are on main; make check-docs passes"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/198",
+      "reviewed_sha": null
+    },
+    {
+      "id": "T2",
+      "title": "D-1a TradingChart domain: days, volume scale, volume tiles, size filter and labels (not called)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/bond-trading-chart-domain-volume",
+      "depends_on": [
+        "T1"
+      ],
+      "estimated_prod_lines": 380,
+      "design_refs": [
+        "LLD 20.13 Trading chart, rules 2, 3, 7, 8, 9"
+      ],
+      "acceptance": [
+        "U-SCR-80 here: positions and slot, a day without units is not traded, cap and typical for 1, 2, 19, 20 and 250 traded days, bars above and equal to the cap, topRank, no market day and no traded day. U-SCR-83 here: the size range marks traded days only, ends included, counts them and changes no bar, tile, cap or median",
+        "AC-2: one day per market day with xPercent, slotPercent and tooltipAlign; a day without units is not traded",
+        "AC-3: date, phone and month labels follow rules 7 to 9, including the accepted G2 deviations",
+        "AC-4: cap and typical by nearest rank over traded days, aboveCap, and topRank on at most three days, later date first on a tie",
+        "AC-7: tiles bondsTraded and daysTraded (of all market days, with last traded day) work for BOND and ISSUER",
+        "AC-8: no market day and no traded day give hasTrade false, slotPercent 0 without days, null cap and typical",
+        "AC-10: a size range sets outsideRange and sizeFilter only and changes no bar, tile, cap or median",
+        "Same PR: docs/plans/implementation-status.md, the lead plan's progress log and this task's test-catalogue rows are updated"
+      ],
+      "test_ids": [
+        "U-SCR-80",
+        "U-SCR-82",
+        "U-SCR-83"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "in_progress",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T3",
+      "title": "D-1b TradingChart domain: price and yield days, panes, ticks, changes and tiles (not called)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/bond-trading-chart-domain-price-yield",
+      "depends_on": [
+        "T2"
+      ],
+      "estimated_prod_lines": 350,
+      "design_refs": [
+        "LLD 20.13 Trading chart, rules 1, 4, 5, 6; LLD 20.11 DailyTrade"
+      ],
+      "acceptance": [
+        "U-SCR-80 here: a day that is not traded has no price or yield. U-SCR-83 here: ISSUER has no price, yield or their tiles",
+        "AC-1: lastPrice with changePercent and since, ytm with changeBps and since; none with one shown value or a first price of 0",
+        "AC-2: segments break at a day without a value and a run of one is a dot; ticks and yPercent per rule 5",
+        "AC-5: a missing trade count or turnover stays null, never 0",
+        "AC-6: a hidden, absent or unreadable yield is never a percentage; a hidden latest yield gives the reason without a change",
+        "AC-7: ISSUER has no price, yield or their tiles",
+        "Failure mode: traded days with no close give lastPrice null and no price pane; a latest traded day without a close shows the earlier close with its date",
+        "Same PR: docs/plans/implementation-status.md, the lead plan's progress log and this task's test-catalogue rows are updated"
+      ],
+      "test_ids": [
+        "U-SCR-80",
+        "U-SCR-81",
+        "U-SCR-83"
+      ],
+      "nfr": [
+        "security"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T4",
+      "title": "D-2a Read the bond's trades and yields in the volumes snapshot and build the chart (not yet in the response)",
+      "repo": "data-processing-service",
+      "type": "code",
+      "stack": "S1",
+      "branch": "feat/bond-trading-chart-read",
+      "depends_on": [
+        "T3"
+      ],
+      "estimated_prod_lines": 220,
+      "design_refs": [
+        "LLD 20.11 VolumeRead, VolumeSource, GetScreenerVolumes",
+        "LLD 20.13 Sources and rule 1"
+      ],
+      "acceptance": [
+        "AC-7: trades are read only for BOND with DAY; ISSUER runs no third statement; WEEK and MONTH give no chart",
+        "AC-5: close, number of trades and turnover are read as stored as processing_reader, other ISINs and exchanges left out",
+        "AC-6: a day without a yield record is NOT_YET_COMPUTED",
+        "Failure mode: unreadable stored repairs give CALCULATION_ERROR on their dates, one WARN with isin and dates, UnreadableScheduleRepairs recorded once",
+        "Failure mode: the new statement held past 5 s fails the whole read as a timeout with no partial answer, and the next read succeeds",
+        "Same PR: docs/plans/implementation-status.md, the lead plan's progress log and this task's test-catalogue rows are updated",
+        "The PR records the measured latency of the read for a 12-month bond on a local database; doubt about the 300 ms p95 alarm is reported before merge"
+      ],
+      "test_ids": [
+        "U-SCR-84",
+        "I-SCR-32"
+      ],
+      "nfr": [
+        "logging",
+        "metrics",
+        "tracing",
+        "reliability",
+        "security",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T5",
+      "title": "D-2b Volumes response gains chart; read OpenAPI 1.18.0 (YAML and JSON)",
+      "repo": "data-processing-service",
+      "type": "contract",
+      "stack": "S1",
+      "branch": "feat/bond-trading-chart-response",
+      "depends_on": [
+        "T4"
+      ],
+      "estimated_prod_lines": 330,
+      "design_refs": [
+        "HLD 4.3",
+        "LLD 20.13 Response",
+        "docs/decisions/0045"
+      ],
+      "acceptance": [
+        "AC-1: BOND, ISSUER and WEEK answers match read OpenAPI 1.18.0; every chart property is present; existing properties unchanged",
+        "AC-6: a hidden yield sends no number over HTTP",
+        "The PR records the response size and end-to-end latency of a 12-month bond answer on a local database; doubt about the 300 ms p95 alarm is reported before merge",
+        "Same PR: docs/plans/implementation-status.md, the lead plan's progress log and this task's test-catalogue rows are updated"
+      ],
+      "test_ids": [
+        "U-SCR-85",
+        "I-READ-23"
+      ],
+      "nfr": [
+        "compatibility",
+        "performance"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T6",
+      "title": "Owner checks the volumes latency and 5xx alarms after the D-2b deploy",
+      "repo": "data-processing-service",
+      "type": "release",
+      "stack": "S2",
+      "branch": "release/bond-trading-chart-service",
+      "depends_on": [
+        "T5"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "HLD 6 Performance",
+        "HLD 8"
+      ],
+      "acceptance": [
+        "Owner (needs AWS credentials): the screener-volumes-latency and screener-volumes-5xx alarms are not firing after the T5 deploy; no new alarm or runbook step is added"
+      ],
+      "test_ids": [],
+      "nfr": [
+        "alarms"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T7",
+      "title": "W-0 design documents (web)",
+      "repo": "bond-screener-web",
+      "type": "design",
+      "stack": "S3",
+      "branch": "docs/bond-trading-chart-web",
+      "depends_on": [],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/specs/bond-screener-web-lld.md 2.1, 3.1, 4.2, 5",
+        "docs/decisions/0045-price-yield-trading-chart.md"
+      ],
+      "acceptance": [
+        "The web LLD diff, decision 0045, reserved test IDs and plan are on main; make check-docs passes",
+        "The web AGENTS.md reading order, item 3, names docs/plans/active/bond-trading-chart.md among the active plans"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/75",
+      "reviewed_sha": null
+    },
+    {
+      "id": "T8",
+      "title": "W-1 Re-sync to read OpenAPI 1.18.0: view types, shape check, fixtures",
+      "repo": "bond-screener-web",
+      "type": "contract",
+      "stack": "S3",
+      "branch": "feat/bond-trading-chart-contract",
+      "depends_on": [
+        "T7",
+        "T5"
+      ],
+      "estimated_prod_lines": 200,
+      "design_refs": [
+        "web LLD 5 (Read OpenAPI 1.18.0)"
+      ],
+      "acceptance": [
+        "Before any change: a live public GET https://bonds.kagent.app/v1/screener/bonds/{isin}/volumes answers chart (the orchestrator; no owner action)",
+        "The shape check accepts chart and chart null and refuses a missing or wrongly typed property",
+        "Every volumes fixture carries chart, together covering a hidden yield, gap, single-day run, above-cap bar, size filter, issuer answer, no-trade window and null trades and turnover",
+        "make check-contracts DPS_DIR=<checkout> output is in the PR; anything from 1.15.0 to 1.17.0 beyond types and fixtures is reported before W-2a",
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated"
+      ],
+      "test_ids": [
+        "U-WEB-68",
+        "C-WEB-01",
+        "C-WEB-02"
+      ],
+      "nfr": [
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T9",
+      "title": "W-2a Chart text, arithmetic lint rule, tiles and table (not used)",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S3",
+      "branch": "feat/bond-trading-chart-text",
+      "depends_on": [
+        "T8"
+      ],
+      "estimated_prod_lines": 360,
+      "design_refs": [
+        "web LLD 2.1, 3.1, 4.2 Tiles, Table"
+      ],
+      "acceptance": [
+        "AC-1: four tiles for a change up, down and none, trades with no close, and a price dated before the last trade",
+        "AC-6: a hidden latest yield reads Not applicable with the short reason and no number",
+        "AC-7: issuer table has date and bonds traded only",
+        "AC-11: Show as a table has date, bonds traded, price, YTM, trades and turnover, with dashes and Not applicable",
+        "Lint refuses arithmetic in domain/tradingChart*.ts and allows reading value there",
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
+        "Same PR: the new modules are added to the repository map in the web AGENTS.md",
+        "priceBasisText(basis, source) in domain/yield.ts per LLD 3.1, the only part of yield-price-basis W-2 built here; the chart's price-basis line uses it for BOND scope and is absent for CLEAN, null and ISSUER (U-WEB-69)",
+        "A tile sub-line whose value is null is left out; out-of-range days say 'outside your range' in the accessible name text and the table"
+      ],
+      "test_ids": [
+        "U-WEB-69",
+        "U-WEB-74",
+        "U-WEB-47"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T10",
+      "title": "W-2b Price, yield and volume panes with date labels and styles (not used)",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S3",
+      "branch": "feat/bond-trading-chart-panes",
+      "depends_on": [
+        "T9"
+      ],
+      "estimated_prod_lines": 390,
+      "design_refs": [
+        "web LLD 4.2 Positions, Volume, Date labels",
+        "G2 critique C21"
+      ],
+      "acceptance": [
+        "AC-2: the three panes use the API's percentages as sent on one full-width box; segments break at gaps; a dot segment draws a dot",
+        "AC-3: date rows follow labelRow, month labels START or END, phone shows phoneLabel and phoneMonthLabel only",
+        "AC-4: above-cap highlight, three ranked compact labels on three lines, typical line, cap and typical in the pane title",
+        "C21: tick labels and top-volume labels are pointer-events: none",
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
+        "Same PR: the new modules are added to the repository map in the web AGENTS.md"
+      ],
+      "test_ids": [
+        "U-WEB-20",
+        "U-WEB-70"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T11",
+      "title": "W-2c TradingChart container: day selection, readout, periods, issuer choice, More filters and states (not used)",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S3",
+      "branch": "feat/bond-trading-chart-interaction",
+      "depends_on": [
+        "T10"
+      ],
+      "estimated_prod_lines": 370,
+      "design_refs": [
+        "web LLD 4.2 Trading, Selecting a day, Custom dates and size filter, States",
+        "G2 critique C21"
+      ],
+      "acceptance": [
+        "AC-5: pointer, press, focus, arrows, Home and End select a day; the press releases pointer capture; the readout adds turnover and leaves out missing values",
+        "AC-6: a hidden yield in the readout and accessible name is never a number",
+        "AC-7: issuer scope has two tiles and the volume pane only",
+        "AC-8: No BSE market day and No trade in this window states",
+        "AC-9: the buttons offer 1W, 1M, 3M (default) and 6M, no 12-month, weekly or monthly choice; custom dates and size filter under More filters",
+        "AC-10: outlined bars with a dashed outline distinct from the highlight, and the count line",
+        "Failure mode: failed call, or a daily answer with chart null, shows The chart could not be loaded with Try again",
+        "C21: cursor line and tooltip are pointer-events: none",
+        "ChartFilters no longer imports its query type from LiquidityChart: the type moves to a module both charts can import, so W-4 can delete LiquidityChart",
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
+        "Same PR: the new modules are added to the repository map in the web AGENTS.md",
+        "The new chart has its own period list; CHART_PERIODS and the live chart's output are unchanged"
+      ],
+      "test_ids": [
+        "U-WEB-71",
+        "U-WEB-72",
+        "U-WEB-73"
+      ],
+      "nfr": [
+        "reliability"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T12",
+      "title": "W-3 Switch the bond page and list popup to the new chart; remove the period table; Playwright specs",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S3",
+      "branch": "feat/bond-trading-chart-switch",
+      "depends_on": [
+        "T11"
+      ],
+      "estimated_prod_lines": 180,
+      "design_refs": [
+        "web LLD 4.2, Trading chart dialog and table",
+        "web testing-strategy I-WEB-38 to I-WEB-40, I-WEB-19"
+      ],
+      "acceptance": [
+        "AC-2: the bond page shows each day at one x position in all three panes",
+        "AC-3: no date, month or top labels overlap at 360, 701 and 1280 px on page and dialog",
+        "AC-5: hover, tap, keyboard and touch drag readout on page and dialog, WebKit iPhone included",
+        "AC-12: the list popup shows the same chart",
+        "AC-1: the page shows the tiles; the section is headed Price, yield and trading; period table, usual-range band and statistics sentence are gone",
+        "U-WEB-73: 1W, 1M, 3M and 6M send one call each and abort the one they replace",
+        "AC-9: each period choice sends one call and aborts the one it replaces",
+        "C21: I-WEB-39 taps a day under a tick label and it is selected",
+        "Failure mode: a failed call shows Try again; axe finds no violation in both themes",
+        "make build stays within 200 KB gzipped JS",
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated",
+        "The ChartFilters legend no longer says \"instead of Over\"",
+        "tests/e2e/bond-page.spec.ts (I-WEB-16) and BondPage.test.tsx (U-WEB-25) no longer expect the period table",
+        "tests/e2e/derived-values.spec.ts drops every .liquidity-statistics expectation: I-WEB-20 (near line 261) and the I-WEB-19 cases",
+        "tests/e2e/liquidity.spec.ts (I-WEB-17, I-WEB-21) and its playwright.config.ts entry are removed, replaced by I-WEB-38 to I-WEB-40",
+        "I-WEB-40 keeps the dialog checks of liquidity.spec.ts: a volume figure opens the dialog without opening the row, the table is a Tab stop, Escape returns focus to the figure, and axe is clean on the dialog in both themes",
+        "The W-3 parts of U-WEB-26 (BondScreen calls on the new chart) and U-WEB-35 (outlines and count on the new chart) pass",
+        "I-WEB-38 shows the price-basis line on the bond page",
+        "AGENTS.md no longer names the liquidity spec (playwright.config.ts map entry and the make test-integration row)"
+      ],
+      "test_ids": [
+        "U-WEB-25",
+        "U-WEB-26",
+        "U-WEB-35",
+        "U-WEB-73",
+        "U-WEB-75",
+        "I-WEB-16",
+        "I-WEB-19",
+        "I-WEB-20",
+        "I-WEB-38",
+        "I-WEB-39",
+        "I-WEB-40"
+      ],
+      "nfr": [
+        "performance",
+        "reliability",
+        "compatibility"
+      ],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T13",
+      "title": "W-4 Delete the old liquidity chart, its text and styles; close the web plan and status",
+      "repo": "bond-screener-web",
+      "type": "code",
+      "stack": "S3",
+      "branch": "feat/bond-trading-chart-remove-old",
+      "depends_on": [
+        "T12"
+      ],
+      "estimated_prod_lines": 390,
+      "design_refs": [
+        "web docs/decisions/0045 Consequences",
+        "web plan W-3 affected tests"
+      ],
+      "acceptance": [
+        "LiquidityChart, liquidity.ts, their styles and unused bucket and 12-month UI code are deleted; lint, coverage, build and Playwright pass",
+        "CHART_PERIODS, BUCKET_LABELS and the unused TRADING_PERIOD_LABELS are deleted with their tests",
+        "The old chart's parts of U-WEB-26, U-WEB-31 and U-WEB-35, derivedValues.test.ts and styles.test.mjs are updated or removed as the catalogue says; AGENTS.md map text is current",
+        "The web plan moves to docs/plans/completed/ and docs/plans/implementation-status.md records the change",
+        "Same PR: docs/plans/implementation-status.md, the web plan's progress log and this task's test-catalogue rows are updated"
+      ],
+      "test_ids": [
+        "U-WEB-26",
+        "U-WEB-31",
+        "U-WEB-35"
+      ],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    },
+    {
+      "id": "T14",
+      "title": "D-3 Close the lead plan and status file",
+      "repo": "data-processing-service",
+      "type": "docs",
+      "stack": "S1",
+      "branch": "docs/bond-trading-chart-close",
+      "depends_on": [
+        "T6",
+        "T13"
+      ],
+      "estimated_prod_lines": 0,
+      "design_refs": [
+        "docs/plans/active/bond-trading-chart.md"
+      ],
+      "acceptance": [
+        "The plan, requirement and tasks.json move to docs/plans/completed/, indexes and the status file are updated, and make check-docs passes"
+      ],
+      "test_ids": [],
+      "nfr": [],
+      "status": "planned",
+      "pr": null,
+      "reviewed_sha": null
+    }
+  ]
+}

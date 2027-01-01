@@ -608,3 +608,18 @@ IDs reserved; the second-pass cases of decision 0034 are U-YLD-41 to U-YLD-48 an
 | U-SCR-76 | Table: principal added and moved out of interest, repayment-row coupon shown as interest or left to the interest row, a listed redemption not doubled in N2, a past date ignored, totals, note and row texts, `publishedInterest` | 30.4 |
 | I-YLD-30 | Write path and recompute (`BondYieldWritePathIT`, with I-YLD-17): an N1 and an N2 bond store a yield and the repayment with its rate, `principalDerived` and `scheduleRepaired` are logged; stored cash flows unchanged | 30.2, 30.3 |
 | I-YLD-31 | Read API: list note and details rows of a derived record | 30.4 |
+
+### Trading chart (`screener`, decision 0045)
+
+IDs reserved.
+
+| ID | Case | LLD |
+|---|---|---|
+| U-SCR-80 | `TradingChartTest`, days and scale: positions and slot; a day without units is not traded and has no price or yield; `cap` and typical by nearest rank for 1, 2, 19, 20 and 250 traded days; a bar above the cap is 100 and `aboveCap`; equal to the cap is not; `topRank` is 1 to 3 on at most three days, adjacent ones included, later date first on a tie; no market day and no traded day | 20.13 |
+| U-SCR-81 | Same class, price and yield: a hidden, absent-record or unreadable yield is never a percentage; runs break at a gap and a run of one is a dot; ticks and `yPercent` for a spread, for one value and for a spread of 0.01, whose three ticks differ; `changePercent` and `changeBps` from first to last shown value with `since`; none with one value or a first price of 0; a hidden latest yield gives the reason without a change; missing trades and turnover stay `null`; traded days that all lack a close give `lastPrice` `null` and no price pane, and a latest traded day without a close gives the earlier close with its date | 20.13 |
+| U-SCR-82 | Same class, labels: `N` of 5, 22, 70, 71, 126 and 250; `labelRow` alternates and two labels of one row are at least `2k` market days apart; phone labels by week, across a year boundary; a Friday then the following Monday keeps only the Friday; month labels compared with the last kept one, newest first, with these exact results for every weekday traded and ending 31 Dec 2026: `N` 126 (from 9 Jul) `phoneMonthLabel` is August `START`, October `START`, December `END`, and `monthLabel` July to December all `START`; `N` 250 (from 16 Jan) `monthLabel` is February, April, June, August, October `START` and December `END`, and `phoneMonthLabel` March `START`, June `START`, December `END` | 20.13 |
+| U-SCR-83 | Same class: a size range marks traded days only, ends included, counts those inside, and changes no bar, tile, cap or median; `ISSUER` has no price, yield or their tiles | 20.13 |
+| U-SCR-84 | `GetScreenerVolumesTest` with a fake source: trades are asked for only for `BOND` with `DAY`; `WEEK` and `MONTH` give no chart | 20.11, 20.13 |
+| U-SCR-85 | `ScreenerVolumesResponseTest`: every property of `chart` is present, `null` without a source; the existing properties are unchanged | 20.13 |
+| I-SCR-32 | `JdbcVolumeSourceIT` as `processing_reader`: trades with and without a yield record, trades or turnover; another ISIN's and exchange's rows left out; the excluded first bound; two unreadable stored repairs give `CALCULATION_ERROR` on both dates, one WARN with `dates` 2 and one metric; no third statement without a detailed ISIN; the new statement held past 5 s (`security_yields` locked) fails the whole read as a timeout, with no partial answer, and the next read succeeds | 20.13 |
+| I-READ-23 | Spring context and PostgreSQL: `scope=BOND`, `ISSUER` and `bucket=WEEK` answers match the read OpenAPI 1.18.0, and a hidden yield sends no number | 20.13 |
