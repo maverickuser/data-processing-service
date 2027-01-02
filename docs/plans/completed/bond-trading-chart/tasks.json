@@ -185,9 +185,9 @@
         "security",
         "performance"
       ],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/201",
-      "reviewed_sha": null
+      "reviewed_sha": "d5e8f809837c10ea468f728e04e886284e135bef"
     },
     {
       "id": "T5",
@@ -219,9 +219,9 @@
         "compatibility",
         "performance"
       ],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/202",
-      "reviewed_sha": null
+      "reviewed_sha": "78000271805195a4ef9487d616998d941f6715c8"
     },
     {
       "id": "T6",
@@ -304,9 +304,9 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "in_progress",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/76",
+      "reviewed_sha": "d2ab1adb27e392ee81b0335506972995667fd4bd"
     },
     {
       "id": "T9",
@@ -339,9 +339,9 @@
         "U-WEB-47"
       ],
       "nfr": [],
-      "status": "committed",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/77",
+      "reviewed_sha": "7ada9d548b37a4500de02fb5fd5a4165fcd18763"
     },
     {
       "id": "T10",
@@ -371,9 +371,9 @@
         "U-WEB-70"
       ],
       "nfr": [],
-      "status": "committed",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/78",
+      "reviewed_sha": "171f4e0f2fd6627b2005d80c50ac9a31d928cdd5"
     },
     {
       "id": "T11",
@@ -413,9 +413,9 @@
       "nfr": [
         "reliability"
       ],
-      "status": "committed",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/79",
+      "reviewed_sha": "f46138150f0ba73b94b1f26ae3c21bdf1231c025"
     },
     {
       "id": "T12",
@@ -472,9 +472,9 @@
         "reliability",
         "compatibility"
       ],
-      "status": "in_progress",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/80",
+      "reviewed_sha": "c2cf5f9e28e8c18e85a0dd714a0502e19c2cb712"
     },
     {
       "id": "T13",
@@ -504,9 +504,9 @@
         "U-WEB-35"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/81",
+      "reviewed_sha": "f6e319f489992a8819e7fb1f0c07a23af5ed76db"
     },
     {
       "id": "T14",
@@ -521,15 +521,15 @@
       ],
       "estimated_prod_lines": 0,
       "design_refs": [
-        "docs/plans/active/bond-trading-chart.md"
+        "docs/plans/completed/bond-trading-chart.md"
       ],
       "acceptance": [
         "The plan, requirement and tasks.json move to docs/plans/completed/, indexes and the status file are updated, and make check-docs passes"
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/203",
       "reviewed_sha": null
     }
   ]
