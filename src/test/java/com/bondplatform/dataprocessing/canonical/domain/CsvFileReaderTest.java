@@ -110,6 +110,69 @@ class CsvFileReaderTest {
             rejected(ErrorCode.MALFORMED_CSV, "Record 4 has 4 cells, but the header has 13"));
   }
 
+  // U-CSV-16: record 207 of BSE's file of 30 December 2026 has a bare carriage return in its
+  // padding, and every record ends in CRLF (decision 0048)
+  @Test
+  void recordSplitInBlankPaddingIsJoinedAndCounted() {
+    String start = "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,1,8.50";
+
+    CsvFileReader.Outcome outcome =
+        read(BhavcopyContract.HEADER + "\r\n" + start + "\r       ,\r\n" + ROW_2 + "\r\n");
+
+    assertThat(outcome).isEqualTo(new CsvFileReader.Outcome.Completed(2, 0, 1));
+    assertThat(rows).extracting(CsvRow::recordNumber).containsExactly(2L, 3L);
+    assertThat(rows.get(0).cells()).hasSize(12);
+    assertThat(rows.get(0).cell("isin")).contains("INE121A07QY9");
+    assertThat(rows.get(0).cell("coupon_rate").orElseThrow().strip()).isEqualTo("8.50");
+    assertThat(rows.get(1).cell("security_code")).contains("1002");
+  }
+
+  // U-CSV-16
+  @Test
+  void splitInAnEarlierCellAndAtTheEndOfTheFileIsJoined() {
+    read(BhavcopyContract.HEADER + "\n1001,1001ABC27\n  ,INE121A07QY9,1,2,3,4,5,6,7,1000,,x\n");
+
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).cell("isin")).contains("INE121A07QY9");
+    assertThat(rows.get(0).cell("face_value")).contains("1000");
+  }
+
+  // U-CSV-16: a blank line is skipped as anywhere else, so it may lie between the halves
+  @Test
+  void blankLineBetweenTheHalvesIsSkipped() {
+    String start = "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,1,8.50";
+
+    assertThat(read(BhavcopyContract.HEADER + "\r\n" + start + "  \r    \r   ,\r\n"))
+        .isEqualTo(new CsvFileReader.Outcome.Completed(1, 0, 1));
+  }
+
+  // U-CSV-16: every other short record still rejects the file
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        // the second line has text before its first separator
+        "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,1,8.50\nx,\n",
+        // the two lines make too many cells, or too few
+        "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,1,8.50\n ,,\n",
+        "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,8.50\n ,\n",
+        // a full record with a blank security code follows
+        "junk\n ,1002ABC27,INE002A08534,99,99,99,99,10,1,990,100,,y\n",
+        // the rest has a NUL character
+        "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,1,8.50\n ,\0\n",
+        // split into three, with a separator in the middle part
+        "1001,1001ABC27,INE121A07QY9,1,1,1,1,1,1,1,1\n ,8.50\n ,\n",
+      })
+  void anyOtherShortRecordRejectsTheFile(String lines) {
+    assertThat(read(BhavcopyContract.HEADER + "\n" + lines + ROW_2 + "\n"))
+        .isInstanceOfSatisfying(
+            CsvFileReader.Outcome.Rejected.class,
+            rejected ->
+                assertThat(rejected.rejection().detail())
+                    .startsWith("Record 2 has ")
+                    .endsWith(" cells, but the header has 13"));
+    assertThat(rows).isEmpty();
+  }
+
   // U-CSV-11
   @Test
   void recordSpanningTwoLinesHasOneNumber() {

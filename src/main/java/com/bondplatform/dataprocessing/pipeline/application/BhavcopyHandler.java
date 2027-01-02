@@ -32,6 +32,8 @@ import com.bondplatform.dataprocessing.source.domain.SourceRead;
 import com.bondplatform.dataprocessing.source.domain.VerifiedSource;
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -47,6 +49,8 @@ import org.springframework.transaction.support.TransactionOperations;
  * retry and changes no summary.
  */
 public class BhavcopyHandler implements DatasetHandler {
+
+  private static final Logger LOG = LoggerFactory.getLogger(BhavcopyHandler.class);
 
   private final PinnedContracts contracts;
   private final SourceContract.Csv sourceContract;
@@ -157,6 +161,9 @@ public class BhavcopyHandler implements DatasetHandler {
             throw new PermanentFailureException(
                 rejection.rejection().code().name(), rejection.rejection().detail());
         case CsvCanonicalizer.Outcome.Completed completed -> {
+          if (completed.joinedRecords() > 0) {
+            LOG.warn("Split source records joined, joinedRecords={}", completed.joinedRecords());
+          }
           rejected.flush();
           completion.recordCanonicalFile(job, canonical.commit());
           PublishedSummaries published =

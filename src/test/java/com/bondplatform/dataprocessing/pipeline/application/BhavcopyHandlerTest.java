@@ -14,6 +14,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.canonical.application.CanonicalFile;
 import com.bondplatform.dataprocessing.canonical.application.CanonicalFileStore;
 import com.bondplatform.dataprocessing.canonical.application.RejectedRecordStore;
@@ -63,6 +67,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionOperations;
 
 class BhavcopyHandlerTest {
@@ -216,6 +221,34 @@ class BhavcopyHandlerTest {
                     "{\"sourceRecords\":1,\"acceptedRows\":1,\"invalidRows\":0,"
                         + "\"supersededRows\":0}",
                     0)));
+  }
+
+  // U-CSV-16: a joined record is published, and the log says so without its values
+  @Test
+  void joinedRecordIsPublishedWithWarning() {
+    ListAppender<ILoggingEvent> log = new ListAppender<>();
+    Logger logger = (Logger) LoggerFactory.getLogger(BhavcopyHandler.class);
+    log.start();
+    logger.addAppender(log);
+    ClaimedJob job = claimed(pinnedVersions());
+    givenSource(job, csv("973812,SHORT973812,INE001A07AB1,100,101,99,100,1,1,100\n  ,100,8.50"));
+    when(canonicalFile.commit()).thenReturn(CANONICAL_KEY);
+
+    try {
+      handler.process(job);
+    } finally {
+      logger.detachAppender(log);
+    }
+
+    verify(canonicalFile, times(1)).append(any(CanonicalRow.class));
+    assertThat(log.list)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .isEqualTo("Split source records joined, joinedRecords=1");
+            });
   }
 
   @Test

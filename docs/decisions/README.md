@@ -48,6 +48,7 @@ File name: `NNNN-short-title.md`, numbered from `0001`. Each number is used once
 - [0041 — No yield is shown when the price basis is unknown and the two readings disagree (calculation version 8)](0041-hide-yields-on-unknown-price-basis.md)
 - [0044 — Forward logs to HyperDX](0044-forward-logs-to-hyperdx.md)
 - [0045 — The volume series carries the price, yield and trading chart](0045-trading-chart-in-volume-series.md)
+- [0048 — Join a source record that a line break split in blank padding](0048-join-split-csv-records.md) (0046 and 0047 are bond-screener-web decisions)
 
 ## Template
 
