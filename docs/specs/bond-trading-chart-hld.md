@@ -130,7 +130,7 @@ Same read-only `REPEATABLE READ` transaction and 5 s statement timeout; no write
 
 ### Performance
 
-The added statement reads at most about 250 rows of one bond by primary-key range and probes; `ISSUER` reads nothing more. Existing targets and alarms apply (p95 300 ms). The response grows to about 140 KB at most (estimate, not measured); the 60 s edge cache is unchanged. On a local database, T4 measures the latency of the read for a 12-month bond and T5 the response size and end-to-end latency, each recording it in its PR; a result that puts p95 300 ms in doubt is reported before merge. The owner checks the alarm after T5 deploys (T6). Cost: slightly more transfer; no new resource. JS stays within 200 KB gzipped (`make build`).
+The added statement reads at most about 250 rows of one bond by primary-key range and probes; `ISSUER` reads nothing more. Existing targets and alarms apply (p95 300 ms). The response grows to about 140 KB at most (T5 measured 137,849 bytes for 261 traded days, 16 KB gzipped); the 60 s edge cache is unchanged. On a local database, T4 measures the latency of the read for a 12-month bond and T5 the response size and end-to-end latency, each recording it in its PR; a result that puts p95 300 ms in doubt is reported before merge. The owner checks the alarm after T5 deploys (T6). Cost: slightly more transfer; no new resource. JS stays within 200 KB gzipped (`make build`).
 
 ### Security and data
 

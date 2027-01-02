@@ -4369,7 +4369,7 @@
                 "type": "null"
               }
             ],
-            "description": "The price basis of the latest traded day that has a yield record; null for ISSUER and without such a record."
+            "description": "The price basis of the latest traded day that has a yield record; null for ISSUER, without such a record, and when that record is a calculation version 1 record, which holds no basis, whatever an older record holds."
           },
           "priceBasisSource": {
             "oneOf": [
@@ -4380,7 +4380,7 @@
                 "type": "null"
               }
             ],
-            "description": "How priceBasis was decided; null exactly when priceBasis is null."
+            "description": "How priceBasis was decided, from the same record; null exactly when priceBasis is null, so also for a calculation version 1 record."
           },
           "sizeFilter": {
             "description": "The traded days within the reader's range, its ends included; null without minUnits or maxUnits. The range changes no bar, tile, cap or median.",
