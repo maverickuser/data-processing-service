@@ -146,7 +146,7 @@ public final class CsvFileReader {
         && !hasNul(next);
   }
 
-  /** Joins a split record, with the line break back in the cell it split. */
+  /** Joins a split record, with a line feed where the cell was split. */
   private static List<String> joined(CSVRecord record, CSVRecord rest) {
     List<String> cells = new ArrayList<>(record.toList());
     cells.set(cells.size() - 1, cells.getLast() + "\n" + rest.get(0));

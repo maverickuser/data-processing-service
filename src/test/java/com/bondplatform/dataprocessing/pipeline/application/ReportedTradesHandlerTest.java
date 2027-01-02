@@ -117,6 +117,34 @@ class ReportedTradesHandlerTest {
         .isEqualTo(new DatasetUrn("urn:bond-platform:dataset:bse-icdm-trades"));
   }
 
+  // U-CSV-16: the file's last data record is split, before the blank lines and the footer
+  @Test
+  void joinedRecordIsPublishedWithWarning() {
+    String file = new String(IcdmContract.fixture(), StandardCharsets.UTF_8);
+    int lastRecord = file.stripTrailing().lastIndexOf('\n', file.indexOf("\r\n\r\n") - 1);
+    int cellEnd = file.indexOf(',', file.indexOf(',', lastRecord) + 1);
+    byte[] split =
+        (file.substring(0, cellEnd) + "\r " + file.substring(cellEnd))
+            .getBytes(StandardCharsets.UTF_8);
+    ClaimedJob job = claimed(pinnedVersions());
+    givenSource(job, split);
+    when(publication.publish(any(), any(), any()))
+        .thenReturn(new PublishedReportedTrades(4, 2, new YieldWrite(YieldCounts.none(), 3), 7));
+
+    handler.process(job);
+
+    verify(canonicalFile, times(6)).append(any(CanonicalRow.class));
+    assertThat(log.list)
+        .first()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .isEqualTo("Split source records joined, joinedRecords=1");
+            });
+    assertThat(log.list.getLast().getFormattedMessage()).contains("footerRecords=1");
+  }
+
   // I-CSV-11 (handler part), U-YLD-25 (the Reported trades published line)
   @Test
   void publishesEveryAcceptedRowOfTheRealFileThenLogsCountsOnly() {
