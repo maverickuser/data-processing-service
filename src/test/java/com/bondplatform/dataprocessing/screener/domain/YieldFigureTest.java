@@ -46,6 +46,15 @@ class YieldFigureTest {
         .isEqualTo(YieldFigure.absent(YieldReason.TOO_CLOSE_TO_MATURITY));
   }
 
+  // U-SCR-81: a hidden yield is never a percentage
+  @Test
+  void onlyShownFigureHasPercentRoundedHalfUp() {
+    assertThat(YieldFigure.shown(new BigDecimal("0.072550000000")).shownPercent())
+        .isEqualTo(new BigDecimal("7.26"));
+    assertThat(YieldFigure.outOfRange(new BigDecimal("0.7")).shownPercent()).isNull();
+    assertThat(YieldFigure.absent(YieldReason.NO_PRICE).shownPercent()).isNull();
+  }
+
   @Test
   void rejectsNeitherValueNorReason() {
     assertThatThrownBy(() -> new YieldFigure(null, null))

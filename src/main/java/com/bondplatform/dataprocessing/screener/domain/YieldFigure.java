@@ -1,6 +1,7 @@
 package com.bondplatform.dataprocessing.screener.domain;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,6 +36,17 @@ public record YieldFigure(@Nullable BigDecimal value, @Nullable YieldReason reas
       throw new IllegalArgumentException(
           "Only OUT_OF_RANGE, TOO_CLOSE_TO_MATURITY and PRICE_BASIS_UNKNOWN come with a value");
     }
+  }
+
+  /**
+   * Returns the yield as the API sends it; any reason hides it.
+   *
+   * @return the value times 100, rounded half up to 2 decimal places, or {@code null} with a reason
+   */
+  public @Nullable BigDecimal shownPercent() {
+    return value == null || reason != null
+        ? null
+        : value.movePointRight(2).setScale(2, RoundingMode.HALF_UP);
   }
 
   /**
