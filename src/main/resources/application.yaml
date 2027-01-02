@@ -19,6 +19,11 @@ spring:
         connectTimeout: 10
         socketTimeout: 60
         # Do not add reWriteBatchedInserts: repositories rely on a row count per batched insert.
+  jackson:
+    # The Lambda container library brings Jackson's Afterburner module, the only one that would be
+    # found. It cannot reach package-private response records, so it logged a warning with a stack
+    # trace for each on every cold start and then wrote them without it anyway.
+    find-and-add-modules: false
   web:
     resources:
       # No default static file handlers: the routes are only those the controllers declare, so a
