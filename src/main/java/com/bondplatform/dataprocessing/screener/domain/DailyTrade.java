@@ -28,8 +28,8 @@ public record DailyTrade(
     @Nullable PriceBasisSource priceBasisSource) {
 
   /**
-   * Drops an unpaired basis, and any basis of a date without a yield record, as {@link BondYield}
-   * does, so one bad stored row never fails a whole chart.
+   * Drops an unpaired basis, as {@link BondYield} does, and any basis of a date without a yield
+   * record, so one bad stored row never fails a whole chart.
    */
   public DailyTrade {
     if (priceBasis == null

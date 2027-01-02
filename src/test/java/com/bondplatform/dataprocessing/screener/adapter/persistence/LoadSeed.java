@@ -10,9 +10,10 @@ import java.util.List;
  * and the day, so a run is repeatable. Summaries are inserted in trade-date order, as daily
  * bhavcopy files write them. Since decision 0024 every security has a bond name, three former
  * issuer names, an industry level, a tax-free text and a CIN, and every summary a short name, at
- * the worst-case lengths of LLD section 20.9. After the inserts the tables are vacuumed and
- * analysed, as autovacuum keeps them in production, and a checkpoint is taken so no write-back runs
- * during the loads.
+ * the worst-case lengths of LLD section 20.9. Every summary has its number of trades and turnover,
+ * and one security in ten a stored schedule repair on each yield record (decision 0045). After the
+ * inserts the tables are vacuumed and analysed, as autovacuum keeps them in production, and a
+ * checkpoint is taken so no write-back runs during the loads.
  */
 final class LoadSeed {
 
@@ -68,13 +69,14 @@ final class LoadSeed {
         """
         INSERT INTO securities_data.security_daily_market_summaries
           (isin, trade_date, exchange_name, security_code, close_price, traded_volume,
-           face_value, security_short_name, source_request_id, source_file, source_location,
+           number_of_trades, turnover, face_value, security_short_name, source_request_id, source_file, source_location,
            created_at, updated_at)
         SELECT 'INE' || lpad(s.n::text, 7, '0') || '01', d.trade_date, 'BSE',
                (900000 + s.n)::text,
                95 + ((s.n * 7 + d.day) %% 1000) / 100.0,
                CASE WHEN (s.n + d.day) %% 50 = 0 THEN NULL
                     ELSE 10 + (s.n * 31 + d.day * 17) %% 5000 END,
+               1 + (s.n + d.day) %% 40, 1000000.50 + (s.n * 31 + d.day * 17) %% 5000,
                CASE WHEN s.n %% 5 = 0 THEN 100000 ELSE 1000 END,
                rpad('S' || s.n || '-' || d.day, %5$d, 'Z'),
                %3$s, 'load.csv', '1', now(), now()
@@ -141,14 +143,18 @@ final class LoadSeed {
         INSERT INTO securities_data.security_yields
           (isin, trade_date, exchange_name, calculation_version, settlement_date, clean_price,
            xirr, xirr_reason, street_yield, street_yield_reason, vwap_yield, vwap_yield_reason,
-           computed_at)
+           schedule_repair, computed_at)
         SELECT d.isin, d.trade_date, d.exchange_name, 1, d.trade_date + 1, d.close_price,
                CASE WHEN substr(d.isin, 4, 7)::int % 10 < 3
                       OR d.close_price::numeric * 100 % 7 = 0 THEN NULL
                     ELSE round(0.05 + (d.close_price - 95) / 100, 12) END,
                CASE WHEN substr(d.isin, 4, 7)::int % 10 < 3 THEN 'OUT_OF_RANGE'
                     WHEN d.close_price::numeric * 100 % 7 = 0 THEN 'NO_CASH_FLOWS' END,
-               NULL, 'NO_PRICE', NULL, 'NO_PRICE', now()
+               NULL, 'NO_PRICE', NULL, 'NO_PRICE',
+               CASE WHEN substr(d.isin, 4, 7)::int % 10 = 5 THEN
+                 '{"frequency":1,"mismatch":{"code":"LONG_PERIOD","dueDate":"2027-01-05"}}'::jsonb
+               END,
+               now()
         FROM securities_data.security_daily_market_summaries d
         WHERE d.exchange_name = 'BSE'
         ORDER BY d.trade_date, d.isin

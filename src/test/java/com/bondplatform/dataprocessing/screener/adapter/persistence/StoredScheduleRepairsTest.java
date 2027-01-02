@@ -9,6 +9,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.bondplatform.dataprocessing.shared.application.Metric;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
 import com.bondplatform.dataprocessing.shared.domain.Isin;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +63,27 @@ class StoredScheduleRepairsTest {
     assertThat(event.getFormattedMessage()).isEqualTo("Stored schedule repair unreadable");
     assertThat(event.getKeyValuePairs()).hasToString("[isin=\"INE000000001\"]");
     assertThat(event.getThrowableProxy()).isNull();
+  }
+
+  /** I-SCR-32's log and metric: many unreadable dates of one request are reported once. */
+  @Test
+  void unreadableValuesOfOneRequestAreReportedOnceWithTheirDates() {
+    assertThat(repairs.readUnreported(null).unreadable()).isFalse();
+    assertThat(repairs.readUnreported("not json secret").unreadable()).isTrue();
+    repairs.reportUnreadable(ISIN, 0);
+    assertThat(log.list).isEmpty();
+    assertThat(metrics.all()).isEmpty();
+
+    repairs.reportUnreadable(ISIN, 2);
+
+    assertThat(metrics.of(Metric.UNREADABLE_SCHEDULE_REPAIRS))
+        .containsExactly(
+            new RecordedMetrics.Recorded(Metric.UNREADABLE_SCHEDULE_REPAIRS, 1, Map.of()));
+    assertThat(log.list).hasSize(1);
+    assertThat(log.list.getFirst().getFormattedMessage())
+        .isEqualTo("Stored schedule repair unreadable");
+    assertThat(log.list.getFirst().getKeyValuePairs())
+        .hasToString("[isin=\"INE000000001\", dates=\"2\"]");
   }
 
   @Test

@@ -564,7 +564,7 @@ class ScreenerRequestObserverTest {
   /** U-SCR-08, decision 0015: a volume series is logged as route and mode volumes. */
   @Test
   void bondOutsideTheUniverseLogsRouteVolumesAndModeVolumes() throws Exception {
-    when(getVolumes.find(any(), any(), any(), any())).thenReturn(Optional.empty());
+    when(getVolumes.find(any(), any(), any(), any(), any())).thenReturn(Optional.empty());
 
     MockHttpServletResponse response =
         send(get("/v1/screener/bonds/" + ISIN + "/volumes?scope=ISSUER"));

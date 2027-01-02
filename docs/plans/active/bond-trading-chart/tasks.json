@@ -109,9 +109,9 @@
       "nfr": [
         "reliability"
       ],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/199",
-      "reviewed_sha": null
+      "reviewed_sha": "ca1e36f029b179b9b806082a7bb9a1b8a35ca14a"
     },
     {
       "id": "T3",
@@ -145,9 +145,9 @@
       "nfr": [
         "security"
       ],
-      "status": "planned",
-      "pr": null,
-      "reviewed_sha": null
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/200",
+      "reviewed_sha": "220e983868080d5c599b8b71e42faed3ccd8982a"
     },
     {
       "id": "T4",
@@ -185,8 +185,8 @@
         "security",
         "performance"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/201",
       "reviewed_sha": null
     },
     {
@@ -219,8 +219,8 @@
         "compatibility",
         "performance"
       ],
-      "status": "planned",
-      "pr": null,
+      "status": "pr_open",
+      "pr": "https://github.com/maverickuser/data-processing-service/pull/202",
       "reviewed_sha": null
     },
     {
@@ -268,9 +268,9 @@
       ],
       "test_ids": [],
       "nfr": [],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/bond-screener-web/pull/75",
-      "reviewed_sha": "6201a498cc97b88fa4e1254b2a7c3b896a7fd78a"
+      "reviewed_sha": "3d29cb974b6d4ae00234ee008bb91d631d90b162"
     },
     {
       "id": "T8",
@@ -304,7 +304,7 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "pr": null,
       "reviewed_sha": null
     },
@@ -339,7 +339,7 @@
         "U-WEB-47"
       ],
       "nfr": [],
-      "status": "planned",
+      "status": "committed",
       "pr": null,
       "reviewed_sha": null
     },
@@ -371,7 +371,7 @@
         "U-WEB-70"
       ],
       "nfr": [],
-      "status": "planned",
+      "status": "committed",
       "pr": null,
       "reviewed_sha": null
     },
@@ -413,7 +413,7 @@
       "nfr": [
         "reliability"
       ],
-      "status": "planned",
+      "status": "committed",
       "pr": null,
       "reviewed_sha": null
     },
@@ -451,7 +451,8 @@
         "I-WEB-40 keeps the dialog checks of liquidity.spec.ts: a volume figure opens the dialog without opening the row, the table is a Tab stop, Escape returns focus to the figure, and axe is clean on the dialog in both themes",
         "The W-3 parts of U-WEB-26 (BondScreen calls on the new chart) and U-WEB-35 (outlines and count on the new chart) pass",
         "I-WEB-38 shows the price-basis line on the bond page",
-        "AGENTS.md no longer names the liquidity spec (playwright.config.ts map entry and the make test-integration row)"
+        "AGENTS.md no longer names the liquidity spec (playwright.config.ts map entry and the make test-integration row)",
+        "chart-tiles, chart-tile, chart-basis and chart-table are styled per the approved mockup in both themes; at 360 px the table scrolls inside its own box and the page does not scroll sideways (styles left open by T9 and T10)"
       ],
       "test_ids": [
         "U-WEB-25",
@@ -471,7 +472,7 @@
         "reliability",
         "compatibility"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "pr": null,
       "reviewed_sha": null
     },

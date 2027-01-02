@@ -8,6 +8,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.spi.LoggingEventBuilder;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,25 +27,50 @@ final class StoredScheduleRepairs {
     this.metrics = metrics;
   }
 
-  /** Reads one stored value; {@code null} is no repair. */
+  /** Reads one stored value, reporting an unreadable one; {@code null} is no repair. */
   Read read(Isin isin, @Nullable String json) {
+    Read stored = readUnreported(json);
+    if (stored.unreadable()) {
+      report(LOG.atWarn().addKeyValue("isin", isin.value()));
+    }
+    return stored;
+  }
+
+  /**
+   * Reads one of a bond's many stored values. The caller counts the unreadable ones and reports
+   * them together with {@link #reportUnreadable}.
+   */
+  Read readUnreported(@Nullable String json) {
     if (json == null) {
       return new Read(null, false);
     }
     try {
       return new Read(ScheduleRepair.fromStored(JSON.readValue(json, Map.class)), false);
     } catch (JacksonException | IllegalArgumentException e) {
-      // The ISIN only: the exception's message can quote the stored value
-      LOG.atWarn().addKeyValue("isin", isin.value()).log("Stored schedule repair unreadable");
-      try {
-        metrics.record(Metric.UNREADABLE_SCHEDULE_REPAIRS, 1, Map.of());
-      } catch (RuntimeException failure) {
-        LOG.atWarn()
-            .addKeyValue("metric", Metric.UNREADABLE_SCHEDULE_REPAIRS.metricName())
-            .addKeyValue("exceptionClass", failure.getClass().getName())
-            .log("Metric not recorded");
-      }
       return new Read(null, true);
+    }
+  }
+
+  /**
+   * Reports the unreadable values of one request: one warning and one count, however many trade
+   * dates they are on (LLD section 20.13). No date means nothing to report.
+   */
+  void reportUnreadable(Isin isin, int dates) {
+    if (dates > 0) {
+      report(LOG.atWarn().addKeyValue("isin", isin.value()).addKeyValue("dates", dates));
+    }
+  }
+
+  /** Logs without the parser's exception, whose message can quote the stored value. */
+  private void report(LoggingEventBuilder warning) {
+    warning.log("Stored schedule repair unreadable");
+    try {
+      metrics.record(Metric.UNREADABLE_SCHEDULE_REPAIRS, 1, Map.of());
+    } catch (RuntimeException failure) {
+      LOG.atWarn()
+          .addKeyValue("metric", Metric.UNREADABLE_SCHEDULE_REPAIRS.metricName())
+          .addKeyValue("exceptionClass", failure.getClass().getName())
+          .log("Metric not recorded");
     }
   }
 
