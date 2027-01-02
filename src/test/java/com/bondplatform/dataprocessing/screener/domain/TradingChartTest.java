@@ -367,6 +367,56 @@ class TradingChartTest {
         .doesNotHaveDuplicates();
   }
 
+  @Test
+  void hiddenYieldBetweenTwoShownOnesSplitsOnlyTheYieldLine() {
+    TradingChart chart =
+        bondChart(
+            trade("100", "0.07"),
+            trade("100", YieldFigure.outOfRange(new BigDecimal("0.9"))),
+            trade("100", "0.08"));
+
+    // Spread 1 and padding 0.15: from 6.85 to 8.15, without the hidden 90
+    Point last = point("83.33", "11.54");
+    assertThat(requireNonNull(chart.yield()).segments())
+        .containsExactly(
+            new Segment(true, List.of(point("16.67", "88.46"))), new Segment(true, List.of(last)));
+    assertThat(requireNonNull(chart.yield()).end()).isEqualTo(last);
+    assertThat(requireNonNull(chart.price()).segments())
+        .singleElement()
+        .satisfies(segment -> assertThat(segment.points()).hasSize(3));
+  }
+
+  @Test
+  void veryLargePricesStayExact() {
+    String zeros = "0".repeat(30);
+    TradingChart chart = bondChart(trade("1" + zeros, "0.07"), trade("2" + zeros, "0.07"));
+
+    // In units of 10^30: spread 1 and padding 0.15, from 0.85 to 2.15
+    assertThat(requireNonNull(chart.price()).ticks())
+        .containsExactly(
+            tick("10" + "6".repeat(29) + ".67", "83.33"),
+            tick("15" + "0".repeat(29) + ".00", "50.00"),
+            tick("19" + "3".repeat(29) + ".33", "16.67"));
+    assertThat(requireNonNull(chart.price()).segments())
+        .containsExactly(
+            new Segment(false, List.of(point("25.00", "88.46"), point("75.00", "11.54"))));
+    assertThat(requireNonNull(chart.tiles().lastPrice()).changePercent())
+        .isEqualTo(new BigDecimal("100.00"));
+  }
+
+  @Test
+  void equalPricesAtDifferentScalesAreFlatLine() {
+    TradingChart chart = bondChart(trade("100", "0.07"), trade("100.000", "0.07"));
+
+    assertThat(requireNonNull(chart.price()).ticks())
+        .containsExactly(tick("99.33", "83.33"), tick("100.00", "50.00"), tick("100.67", "16.67"));
+    assertThat(requireNonNull(chart.price()).segments())
+        .containsExactly(
+            new Segment(false, List.of(point("25.00", "50.00"), point("75.00", "50.00"))));
+    assertThat(requireNonNull(chart.tiles().lastPrice()).changePercent())
+        .isEqualTo(new BigDecimal("0.00"));
+  }
+
   // U-SCR-81: changes
 
   @Test
