@@ -1408,7 +1408,7 @@ components:
                 - type: 'null'
         price: { oneOf: [{ $ref: '#/components/schemas/ScreenerChartPane' }, { type: 'null' }], description: "The close price line, in rupees for one bond; null for ISSUER and when no day has a closePrice." }
         yield: { oneOf: [{ $ref: '#/components/schemas/ScreenerChartPane' }, { type: 'null' }], description: "The yield to maturity line, in percent a year; null for ISSUER and when no day has a shown yield." }
-        priceBasis: { oneOf: [{ $ref: '#/components/schemas/ScreenerPriceBasis' }, { type: 'null' }], description: "The price basis of the latest traded day that has a yield record; null for ISSUER, without such a record, and when that record is a calculation version 1 record, which holds no basis, whatever an older record holds." }
+        priceBasis: { oneOf: [{ $ref: '#/components/schemas/ScreenerPriceBasis' }, { type: 'null' }], description: "The price basis of the latest traded day that has a yield record; null for ISSUER, without such a record, and when that record is a calculation version 1 record, whatever its columns or an older record hold." }
         priceBasisSource: { oneOf: [{ $ref: '#/components/schemas/ScreenerPriceBasisSource' }, { type: 'null' }], description: "How priceBasis was decided, from the same record; null exactly when priceBasis is null, so also for a calculation version 1 record." }
         sizeFilter:
           description: "The traded days within the reader's range, its ends included; null without minUnits or maxUnits. The range changes no bar, tile, cap or median."

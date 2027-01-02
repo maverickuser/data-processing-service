@@ -4369,7 +4369,7 @@
                 "type": "null"
               }
             ],
-            "description": "The price basis of the latest traded day that has a yield record; null for ISSUER, without such a record, and when that record is a calculation version 1 record, which holds no basis, whatever an older record holds."
+            "description": "The price basis of the latest traded day that has a yield record; null for ISSUER, without such a record, and when that record is a calculation version 1 record, whatever its columns or an older record hold."
           },
           "priceBasisSource": {
             "oneOf": [

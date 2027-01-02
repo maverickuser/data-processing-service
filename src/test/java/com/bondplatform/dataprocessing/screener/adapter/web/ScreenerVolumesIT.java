@@ -68,13 +68,35 @@ class ScreenerVolumesIT extends ScreenerHttpTest {
     summary(BOND, older, "BSE", 10L);
     summary(BOND, newest, "BSE", 10L);
     storedYield(older, 7, "0.081234567890", null, "CLEAN", "DEFAULT");
-    storedYield(newest, 1, "0.081234567890", null, null, null);
+    // A version 1 upsert after a rollback leaves the basis of the version it replaced
+    storedYield(newest, 1, "0.081234567890", null, "DIRTY", "INFERRED");
 
     JsonNode chart = JSON.readTree(volumes(BOND, "")).get("chart");
 
     assertThat(chart.get("priceBasis").isNull()).isTrue();
     assertThat(chart.get("priceBasisSource").isNull()).isTrue();
     assertThat(chart.at("/tiles/ytm/changeBps").asInt()).isZero();
+  }
+
+  @Test
+  void bondWithoutTradeSendsItsMarketDaysAndNullInsteadOfFigures() throws Exception {
+    security(BOND, "CHART ISSUER", "8.75");
+    summary(BOND, asOf().minusDays(2), "BSE", 0L);
+    summary(BOND, asOf().minusDays(1), "BSE", 0L);
+
+    JsonNode chart = JSON.readTree(volumes(BOND, "")).get("chart");
+
+    assertThat(chart.get("days")).hasSize(2);
+    assertThat(chart.at("/volume/cap").isNull()).isTrue();
+    assertThat(chart.at("/volume/typical").isNull()).isTrue();
+    assertThat(chart.at("/tiles/bondsTraded/typical").isNull()).isTrue();
+    assertThat(chart.at("/tiles/daysTraded/traded").asInt()).isZero();
+    assertThat(chart.at("/tiles/daysTraded/lastTradedDay").isNull()).isTrue();
+    assertThat(chart.at("/tiles/lastPrice").isNull()).isTrue();
+    assertThat(chart.at("/tiles/ytm").isNull()).isTrue();
+    assertThat(chart.get("price").isNull()).isTrue();
+    assertThat(chart.get("yield").isNull()).isTrue();
+    assertThat(chart.get("priceBasis").isNull()).isTrue();
   }
 
   @Test
