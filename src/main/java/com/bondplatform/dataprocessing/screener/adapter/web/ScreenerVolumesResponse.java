@@ -2,6 +2,7 @@ package com.bondplatform.dataprocessing.screener.adapter.web;
 
 import com.bondplatform.dataprocessing.screener.domain.DatedVolumeSeries;
 import com.bondplatform.dataprocessing.screener.domain.LiquidityStatistics;
+import com.bondplatform.dataprocessing.screener.domain.TradingChart;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
@@ -18,6 +19,7 @@ import org.jspecify.annotations.Nullable;
  * {@code statistics} is the window's liquidity statistics (decision 0016), written as the domain
  * holds them. Since decision 0018, {@code period} is {@code null} for chosen days, {@code lastDay}
  * closes the window, and with a range of the reader's own each bar says whether it is within it.
+ * {@code chart} is the daily trading chart (decision 0045), {@code null} for week and month bars.
  */
 record ScreenerVolumesResponse(
     LocalDate latestTradeDate,
@@ -32,13 +34,15 @@ record ScreenerVolumesResponse(
     List<Bar> bars,
     @Nullable Band band,
     @Nullable Range range,
-    LiquidityStatistics statistics) {
+    LiquidityStatistics statistics,
+    @Nullable TradingChartResponse chart) {
 
   /** Maps a dated series. */
   static ScreenerVolumesResponse of(DatedVolumeSeries dated, @Nullable VolumeRange range) {
     VolumeSeries series = dated.series();
     VolumeSeries.Band band = series.band();
     VolumePeriod period = dated.period();
+    TradingChart chart = dated.chart();
     return new ScreenerVolumesResponse(
         dated.latestTradeDate(),
         dated.asOfDate(),
@@ -69,7 +73,8 @@ record ScreenerVolumesResponse(
                 range.max(),
                 (int) series.bars().stream().filter(bar -> range.contains(bar.units())).count(),
                 series.bars().size()),
-        dated.statistics());
+        dated.statistics(),
+        chart == null ? null : TradingChartResponse.of(chart));
   }
 
   /** One bar: its market days, the units traded on them and its height as a percentage. */

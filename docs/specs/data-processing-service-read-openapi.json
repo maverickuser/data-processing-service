@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Data Processing Service — Public Read API",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "description": "Design contract, not evidence of deployment. Public, unauthenticated, read-only endpoints for job status, error review, the ISIN list, securities, daily market summaries, business metrics and the bond screener. The screener operations are served to browsers through the bond screener's CloudFront distribution, which adds the origin header they require. Responses never expose S3 buckets, keys, version IDs, presigned URLs or upstream source URLs. The upstream submission endpoint is defined separately in data-processing-service-openapi.yaml."
   },
   "servers": [
@@ -449,7 +449,7 @@
       "get": {
         "operationId": "getScreenerVolumes",
         "summary": "A bond's or its issuer's traded volume in day, week or month bars",
-        "description": "A bond of the screener's universe (since 1.4.0, decision 0015): the BSE units traded by the bond, or by every bond with its issuer name, over a period ending on latestTradeDate or over chosen days, one bar per day, Monday-to-Sunday week or calendar month holding a market day. Each bar's height for drawing, the total and the usual range are in the response, so the site only renders. A bond without an issuer name has no ISSUER series (404).",
+        "description": "A bond of the screener's universe (since 1.4.0, decision 0015): the BSE units traded by the bond, or by every bond with its issuer name, over a period ending on latestTradeDate or over chosen days, one bar per day, Monday-to-Sunday week or calendar month holding a market day. Each bar's height for drawing, the total and the usual range are in the response, so the site only renders. Daily bars also carry chart, the price, yield and trading chart of the same market days (since 1.18.0, decision 0045). A bond without an issuer name has no ISSUER series (404).",
         "parameters": [
           {
             "name": "isin",
@@ -3842,7 +3842,8 @@
           "bars",
           "band",
           "range",
-          "statistics"
+          "statistics",
+          "chart"
         ],
         "properties": {
           "latestTradeDate": {
@@ -4079,6 +4080,621 @@
                 ],
                 "format": "date",
                 "description": "The last market day with units above 0."
+              }
+            }
+          },
+          "chart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerTradingChart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The daily price, yield and trading chart; null exactly when bucket is WEEK or MONTH (since 1.18.0)."
+          }
+        }
+      },
+      "ScreenerTradingChart": {
+        "type": "object",
+        "description": "The window's market days worked out for drawing, so the site needs no arithmetic (since 1.18.0, decision 0045). A day is traded when the chosen bonds' units on it are above 0. Every percentage has at most 2 decimal places, rounded half up; positions and heights are percentages of the plot.",
+        "required": [
+          "hasTrade",
+          "slotPercent",
+          "days",
+          "tiles",
+          "volume",
+          "price",
+          "yield",
+          "priceBasis",
+          "priceBasisSource",
+          "sizeFilter"
+        ],
+        "properties": {
+          "hasTrade": {
+            "type": "boolean",
+            "description": "Whether any market day of the window is traded; false also without market days."
+          },
+          "slotPercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The width of one day's slot, 100 divided by the number of market days; 0 without market days."
+          },
+          "days": {
+            "type": "array",
+            "description": "One per BSE market day of the window, oldest first; empty without market days.",
+            "items": {
+              "$ref": "#/components/schemas/ScreenerChartDay"
+            }
+          },
+          "tiles": {
+            "type": "object",
+            "description": "The window's headline figures.",
+            "required": [
+              "bondsTraded",
+              "daysTraded",
+              "lastPrice",
+              "ytm"
+            ],
+            "properties": {
+              "bondsTraded": {
+                "type": "object",
+                "required": [
+                  "total",
+                  "typical"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Units traded over the window."
+                  },
+                  "typical": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "description": "The median units of the traded days, by nearest rank; null without a traded day."
+                  }
+                }
+              },
+              "daysTraded": {
+                "type": "object",
+                "required": [
+                  "traded",
+                  "marketDays",
+                  "lastTradedDay"
+                ],
+                "properties": {
+                  "traded": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The traded market days."
+                  },
+                  "marketDays": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Every market day of the window, unlike statistics.marketDays, which starts at the first traded day."
+                  },
+                  "lastTradedDay": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "The last traded day; null without one."
+                  }
+                }
+              },
+              "lastPrice": {
+                "description": "The last close price shown in the window; null for ISSUER and when no traded day has a close price.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "value",
+                      "date",
+                      "changePercent",
+                      "since"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "number",
+                        "description": "The close price of one bond in rupees, as traded."
+                      },
+                      "date": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "The day of value."
+                      },
+                      "changePercent": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "The change from the window's first shown close price, in percent of it; null when value is the only one shown or the first is 0."
+                      },
+                      "since": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date",
+                        "description": "The day of the first shown close price; null exactly when changePercent is null."
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ytm": {
+                "description": "The yield to maturity of the latest traded day; null for ISSUER and without a traded day.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "percent",
+                      "reason",
+                      "date",
+                      "changeBps",
+                      "since"
+                    ],
+                    "properties": {
+                      "percent": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "The yield (XIRR) in percent a year, 2 decimal places; null exactly when reason is set."
+                      },
+                      "reason": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/components/schemas/ScreenerYieldReason"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Why the yield has no value; null when percent is set."
+                      },
+                      "date": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "The latest traded day, its yield shown or not."
+                      },
+                      "changeBps": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "The change from the window's first shown yield in basis points (0.01 percentage point), from the percentages sent; null when percent is null or is the only one shown."
+                      },
+                      "since": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date",
+                        "description": "The day of the first shown yield; null exactly when changeBps is null."
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "volume": {
+            "type": "object",
+            "description": "The scale of the volume bars.",
+            "required": [
+              "cap",
+              "typical"
+            ],
+            "properties": {
+              "cap": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "The units a full-height bar stands for, the 95th percentile of the traded days' units by nearest rank; null without a traded day."
+              },
+              "typical": {
+                "description": "The line of the median traded day; null without a traded day.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "units",
+                      "heightPercent"
+                    ],
+                    "properties": {
+                      "units": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "The same value as tiles.bondsTraded.typical."
+                      },
+                      "heightPercent": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "The line's height from the bottom of the plot, on the bars' scale."
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerChartPane"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close price line, in rupees for one bond; null for ISSUER and when no day has a closePrice."
+          },
+          "yield": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerChartPane"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The yield to maturity line, in percent a year; null for ISSUER and when no day has a shown yield."
+          },
+          "priceBasis": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerPriceBasis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The price basis of the latest traded day that has a yield record; null for ISSUER, without such a record, and when that record is a calculation version 1 record, whatever its columns or an older record hold."
+          },
+          "priceBasisSource": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenerPriceBasisSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How priceBasis was decided, from the same record; null exactly when priceBasis is null, so also for a calculation version 1 record."
+          },
+          "sizeFilter": {
+            "description": "The traded days within the reader's range, its ends included; null without minUnits or maxUnits. The range changes no bar, tile, cap or median.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "inRange",
+                  "tradedDays"
+                ],
+                "properties": {
+                  "inRange": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The traded days whose units are within the range."
+                  },
+                  "tradedDays": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "All the traded days."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ScreenerChartDay": {
+        "type": "object",
+        "description": "One market day of the trading chart (since 1.18.0, decision 0045). closePrice, ytm, numberOfTrades and turnover are null for ISSUER and on a day not traded.",
+        "required": [
+          "date",
+          "xPercent",
+          "tooltipAlign",
+          "labelRow",
+          "phoneLabel",
+          "monthLabel",
+          "phoneMonthLabel",
+          "traded",
+          "units",
+          "barHeightPercent",
+          "aboveCap",
+          "topRank",
+          "outsideRange",
+          "closePrice",
+          "ytm",
+          "numberOfTrades",
+          "turnover"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "xPercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The middle of the day's slot, from the left of the plot."
+          },
+          "tooltipAlign": {
+            "type": "string",
+            "enum": [
+              "START",
+              "MIDDLE",
+              "END"
+            ],
+            "description": "Where the tooltip sits on the day: START when xPercent is under 20, END above 80, otherwise MIDDLE."
+          },
+          "labelRow": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "TOP",
+                  "BOTTOM"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row of the day's date label on a wide plot; null without a label."
+          },
+          "phoneLabel": {
+            "type": "boolean",
+            "description": "Whether the day has a date label on a phone."
+          },
+          "monthLabel": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "START",
+                  "END"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day's month label on a wide plot: START begins at xPercent, END ends at the plot's right edge; null without a label."
+          },
+          "phoneMonthLabel": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "START",
+                  "END"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day's month label on a phone, placed as monthLabel; null without a label."
+          },
+          "traded": {
+            "type": "boolean",
+            "description": "Whether units are above 0."
+          },
+          "units": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Units traded; 0 on a day not traded."
+          },
+          "barHeightPercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Units as a percentage of volume.cap, at most 100; 0 on a day not traded."
+          },
+          "aboveCap": {
+            "type": "boolean",
+            "description": "Whether units are above volume.cap, so the bar is cut off."
+          },
+          "topRank": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rank of the three above-cap days with the most units, 1 the largest and the later day first on a tie; null on every other day."
+          },
+          "outsideRange": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether units are outside minUnits and maxUnits; null without either or on a day not traded."
+          },
+          "closePrice": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The close price of one bond in rupees, as traded; null also when none is recorded."
+          },
+          "ytm": {
+            "description": "The yield to maturity at the day's close price; null for ISSUER and on a day not traded.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "percent",
+                  "reason"
+                ],
+                "properties": {
+                  "percent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "The yield (XIRR) in percent a year, 2 decimal places; null exactly when reason is set."
+                  },
+                  "reason": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/ScreenerYieldReason"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Why the yield has no value, NOT_YET_COMPUTED without a yield record; null when percent is set."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "numberOfTrades": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Trades on the day; null also when not recorded, never 0 for missing."
+          },
+          "turnover": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Turnover in rupees; null also when not recorded, never 0 for missing."
+          }
+        }
+      },
+      "ScreenerChartPane": {
+        "type": "object",
+        "description": "One line of the trading chart with its own vertical scale (since 1.18.0, decision 0045). yPercent is measured from the top of the pane, xPercent from its left.",
+        "required": [
+          "ticks",
+          "segments",
+          "end"
+        ],
+        "properties": {
+          "ticks": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Three values of the scale, lowest first.",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "yPercent"
+              ],
+              "properties": {
+                "value": {
+                  "type": "number",
+                  "description": "In the pane's unit (rupees or percent a year), 2 decimal places."
+                },
+                "yPercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          },
+          "segments": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The runs of consecutive market days with a value, oldest first and at least one; a day without a value ends a run.",
+            "items": {
+              "type": "object",
+              "required": [
+                "dot",
+                "points"
+              ],
+              "properties": {
+                "dot": {
+                  "type": "boolean",
+                  "description": "Whether the run has one point, drawn as a dot."
+                },
+                "points": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "One point per day of the run, oldest first.",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "xPercent",
+                      "yPercent"
+                    ],
+                    "properties": {
+                      "xPercent": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "The day's xPercent."
+                      },
+                      "yPercent": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "end": {
+            "type": "object",
+            "description": "The last point of the last segment.",
+            "required": [
+              "xPercent",
+              "yPercent"
+            ],
+            "properties": {
+              "xPercent": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "yPercent": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
               }
             }
           }
