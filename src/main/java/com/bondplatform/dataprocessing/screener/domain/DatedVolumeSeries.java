@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
  * @param series the bars, total and band
  * @param statistics how often the bonds traded over the window (decision 0016), from the same daily
  *     volumes as the bars
+ * @param chart the daily trading chart (decision 0045), or {@code null} unless the bars are days
  */
 public record DatedVolumeSeries(
     LocalDate latestTradeDate,
@@ -28,4 +29,5 @@ public record DatedVolumeSeries(
     LocalDate lastDay,
     int bondCount,
     VolumeSeries series,
-    LiquidityStatistics statistics) {}
+    LiquidityStatistics statistics,
+    @Nullable TradingChart chart) {}

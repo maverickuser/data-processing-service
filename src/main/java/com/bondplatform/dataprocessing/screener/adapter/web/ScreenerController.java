@@ -168,7 +168,12 @@ public class ScreenerController {
       return cacheable(
           ScreenerVolumesResponse.of(
               getVolumes
-                  .find(parsed.isin(), parsed.scope(), parsed.window(), parsed.bucket())
+                  .find(
+                      parsed.isin(),
+                      parsed.scope(),
+                      parsed.window(),
+                      parsed.bucket(),
+                      parsed.range())
                   .orElseThrow(
                       () ->
                           new ApiProblemException(

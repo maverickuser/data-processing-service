@@ -9,6 +9,7 @@ import com.bondplatform.dataprocessing.screener.domain.ScreenerCopy;
 import com.bondplatform.dataprocessing.screener.domain.ScreenerRowBuilder;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
 import com.bondplatform.dataprocessing.shared.application.RecordedMetrics;
+import com.bondplatform.dataprocessing.shared.domain.Isin;
 import com.github.dockerjava.api.model.Info;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -21,12 +22,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.flywaydb.core.Flyway;
 import org.jspecify.annotations.Nullable;
@@ -90,6 +94,9 @@ class ScreenerCopyRefreshLoadIT {
   private static final LocalDate ANCHOR = LocalDate.parse("2026-11-27");
   private static final Instant LOADED_AT = Instant.parse("2026-11-30T04:00:00Z");
   private static final Duration LOAD_LIMIT = Duration.ofSeconds(10);
+  private static final int FIRST_READS = 20;
+  private static final int VOLUME_READS = 200;
+  private static final Duration VOLUME_READ_LIMIT = Duration.ofMillis(300);
   private static final String READER = "processing_reader";
   private static final String READER_PASSWORD = "load-test-reader";
 
@@ -276,6 +283,97 @@ class ScreenerCopyRefreshLoadIT {
                 + " written, and the universe read through %s",
             UNIVERSE_INDEX)
         .isEmpty();
+  }
+
+  /**
+   * I-SCR-32's measurement (decision 0045): the volume read of one bond over the twelve months
+   * held, on the seed's worst case. It prints the first read of each of {@value #FIRST_READS}
+   * bonds, then one bond's repeated reads with and without its trades. It fails when the trades are
+   * read by a sequential scan or the repeated reads' median reaches the route's 300 ms p95 target.
+   *
+   * <p>A first read finds only part of its blocks in shared buffers, as the printed counts show.
+   * The operating system may still hold the others, so it is not a read from a cold disk.
+   */
+  @Test
+  void twelveMonthTradesOfBondAreReadThroughIndexesWithinTheLatencyTarget() {
+    SingleConnectionDataSource readerConnection = reader();
+    NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(readerConnection);
+    LocalDate fromExclusive = VolumePeriod.TWELVE_MONTHS.windowStartExclusive(ANCHOR);
+    // A bond no read below touches, so its block counts are those of a first read
+    JsonNode plan =
+        JsonMapper.builder()
+            .build()
+            .readTree(
+                Objects.requireNonNull(
+                    jdbc.queryForObject(
+                        "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + JdbcVolumeSource.DAILY_TRADES,
+                        Map.of(
+                            "detailed",
+                            repairedBond(FIRST_READS).value(),
+                            "fromExclusive",
+                            fromExclusive,
+                            "to",
+                            ANCHOR),
+                        String.class)))
+            .get(0);
+    PlanInspection inspection = PlanInspection.of(plan.get("Plan"));
+    report.add(
+        "Volume trades, a bond's first read: %s ms; shared blocks hit %s, read %s; scans %s"
+            .formatted(
+                plan.get("Execution Time").asString(),
+                plan.get("Plan").get("Shared Hit Blocks").asString(),
+                plan.get("Plan").get("Shared Read Blocks").asString(),
+                inspection.scans()));
+    assertThat(inspection.violations()).isEmpty();
+
+    JdbcVolumeSource source =
+        new JdbcVolumeSource(
+            jdbc, new DataSourceTransactionManager(readerConnection), new RecordedMetrics());
+    Isin bond = repairedBond(0);
+    volumeReads(
+        "first read of each bond, with trades",
+        IntStream.range(0, FIRST_READS).mapToObj(ScreenerCopyRefreshLoadIT::repairedBond).toList(),
+        read -> source.read(Set.of(read), fromExclusive, ANCHOR, read));
+    assertThat(source.read(Set.of(bond), fromExclusive, ANCHOR, bond).trades())
+        .hasSizeBetween(240, TRADE_DAYS);
+    List<Isin> repeated = Collections.nCopies(VOLUME_READS, bond);
+    volumeReads(
+        "repeated, volumes only",
+        repeated,
+        read -> source.read(Set.of(read), fromExclusive, ANCHOR, null));
+    assertThat(
+            volumeReads(
+                "repeated, with trades",
+                repeated,
+                read -> source.read(Set.of(read), fromExclusive, ANCHOR, read)))
+        .isLessThan(VOLUME_READ_LIMIT);
+  }
+
+  /** A bond whose yield records all hold a schedule repair in the seed; each index another. */
+  private static Isin repairedBond(int index) {
+    return Isin.of("INE%07d01".formatted(5_005 + index * 100));
+  }
+
+  /** Times one read of each bond in turn, prints the times and returns their median. */
+  private Duration volumeReads(String name, List<Isin> bonds, Consumer<Isin> reading) {
+    List<Duration> times = new ArrayList<>();
+    for (Isin bond : bonds) {
+      long start = System.nanoTime();
+      reading.accept(bond);
+      times.add(Duration.ofNanos(System.nanoTime() - start));
+    }
+    times.sort(Comparator.naturalOrder());
+    Duration median = times.get(times.size() / 2);
+    report.add(
+        "Volume read, 12 months, %s, %d reads, microseconds: min %d, median %d, p95 %d, max %d"
+            .formatted(
+                name,
+                times.size(),
+                times.getFirst().toNanos() / 1000,
+                median.toNanos() / 1000,
+                times.get(times.size() * 95 / 100 - 1).toNanos() / 1000,
+                times.getLast().toNanos() / 1000));
+    return median;
   }
 
   /** The one reader connection every load uses, as a read function's pool of one. */

@@ -74,7 +74,8 @@ class ScreenerVolumesResponseTest {
             ANCHOR,
             1,
             VolumeSeries.of(volumes, VolumeBucket.DAY),
-            LiquidityStatistics.of(volumes));
+            LiquidityStatistics.of(volumes),
+            null);
 
     JsonNode body =
         ResponseJson.tree(
@@ -107,7 +108,8 @@ class ScreenerVolumesResponseTest {
                     ANCHOR,
                     1,
                     VolumeSeries.of(volumes, VolumeBucket.DAY),
-                    LiquidityStatistics.of(volumes)),
+                    LiquidityStatistics.of(volumes),
+                    null),
                 null));
     assertThat(body.propertyNames()).last().isEqualTo("statistics");
     return body.get("statistics");

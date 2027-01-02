@@ -61,6 +61,7 @@ import com.bondplatform.dataprocessing.screener.domain.TradedVolumes;
 import com.bondplatform.dataprocessing.screener.domain.TradingSummary;
 import com.bondplatform.dataprocessing.screener.domain.VolumeBucket;
 import com.bondplatform.dataprocessing.screener.domain.VolumePeriod;
+import com.bondplatform.dataprocessing.screener.domain.VolumeRange;
 import com.bondplatform.dataprocessing.screener.domain.VolumeScope;
 import com.bondplatform.dataprocessing.screener.domain.VolumeSeries;
 import com.bondplatform.dataprocessing.screener.domain.VolumeWindow;
@@ -395,12 +396,14 @@ class ScreenerControllerTest {
             ANCHOR,
             2,
             VolumeSeries.of(volumes, VolumeBucket.DAY),
-            LiquidityStatistics.of(volumes));
+            LiquidityStatistics.of(volumes),
+            null);
     when(getVolumes.find(
             Isin.of("INE831R08076"),
             VolumeScope.ISSUER,
             VolumeWindow.of(VolumePeriod.ONE_WEEK),
-            VolumeBucket.DAY))
+            VolumeBucket.DAY,
+            null))
         .thenReturn(Optional.of(series));
 
     MockHttpServletResponse response =
@@ -433,7 +436,7 @@ class ScreenerControllerTest {
   /** Review R7: a window without market days is a 200 with no bars and a null band. */
   @Test
   void volumesOfWindowWithoutMarketDaysHaveNoBarsAndNullBand() throws Exception {
-    when(getVolumes.find(any(), any(), any(), any()))
+    when(getVolumes.find(any(), any(), any(), any(), any()))
         .thenReturn(
             Optional.of(
                 new DatedVolumeSeries(
@@ -446,7 +449,8 @@ class ScreenerControllerTest {
                     ANCHOR,
                     1,
                     VolumeSeries.of(new DailyVolumes(List.of(), Map.of()), VolumeBucket.WEEK),
-                    LiquidityStatistics.of(new DailyVolumes(List.of(), Map.of())))));
+                    LiquidityStatistics.of(new DailyVolumes(List.of(), Map.of())),
+                    null)));
 
     JsonNode body =
         JSON.readTree(
@@ -458,10 +462,28 @@ class ScreenerControllerTest {
     assertThat(body.get("band").isNull()).isTrue();
   }
 
+  /**
+   * U-SCR-84, decision 0045: the reader's size range reaches the use case, which marks the chart.
+   */
+  @Test
+  void volumesPassTheReadersSizeRangeToTheUseCase() throws Exception {
+    when(getVolumes.find(any(), any(), any(), any(), any())).thenReturn(Optional.empty());
+
+    send(get("/v1/screener/bonds/INE831R08076/volumes?minUnits=10&maxUnits=500"));
+
+    verify(getVolumes)
+        .find(
+            Isin.of("INE831R08076"),
+            VolumeScope.BOND,
+            VolumeWindow.of(VolumePeriod.THREE_MONTHS),
+            VolumeBucket.DAY,
+            new VolumeRange(BigInteger.TEN, BigInteger.valueOf(500)));
+  }
+
   /** U-SCR-07, decision 0015: no series for a bond outside the universe or an unnamed issuer. */
   @Test
   void volumesOutsideTheUniverseOrWithoutAnIssuerNameAreNotFound() throws Exception {
-    when(getVolumes.find(any(), any(), any(), any()))
+    when(getVolumes.find(any(), any(), any(), any(), any()))
         .thenReturn(Optional.empty())
         .thenThrow(new IssuerNotOnRecordException());
 
