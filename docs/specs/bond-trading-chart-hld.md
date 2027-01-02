@@ -1,6 +1,6 @@
 # Bond trading chart — high-level design
 
-Status: approved at G2 on 2027-01-02 · Requirement: [requirement.md](../plans/active/bond-trading-chart/requirement.md)
+Status: approved at G2 on 2027-01-02 · Requirement: [requirement.md](../plans/completed/bond-trading-chart/requirement.md)
 
 ## 1. Problem and goals
 
@@ -168,7 +168,7 @@ New ranges: service U-SCR-80 to U-SCR-85, I-SCR-32, I-READ-23; web U-WEB-68 to U
 2. bond-screener-web: T7 design; T8, once a public GET to `https://bonds.kagent.app/v1/screener/bonds/{isin}/volumes` answers `chart`, re-sync to 1.18.0; T9 to T11 new components (unused); T12 switch both places; T13 remove the old chart. Each of T8 to T13 deploys the site.
 3. data-processing-service: T14 closes the plan and status file.
 
-The [plan](../plans/active/bond-trading-chart.md) holds each task's scope and tests.
+The [plan](../plans/completed/bond-trading-chart.md) holds each task's scope and tests.
 
 Rollback: revert T13 to T8, newest first, before reverting T5.
 

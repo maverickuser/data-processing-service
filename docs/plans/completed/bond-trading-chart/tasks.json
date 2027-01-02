@@ -185,9 +185,9 @@
         "security",
         "performance"
       ],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/201",
-      "reviewed_sha": null
+      "reviewed_sha": "d5e8f809837c10ea468f728e04e886284e135bef"
     },
     {
       "id": "T5",
@@ -219,9 +219,9 @@
         "compatibility",
         "performance"
       ],
-      "status": "pr_open",
+      "status": "merged",
       "pr": "https://github.com/maverickuser/data-processing-service/pull/202",
-      "reviewed_sha": null
+      "reviewed_sha": "78000271805195a4ef9487d616998d941f6715c8"
     },
     {
       "id": "T6",
@@ -304,8 +304,8 @@
       "nfr": [
         "compatibility"
       ],
-      "status": "in_progress",
-      "pr": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/76",
       "reviewed_sha": null
     },
     {
@@ -339,8 +339,8 @@
         "U-WEB-47"
       ],
       "nfr": [],
-      "status": "committed",
-      "pr": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/77",
       "reviewed_sha": null
     },
     {
@@ -371,8 +371,8 @@
         "U-WEB-70"
       ],
       "nfr": [],
-      "status": "committed",
-      "pr": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/78",
       "reviewed_sha": null
     },
     {
@@ -413,8 +413,8 @@
       "nfr": [
         "reliability"
       ],
-      "status": "committed",
-      "pr": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/79",
       "reviewed_sha": null
     },
     {
@@ -472,8 +472,8 @@
         "reliability",
         "compatibility"
       ],
-      "status": "in_progress",
-      "pr": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/80",
       "reviewed_sha": null
     },
     {
@@ -504,8 +504,8 @@
         "U-WEB-35"
       ],
       "nfr": [],
-      "status": "planned",
-      "pr": null,
+      "status": "merged",
+      "pr": "https://github.com/maverickuser/bond-screener-web/pull/81",
       "reviewed_sha": null
     },
     {

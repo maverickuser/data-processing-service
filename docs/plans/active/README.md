@@ -9,7 +9,6 @@ A change that takes more than one PR, or more than one session, gets a plan here
 
 Active plans:
 
-- [bond-trading-chart.md](bond-trading-chart.md): price, yield and trading chart on the bond page (decision 0045), with its approved requirement in [bond-trading-chart/](bond-trading-chart/requirement.md).
 - [derived-repayments.md](derived-repayments.md) — yields from a repayment the published interest proves (decisions 0034 and 0040)
 - [bond-page-data.md](bond-page-data.md): the bond page's stored fields, industry filter, search over bond names, Previous and Next, and the reprocessing of stored source files (decisions 0022 to 0026), with its approved requirement in [bond-page-data/](bond-page-data/requirement.md). Ships after `bond-yield`.
 - [yield-price-basis.md](yield-price-basis.md): the price basis of each bond's BSE close, BSE's reported trades (`icdm`) as a dataset and yield calculation version 2 (decisions 0027 to 0029; design approved at G2 and G3 on 2026-12-22), with its approved requirement in [yield-price-basis/](yield-price-basis/requirement.md). Ships after `bond-page-data`.
