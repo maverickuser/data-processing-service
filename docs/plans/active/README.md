@@ -17,6 +17,8 @@ Active plans:
 
 The no-yield reasons plan (decision 0039) is [completed](../completed/yield-reasons.md) for this repository as of 2026-12-25, with its approved requirement in [yield-reasons/](../completed/yield-reasons/requirement.md).
 
+The trading chart plan (decision 0045) is [completed](../completed/bond-trading-chart.md) as of 2027-01-02, except the owner's alarm check (T6), with its approved requirement in [bond-trading-chart/](../completed/bond-trading-chart/requirement.md).
+
 The partial redemption as final plan (decision 0031, calculation version 3) is [completed](../completed/schedule-partial-as-final.md) as of 2026-12-24, with its approved requirement in [schedule-partial-as-final/](../completed/schedule-partial-as-final/requirement.md).
 
 The screener refresh plan (decision 0033) is [completed](../completed/screener-refresh.md) as of 2026-12-24, with its approved requirement in [screener-refresh/](../completed/screener-refresh/requirement.md).

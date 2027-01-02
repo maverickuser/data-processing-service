@@ -58,7 +58,7 @@ T1 and T7 may run in parallel, and so may T6 and T8 after T5; T14 follows T6 and
 | T12 (W-3) | `feat/bond-trading-chart-switch` | [bond-screener-web#80](https://github.com/maverickuser/bond-screener-web/pull/80) | merged |
 | T13 (W-4) | `feat/bond-trading-chart-remove-old` | [bond-screener-web#81](https://github.com/maverickuser/bond-screener-web/pull/81) | merged |
 | T6 | none | none | open: the owner checks the alarms later ([tech debt](../tech-debt.md)) |
-| T14 (D-3) | `docs/bond-trading-chart-close` | this PR | closes the plan |
+| T14 (D-3) | `docs/bond-trading-chart-close` | [#203](https://github.com/maverickuser/data-processing-service/pull/203) | in review |
 
 ## Task DAG
 
@@ -72,7 +72,7 @@ flowchart TD
     T3["T3: D-1b TradingChart domain: price and yield days, panes, ticks, changes and tiles (not called)<br/>code · merged"]
     T4["T4: D-2a Read the bond's trades and yields in the volumes snapshot and build the chart (not yet in the response)<br/>code · merged"]
     T5["T5: D-2b Volumes response gains chart; read OpenAPI 1.18.0 (YAML and JSON)<br/>contract · merged"]
-    T14["T14: D-3 Close the lead plan and status file<br/>docs · planned"]
+    T14["T14: D-3 Close the lead plan and status file<br/>docs · pr_open"]
   end
   subgraph S2["S2 · data-processing-service"]
     T6["T6: Owner checks the volumes latency and 5xx alarms after the D-2b deploy<br/>release · planned"]
@@ -102,6 +102,7 @@ flowchart TD
   T13 --> T14
   T5 -.-> T14
   class T1,T2,T3,T4,T5,T7,T8,T9,T10,T11,T12,T13 merged
+  class T14 pr_open
   classDef merged fill:#d3f9d8,stroke:#2b8a3e
   classDef approved fill:#e7f5ff,stroke:#1971c2
   classDef pr_open fill:#fff9db,stroke:#e67700
