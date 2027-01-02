@@ -38,6 +38,12 @@ import org.apache.commons.csv.CSVRecord;
  * errors; if a data record follows one, the file is rejected as {@code MALFORMED_CSV} by that
  * record's cell count. A contract without a footer rule reads exactly as before.
  *
+ * <p>One broken shape is repaired (decision 0048): a record that a stray line break split in the
+ * blank padding of a cell. A short record is joined with the next one only if that one is short
+ * too, starts with a blank cell, and the two make exactly the header's cell count. Only blank text
+ * moves, so no value changes. The joined records are counted; every other short record rejects the
+ * file.
+ *
  * <p>A rejection can come after rows were handed over, because a problem late in the file is only
  * found there. The caller must therefore treat rows as provisional until the read completes.
  */
@@ -74,6 +80,7 @@ public final class CsvFileReader {
       }
       CsvHeader header = ((CsvHeader.Resolution.Resolved) resolution).header();
       long count = 0;
+      long joined = 0;
       List<Long> footers = new ArrayList<>();
       while (records.hasNext()) {
         CSVRecord record = records.next();
@@ -92,16 +99,25 @@ public final class CsvFileReader {
           // A footer is only trailing: a data record after it makes it a short record.
           return cellCountMismatch(footers.getFirst(), 1, header);
         }
-        if (record.size() != header.columnCount()) {
-          return cellCountMismatch(recordNumber, record.size(), header);
+        List<String> cells = record.toList();
+        if (cells.size() < header.columnCount() && records.hasNext()) {
+          // Without a join the file is rejected below, so the record read here is never lost.
+          CSVRecord next = records.next();
+          if (isRestOf(record, next, header)) {
+            cells = joined(record, next);
+            joined++;
+          }
+        }
+        if (cells.size() != header.columnCount()) {
+          return cellCountMismatch(recordNumber, cells.size(), header);
         }
         count++;
-        rows.accept(new CsvRow(recordNumber, selected(record, header)));
+        rows.accept(new CsvRow(recordNumber, selected(cells, header)));
       }
       if (count == 0) {
         return rejected(ErrorCode.EMPTY_FILE, "The file has a header and no data record");
       }
-      return new Outcome.Completed(count, footers.size());
+      return new Outcome.Completed(count, footers.size(), joined);
     } catch (CharacterCodingException e) {
       return notUtf8();
     } catch (IOException | UncheckedIOException e) {
@@ -117,6 +133,25 @@ public final class CsvFileReader {
     return header.columnCount() != 1
         && record.size() == 1
         && record.get(0).strip().startsWith(NOTE_PREFIX);
+  }
+
+  /**
+   * Returns whether {@code next} is the rest of a record that a line break split in a cell's blank
+   * padding. A full record with a blank first cell is never a rest: the security code is optional.
+   */
+  private static boolean isRestOf(CSVRecord record, CSVRecord next, CsvHeader header) {
+    return next.size() < header.columnCount()
+        && record.size() + next.size() - 1 == header.columnCount()
+        && next.get(0).isBlank()
+        && !hasNul(next);
+  }
+
+  /** Joins a split record, with the line break back in the cell it split. */
+  private static List<String> joined(CSVRecord record, CSVRecord rest) {
+    List<String> cells = new ArrayList<>(record.toList());
+    cells.set(cells.size() - 1, cells.getLast() + "\n" + rest.get(0));
+    cells.addAll(rest.toList().subList(1, rest.size()));
+    return cells;
   }
 
   private static Outcome cellCountMismatch(long recordNumber, int cells, CsvHeader header) {
@@ -135,7 +170,7 @@ public final class CsvFileReader {
     return record.stream().anyMatch(cell -> cell.indexOf('\0') >= 0);
   }
 
-  private static Map<String, CsvCell> selected(CSVRecord record, CsvHeader header) {
+  private static Map<String, CsvCell> selected(List<String> record, CsvHeader header) {
     Map<String, CsvCell> cells = new HashMap<>();
     header
         .positions()
@@ -187,8 +222,14 @@ public final class CsvFileReader {
      *
      * @param rowCount the data records
      * @param footerRecords the trailing footer records skipped under the contract's footer rule
+     * @param joinedRecords the data records, among {@code rowCount}, joined from two lines
      */
-    record Completed(long rowCount, long footerRecords) implements Outcome {
+    record Completed(long rowCount, long footerRecords, long joinedRecords) implements Outcome {
+
+      /** Creates an outcome for a file without joined records. */
+      public Completed(long rowCount, long footerRecords) {
+        this(rowCount, footerRecords, 0);
+      }
 
       /** Creates an outcome for a file without footer records. */
       public Completed(long rowCount) {

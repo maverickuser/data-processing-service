@@ -154,6 +154,9 @@ public class ReportedTradesHandler implements DatasetHandler {
             throw new PermanentFailureException(
                 rejection.rejection().code().name(), rejection.rejection().detail());
         case CsvCanonicalizer.Outcome.Completed completed -> {
+          if (completed.joinedRecords() > 0) {
+            LOG.warn("Split source records joined, joinedRecords={}", completed.joinedRecords());
+          }
           rejected.flush();
           completion.recordCanonicalFile(job, canonical.commit());
           PublishedReportedTrades published =
